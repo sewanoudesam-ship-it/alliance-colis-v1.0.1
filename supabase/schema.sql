@@ -589,64 +589,70 @@ create trigger trg_schedule_payouts
 
 -- ============================================================================
 -- CRON (toutes les minutes) : verse les paiements dus
+-- BUG CRITIQUE CORRIGÉ (2026-07-25) : la variable locale "courier_id" portait
+-- le même nom que la colonne deliveries.courier_id -> "column reference
+-- courier_id is ambiguous" -> ÉCHEC SUR 100% DES EXÉCUTIONS DU CRON depuis la
+-- mise en prod, en silence (pg_cron avale l'erreur). Toutes les variables
+-- locales sont désormais préfixées "v_" pour ne plus jamais entrer en
+-- collision avec un nom de colonne, quel qu'il soit.
 -- ============================================================================
 create or replace function process_scheduled_payouts()
 returns void language plpgsql security definer set search_path = public as $$
 declare
-  payout record;
-  ord orders%rowtype;
-  batch order_batches%rowtype;
-  seller_id uuid;
-  courier_id uuid;
-  seller_wallet_id uuid;
-  courier_wallet_id uuid;
-  sales_count integer;
-  commission_rate numeric(5,2);
-  net_amount numeric(12,2);
-  courier_commission_rate numeric(5,2) := 25.00;
-  courier_net numeric(12,2);
+  v_payout record;
+  v_order orders%rowtype;
+  v_batch order_batches%rowtype;
+  v_seller_id uuid;
+  v_courier_id uuid;
+  v_seller_wallet_id uuid;
+  v_courier_wallet_id uuid;
+  v_sales_count integer;
+  v_commission_rate numeric(5,2);
+  v_net_amount numeric(12,2);
+  v_courier_commission_rate numeric(5,2) := 25.00;
+  v_courier_net numeric(12,2);
 begin
-  for payout in
+  for v_payout in
     select * from scheduled_payouts where status = 'pending' and run_at <= now() order by run_at asc limit 200
   loop
-    if payout.payout_type = 'seller' then
-      select * into ord from orders where id = payout.order_id;
-      select owner_id into seller_id from shops where id = ord.shop_id;
+    if v_payout.payout_type = 'seller' then
+      select * into v_order from orders where id = v_payout.order_id;
+      select owner_id into v_seller_id from shops where id = v_order.shop_id;
 
-      insert into wallets (user_id) values (seller_id) on conflict (user_id) do nothing;
-      select id, total_sales_count into seller_wallet_id, sales_count from wallets where user_id = seller_id;
+      insert into wallets (user_id) values (v_seller_id) on conflict (user_id) do nothing;
+      select id, total_sales_count into v_seller_wallet_id, v_sales_count from wallets where user_id = v_seller_id;
 
-      commission_rate := case when sales_count < 10 then 5.00 when sales_count < 25 then 8.00 else 10.00 end;
-      net_amount := round(ord.items_total * (1 - commission_rate / 100.0));
+      v_commission_rate := case when v_sales_count < 10 then 5.00 when v_sales_count < 25 then 8.00 else 10.00 end;
+      v_net_amount := round(v_order.items_total * (1 - v_commission_rate / 100.0));
 
-      update wallets set balance = balance + net_amount, total_sales_count = total_sales_count + 1, updated_at = now()
-        where id = seller_wallet_id;
+      update wallets set balance = balance + v_net_amount, total_sales_count = total_sales_count + 1, updated_at = now()
+        where id = v_seller_wallet_id;
       insert into wallet_transactions (wallet_id, order_id, amount, gross_amount, commission_rate, reason)
-        values (seller_wallet_id, ord.id, net_amount, ord.items_total, commission_rate, 'sale');
-      update platform_account set balance = balance - net_amount,
-        total_commission_earned = total_commission_earned + (ord.items_total - net_amount), updated_at = now()
+        values (v_seller_wallet_id, v_order.id, v_net_amount, v_order.items_total, v_commission_rate, 'sale');
+      update platform_account set balance = balance - v_net_amount,
+        total_commission_earned = total_commission_earned + (v_order.items_total - v_net_amount), updated_at = now()
         where id = 'main';
 
-    elsif payout.payout_type = 'courier' then
-      select * into batch from order_batches where id = payout.batch_id;
-      select courier_id into courier_id from deliveries where batch_id = batch.id limit 1;
+    elsif v_payout.payout_type = 'courier' then
+      select * into v_batch from order_batches where id = v_payout.batch_id;
+      select d.courier_id into v_courier_id from deliveries d where d.batch_id = v_batch.id limit 1;
 
-      if courier_id is not null then
-        insert into wallets (user_id) values (courier_id) on conflict (user_id) do nothing;
-        select id into courier_wallet_id from wallets where user_id = courier_id;
+      if v_courier_id is not null then
+        insert into wallets (user_id) values (v_courier_id) on conflict (user_id) do nothing;
+        select id into v_courier_wallet_id from wallets where user_id = v_courier_id;
 
-        courier_net := round(batch.delivery_fee * (1 - courier_commission_rate / 100.0));
+        v_courier_net := round(v_batch.delivery_fee * (1 - v_courier_commission_rate / 100.0));
 
-        update wallets set balance = balance + courier_net, updated_at = now() where id = courier_wallet_id;
+        update wallets set balance = balance + v_courier_net, updated_at = now() where id = v_courier_wallet_id;
         insert into wallet_transactions (wallet_id, batch_id, amount, gross_amount, commission_rate, reason)
-          values (courier_wallet_id, batch.id, courier_net, batch.delivery_fee, courier_commission_rate, 'delivery');
-        update platform_account set balance = balance - courier_net,
-          total_commission_earned = total_commission_earned + (batch.delivery_fee - courier_net), updated_at = now()
+          values (v_courier_wallet_id, v_batch.id, v_courier_net, v_batch.delivery_fee, v_courier_commission_rate, 'delivery');
+        update platform_account set balance = balance - v_courier_net,
+          total_commission_earned = total_commission_earned + (v_batch.delivery_fee - v_courier_net), updated_at = now()
           where id = 'main';
       end if;
     end if;
 
-    update scheduled_payouts set status = 'paid', paid_at = now() where id = payout.id;
+    update scheduled_payouts set status = 'paid', paid_at = now() where id = v_payout.id;
   end loop;
 end;
 $$;
@@ -656,3 +662,30 @@ revoke execute on function process_scheduled_payouts() from public, anon, authen
 create extension if not exists pg_cron;
 select cron.schedule('process-scheduled-payouts', '* * * * *', $$select process_scheduled_payouts();$$)
 where not exists (select 1 from cron.job where jobname = 'process-scheduled-payouts');
+
+-- ============================================================================
+-- RÉCONCILIATION AUTOMATIQUE SENEPAY (filet de sécurité, toutes les minutes)
+-- Le webhook SenePay n'est pas garanti à 100% (documenté, mais observé
+-- absent en pratique lors des tests réels du 2026-07-24/25). Ce job appelle
+-- l'Edge Function senepay-reconcile, qui interroge directement l'API SenePay
+-- pour tout lot resté "pending" plus de 30s, et rattrape la confirmation
+-- (avec le même verrou atomique que le webhook -> jamais de double crédit).
+-- Nécessite l'extension pg_net (Database → Extensions).
+-- Le secret ci-dessous doit être identique à CRON_SECRET défini dans les
+-- secrets de l'Edge Function senepay-reconcile.
+-- ============================================================================
+create extension if not exists pg_net;
+select cron.schedule(
+  'senepay-reconcile',
+  '* * * * *',
+  $$
+  select net.http_post(
+    url := 'https://cyhegnomrlzdbeepfnia.supabase.co/functions/v1/senepay-reconcile',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'X-Cron-Secret', 'MJaef68BfStkmfuOf3_6o6LjfIILeRZrD8coTQKmUjA'
+    ),
+    body := '{}'::jsonb
+  );
+  $$
+) where not exists (select 1 from cron.job where jobname = 'senepay-reconcile');

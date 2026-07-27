@@ -9,6 +9,7 @@ import Toast from "../shared/Toast";
 import type { Shop, Product, Order, Wallet, ScheduledPayout } from "../../types";
 import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
+import EditProduct from "./EditProduct";
 
 type Props = { userId: string };
 type Tab = "shop" | "products" | "orders" | "wallet";
@@ -30,6 +31,7 @@ export default function SellerDashboard({ userId }: Props) {
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
   const [pendingPayouts, setPendingPayouts] = useState<ScheduledPayout[]>([]);
   const [addingProduct, setAddingProduct] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -95,10 +97,10 @@ export default function SellerDashboard({ userId }: Props) {
   async function handleDeleteProduct(product: Product) {
     if (!shop) return;
     setBusyId(product.id);
-    const ok = await deleteProduct(product.id);
+    const result = await deleteProduct(product.id);
     setBusyId(null);
-    if (!ok) {
-      flashError(`Échec de la suppression de "${product.name}". Réessayez.`);
+    if (!result.success) {
+      flashError(result.error ?? `Échec de la suppression de "${product.name}". Réessayez.`);
       return;
     }
     flashSuccess(`"${product.name}" supprimé.`);
@@ -154,6 +156,13 @@ export default function SellerDashboard({ userId }: Props) {
               onCancel={() => setAddingProduct(false)}
               onCreated={() => { setAddingProduct(false); flashSuccess("Produit ajouté avec succès."); listShopProducts(shop.id).then(setProducts); }}
             />
+          ) : editingProduct ? (
+            <EditProduct
+              product={editingProduct}
+              userId={userId}
+              onCancel={() => setEditingProduct(null)}
+              onSaved={() => { setEditingProduct(null); flashSuccess("Produit mis à jour."); listShopProducts(shop.id).then(setProducts); }}
+            />
           ) : (
             <>
               <button className="ac-btn ac-btn--primary ac-mb-8" onClick={() => setAddingProduct(true)}>+ Ajouter un produit</button>
@@ -177,6 +186,9 @@ export default function SellerDashboard({ userId }: Props) {
                       </span>
                     </div>
                     <div className="ac-flex ac-gap-8">
+                      <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => setEditingProduct(p)}>
+                        Modifier
+                      </button>
                       <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => handleToggleProduct(p)}>
                         {p.active ? "Désactiver" : "Activer"}
                       </button>

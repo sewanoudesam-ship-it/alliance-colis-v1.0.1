@@ -1,12 +1,14 @@
 // Supabase Edge Function : POST /functions/v1/senepay-webhook
 //
-// v1.0.1 : un paiement par LOT (order_batches). Reçoit les notifications
-// SenePay (checkout.session.completed / .failed), vérifie la signature
-// HMAC-SHA256 (header X-SenePay-Signature) avec le webhookSigningSecret, puis
-// met à jour `payments` et `order_batches`.
+// Reçoit les notifications SenePay (checkout.session.completed / .failed),
+// vérifie la signature HMAC-SHA256 (header X-SenePay-Signature) avec le
+// webhookSigningSecret, puis met à jour `payments` et `order_batches`.
 //
-// Le passage d'un lot à "confirmed" déclenche automatiquement (trigger SQL
-// trg_create_delivery_on_batch) la création d'UNE livraison groupée.
+// Verrou atomique : le passage "pending -> confirmed" se fait en UNE seule
+// requête UPDATE ... WHERE status='pending', dont on vérifie qu'elle a
+// effectivement modifié une ligne. Ça garantit un crédit UNIQUE même si ce
+// webhook et la réconciliation périodique (senepay-reconcile) s'exécutent au
+// même instant pour le même lot — aucune double écriture possible.
 
 import { serviceClient, corsHeaders } from "../_shared/supabaseAdmin.ts";
 
@@ -50,14 +52,18 @@ Deno.serve(async (req) => {
       .eq("batch_id", batch.id)
       .eq("reference", payload.sessionToken);
 
-    if (batch.status === "pending") {
-      // Tout le prix (produits + livraison) est crédité au compte central
-      // Alliance Colis. Les parts vendeur/coursier en seront débitées plus
-      // tard, de façon différée (10min coursier / 24h vendeur).
-      await admin.rpc("credit_platform_account", { p_amount: batch.total_price });
+    // UPDATE conditionnel atomique : ne credite le compte central QUE si
+    // c'est bien CET appel qui a fait basculer pending -> confirmed.
+    const { data: locked } = await admin
+      .from("order_batches")
+      .update({ status: "confirmed" })
+      .eq("id", batch.id)
+      .eq("status", "pending")
+      .select("id, total_price")
+      .maybeSingle();
 
-      // Passage à "confirmed" -> déclenche le trigger de création de livraison.
-      await admin.from("order_batches").update({ status: "confirmed" }).eq("id", batch.id);
+    if (locked) {
+      await admin.rpc("credit_platform_account", { p_amount: locked.total_price });
     }
   }
 
