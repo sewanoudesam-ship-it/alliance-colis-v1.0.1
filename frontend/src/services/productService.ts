@@ -49,14 +49,32 @@ export async function createProduct(payload: {
   return { success: true };
 }
 
+export async function updateProduct(
+  productId: string,
+  patch: { name: string; description?: string; price: number; stock: number; photo_url?: string }
+): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase.from("products").update(patch).eq("id", productId);
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
 export async function toggleProductActive(productId: string, active: boolean): Promise<boolean> {
   const { error } = await supabase.from("products").update({ active }).eq("id", productId);
   return !error;
 }
 
-export async function deleteProduct(productId: string): Promise<boolean> {
+export async function deleteProduct(productId: string): Promise<{ success: boolean; error?: string }> {
   const { error } = await supabase.from("products").delete().eq("id", productId);
-  return !error;
+  if (error) {
+    // Violation de clé étrangère : ce produit a déjà été commandé au moins
+    // une fois (order_items le référence) -> suppression impossible pour
+    // préserver l'historique des commandes passées. Désactiver reste possible.
+    if (error.code === "23503") {
+      return { success: false, error: "Ce produit a déjà été commandé : impossible à supprimer (l'historique des commandes doit être conservé). Désactivez-le à la place." };
+    }
+    return { success: false, error: error.message };
+  }
+  return { success: true };
 }
 
 /** Admin : produits en attente de validation avant apparition sur le marketplace. */
