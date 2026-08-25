@@ -81,7 +81,7 @@ export default function PublicApp() {
   // même si Supabase a déjà restauré une session de récupération.
   if (isPasswordResetRoute) return <AuthGate />;
 
-  if (initializing || (user && profileLoading)) {
+  if (initializing) {
     return (
       <div className="ac-app">
         <div className="ac-main">
@@ -168,7 +168,8 @@ export default function PublicApp() {
         ) : (
           <div className="ac-empty">
             <div className="ac-empty__icon">⏳</div>
-            <div className="ac-empty__title">Chargement de votre profil…</div>
+            <div className="ac-empty__title">{profileLoading ? "Chargement de votre profil…" : "Profil indisponible"}</div>
+            <div className="ac-empty__text">Le menu reste disponible pour vous déconnecter ou consulter les informations légales.</div>
           </div>
         )}
       </main>
