@@ -5,7 +5,7 @@ import { updateAvatar } from "../../services/profileService";
 import FileUploader from "../shared/FileUploader";
 
 type Props = {
-  profile: Profile;
+  profile: Profile | null;
   onClose: () => void;
   onLogout: () => void;
   onBecomeSeller: () => void;
@@ -18,14 +18,14 @@ type Props = {
 export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onProfileUpdated, onOpenTerms, onOpenPrivacy }: Props) {
   const [editingAvatar, setEditingAvatar] = useState(false);
 
-  const initials = profile.full_name
-    .split(" ")
+  const initials = profile?.full_name
+    ?.split(" ")
     .map((p) => p[0])
     .slice(0, 2)
     .join("")
-    .toUpperCase();
+    .toUpperCase() ?? "AC";
 
-  const role = getPrimaryRole(profile);
+  const role = profile ? getPrimaryRole(profile) : null;
   const roleLabel: Record<Profile["roles"][number], string> = {
     customer: "Client",
     seller_pending: "Vendeur (en attente de validation)",
@@ -36,6 +36,7 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
   };
 
   async function handleAvatarUploaded(url: string) {
+    if (!profile) return;
     await updateAvatar(profile.id, url);
     setEditingAvatar(false);
     onProfileUpdated();
@@ -44,23 +45,27 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
   return (
     <>
       <div className="ac-overlay" onClick={onClose} />
-      <div className="ac-drawer">
+      <div id="alliance-colis-menu" className="ac-drawer" role="dialog" aria-label="Menu Alliance Colis">
         <div className="ac-drawer__profile">
-          <button
-            className="ac-drawer__avatar"
-            style={profile.avatar_url ? { padding: 0, overflow: "hidden" } : undefined}
-            onClick={() => setEditingAvatar((v) => !v)}
-            title="Changer ma photo"
-          >
-            {profile.avatar_url ? <img src={profile.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initials}
-          </button>
+          {profile ? (
+            <button
+              className="ac-drawer__avatar"
+              style={profile.avatar_url ? { padding: 0, overflow: "hidden" } : undefined}
+              onClick={() => setEditingAvatar((v) => !v)}
+              title="Changer ma photo"
+            >
+              {profile.avatar_url ? <img src={profile.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initials}
+            </button>
+          ) : (
+            <div className="ac-drawer__avatar" aria-hidden="true">{initials}</div>
+          )}
           <div className="ac-flex-col">
-            <strong>{profile.full_name}</strong>
-            <span className="ac-text-sm">{roleLabel[role]}</span>
+            <strong>{profile?.full_name ?? "Compte Alliance Colis"}</strong>
+            <span className="ac-text-sm">{role ? roleLabel[role] : "Profil indisponible"}</span>
           </div>
         </div>
 
-        {editingAvatar && (
+        {editingAvatar && profile && (
           <div className="ac-mb-8">
             <FileUploader bucket="avatars" userId={profile.id} label="Photo de profil" onUploaded={handleAvatarUploaded} />
           </div>

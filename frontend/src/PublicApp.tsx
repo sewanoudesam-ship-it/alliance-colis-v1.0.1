@@ -117,7 +117,15 @@ export default function PublicApp() {
     <div className="ac-app">
       <header className="ac-header">
         <div className="ac-header__bar">
-          <button className="ac-icon-btn" onClick={() => setMenuOpen(true)} aria-label="Menu">☰</button>
+          <button
+            className="ac-icon-btn"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Ouvrir le menu"
+            aria-expanded={menuOpen}
+            aria-controls="alliance-colis-menu"
+          >
+            ☰
+          </button>
           <div className="ac-header__brand">
             <img src={logo} alt="Alliance Colis" width={28} height={28} />
             <span>Alliance Colis</span>
@@ -131,7 +139,7 @@ export default function PublicApp() {
         <InstallBanner />
       </div>
 
-      {menuOpen && profile && (
+      {menuOpen && (
         <HamburgerMenu
           profile={profile}
           onClose={() => setMenuOpen(false)}
