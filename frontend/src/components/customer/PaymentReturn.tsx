@@ -1,65 +1,94 @@
 import { useEffect, useState } from "react";
-import { listCustomerBatches } from "../../services/orderService";
+import { getCustomerOrder, listCustomerOrders } from "../../services/orderService";
+import { getPaymentForOrder } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
-import type { OrderBatch } from "../../types";
+import { visualKit } from "../../lib/visualKit";
+import type { Order, Payment } from "../../types";
 
-type Props = { userId: string; cancelled: boolean; onDone: () => void };
+type Props = { userId: string; cancelled: boolean; orderId?: string; onDone: () => void };
 
 /**
- * N'affirme jamais elle-même qu'un paiement a réussi : elle relit simplement
- * l'état du lot en base (mis à jour par le webhook SenePay, seule source de
- * vérité — voir supabase/functions/senepay-webhook).
+ * Cet écran ne déduit jamais un succès depuis l'URL de retour. La confirmation
+ * exige la cohérence de l'état serveur de la commande et du paiement.
  */
-export default function PaymentReturn({ userId, cancelled, onDone }: Props) {
-  const [batch, setBatch] = useState<OrderBatch | null | undefined>(undefined);
+export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Props) {
+  const [order, setOrder] = useState<Order | null | undefined>(undefined);
+  const [payment, setPayment] = useState<Payment | null>(null);
+  const [attempts, setAttempts] = useState(0);
 
   useEffect(() => {
-    let attempts = 0;
+    let cancelledRequest = false;
     const poll = async () => {
-      const batches = await listCustomerBatches(userId);
-      const latest = batches[0] ?? null;
-      setBatch(latest);
-      attempts += 1;
-      if (latest?.status === "pending" && attempts < 6) {
-        setTimeout(poll, 2000);
-      }
+      const current = orderId
+        ? await getCustomerOrder(userId, orderId)
+        : (await listCustomerOrders(userId))[0] ?? null;
+      if (cancelledRequest) return;
+      setOrder(current);
+      if (current) setPayment(await getPaymentForOrder(current.id));
+      setAttempts((value) => value + 1);
     };
     poll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+    return () => { cancelledRequest = true; };
+  }, [userId, orderId]);
+
+  useEffect(() => {
+    if (cancelled || !order || attempts >= 6) return;
+    const isTerminal = ["paid", "failed", "cancelled", "refunded"].includes(order.status) ||
+      ["paid", "failed", "cancelled", "refunded", "expired"].includes(payment?.status ?? "");
+    if (isTerminal) return;
+    const timer = window.setTimeout(async () => {
+      const current = orderId
+        ? await getCustomerOrder(userId, orderId)
+        : (await listCustomerOrders(userId))[0] ?? null;
+      setOrder(current);
+      if (current) setPayment(await getPaymentForOrder(current.id));
+      setAttempts((value) => value + 1);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [attempts, cancelled, order, orderId, payment, userId]);
 
   if (cancelled) {
     return (
       <div className="ac-card ac-card--pad ac-text-center">
-        <div style={{ fontSize: 40, marginBottom: 10 }}>↩️</div>
+        <img className="ac-visual-kit ac-visual-kit--status" src={visualKit.paymentFailed} alt="Illustration d’un paiement annulé" loading="lazy" decoding="async" />
         <h3 className="ac-mb-8">Paiement annulé</h3>
-        <p className="ac-text-sm ac-mb-8">Vous avez annulé le paiement. Votre commande reste en attente, vous pouvez réessayer depuis le panier.</p>
-        <button className="ac-btn ac-btn--primary" onClick={onDone}>Retour à l'accueil</button>
+        <p className="ac-text-sm ac-mb-8">La commande reste en attente. Vous pourrez relancer le paiement depuis votre parcours de commande.</p>
+        <button className="ac-btn ac-btn--primary" onClick={onDone}>Continuer</button>
       </div>
     );
   }
 
-  if (batch === undefined) {
-    return <div className="ac-skeleton" style={{ height: 200 }} />;
-  }
+  if (order === undefined) return <div className="ac-skeleton" style={{ height: 200 }} />;
 
-  const isPaid = batch && batch.status !== "pending";
+  const isPaid = order?.status === "paid" && payment?.status === "paid";
+  const isFailed = ["failed", "cancelled", "refunded", "expired"].includes(payment?.status ?? "") ||
+    ["cancelled", "refunded"].includes(order?.status ?? "");
+  const isServerSyncPending = payment?.status === "paid" && order?.status !== "paid";
+
+  const paymentVisual = isPaid ? visualKit.paymentSuccess : isFailed ? visualKit.paymentFailed : visualKit.orderProcessing;
+  const paymentVisualAlt = isPaid ? "Illustration d’un paiement confirmé" : isFailed ? "Illustration d’un paiement non abouti" : "Illustration d’un paiement en cours de vérification";
 
   return (
     <div className="ac-card ac-card--pad ac-text-center">
-      <div style={{ fontSize: 40, marginBottom: 10 }}>{isPaid ? "✅" : "⏳"}</div>
-      <h3 className="ac-mb-8">{isPaid ? "Paiement confirmé" : "Paiement en cours de vérification…"}</h3>
-      {batch && (
+      <img className="ac-visual-kit ac-visual-kit--status" src={paymentVisual} alt={paymentVisualAlt} loading="lazy" decoding="async" />
+      <h3 className="ac-mb-8">
+        {isPaid ? "Paiement confirmé" : isFailed ? "Paiement non abouti" : isServerSyncPending ? "Synchronisation en cours" : "Paiement en cours de vérification…"}
+      </h3>
+      {order ? (
         <p className="ac-text-sm ac-mb-8">
-          Commande {batch.tracking_code} · {formatFCFA(batch.total_price)} ·{" "}
-          <span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[batch.status]}</span>
+          Commande #{order.id.slice(0, 8).toUpperCase()} · {formatFCFA(order.total_amount)} ·{" "}
+          <span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[order.status]}</span>
         </p>
+      ) : (
+        <p className="ac-text-sm ac-mb-8">Aucune commande correspondante n'a été trouvée dans votre compte.</p>
       )}
       <p className="ac-text-sm ac-mb-8">
         {isPaid
-          ? "Suivez votre commande dans l'onglet Suivi commande."
-          : "La confirmation peut prendre quelques secondes. Vous pouvez aussi vérifier plus tard dans Suivi commande."}
+          ? "La commande peut maintenant suivre le traitement normal de livraison."
+          : isFailed
+            ? "Aucun nouveau paiement n'est confirmé. Vérifiez l'état de votre commande ou contactez le support."
+            : "La confirmation dépend du retour serveur et peut prendre quelques secondes."}
       </p>
       <button className="ac-btn ac-btn--primary" onClick={onDone}>Continuer</button>
     </div>

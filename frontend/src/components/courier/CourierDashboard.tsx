@@ -3,27 +3,29 @@ import {
   listCourierMissions,
   listCourierHistory,
   updateDeliveryStatus,
-  updateCourierPosition,
 } from "../../services/deliveryService";
-import { getWallet, listPendingPayouts } from "../../services/walletService";
+import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
-import type { Delivery, DeliveryStatus, Wallet, ScheduledPayout } from "../../types";
+import { visualKit } from "../../lib/visualKit";
+import type { Delivery, DeliveryStatus, Wallet } from "../../types";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
 
 const NEXT_STATUS: Record<string, DeliveryStatus | null> = {
-  assigned: "picked_up",
-  picked_up: "out_for_delivery",
-  out_for_delivery: "completed",
-  completed: null,
+  assigned: "accepted",
+  accepted: "picked_up",
+  picked_up: "in_progress",
+  in_progress: "delivered",
+  delivered: null,
 };
 
 const NEXT_LABEL: Record<string, string> = {
-  assigned: "Marquer colis récupéré",
+  assigned: "Accepter la mission",
+  accepted: "Marquer colis récupéré",
   picked_up: "Marquer en cours de livraison",
-  out_for_delivery: "Marquer livré",
+  in_progress: "Marquer livré",
 };
 
 /**
@@ -37,7 +39,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [active, setActive] = useState<Delivery[]>([]);
   const [history, setHistory] = useState<Delivery[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
-  const [pendingPayouts, setPendingPayouts] = useState<ScheduledPayout[]>([]);
+  const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
   const [loading, setLoading] = useState(true);
 
   async function refresh() {
@@ -45,14 +47,16 @@ export default function CourierDashboard({ userId }: Props) {
     if (tab === "active") setActive(await listCourierMissions(userId));
     if (tab === "history") setHistory(await listCourierHistory(userId));
     if (tab === "wallet") {
-      setWallet(await getWallet(userId));
-      setPendingPayouts(await listPendingPayouts("courier"));
+      const currentWallet = await getWallet(userId);
+      setWallet(currentWallet);
+      if (currentWallet?.id) setTransactions(await listWalletTransactions(currentWallet.id));
     }
     setLoading(false);
   }
 
   useEffect(() => {
-    refresh();
+    const timer = window.setTimeout(() => { void refresh(); }, 0);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -60,11 +64,6 @@ export default function CourierDashboard({ userId }: Props) {
     const next = NEXT_STATUS[delivery.status];
     if (!next) return;
 
-    if (next === "picked_up" || next === "out_for_delivery") {
-      navigator.geolocation?.getCurrentPosition((pos) => {
-        updateCourierPosition(delivery.id, pos.coords.latitude, pos.coords.longitude);
-      });
-    }
 
     await updateDeliveryStatus(delivery.id, next);
     refresh();
@@ -87,7 +86,7 @@ export default function CourierDashboard({ userId }: Props) {
         <div className="ac-list">
           {active.length === 0 && (
             <div className="ac-empty">
-              <div className="ac-empty__icon">🛵</div>
+              <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.courierMarketing} alt="Illustration de l’espace coursier Alliance Colis" loading="lazy" decoding="async" />
               <div className="ac-empty__title">Aucune mission pour le moment</div>
               <div className="ac-empty__text">L'administrateur vous assigne une mission dès qu'une commande est prête.</div>
             </div>
@@ -95,11 +94,11 @@ export default function CourierDashboard({ userId }: Props) {
           {active.map((d) => (
             <div key={d.id} className="ac-card ac-card--pad">
               <div className="ac-flex ac-justify-between ac-mb-8">
-                <span className="ac-row__title">{d.order_batches?.tracking_code}</span>
+                <span className="ac-row__title">Commande #{d.order_id.slice(0, 8).toUpperCase()}</span>
                 <span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[d.status]}</span>
               </div>
-              <p className="ac-text-sm ac-mb-8">{d.order_batches?.delivery_address}</p>
-              <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.order_batches?.delivery_fee ?? 0)}</p>
+              <p className="ac-text-sm ac-mb-8">{d.delivery_address}</p>
+              <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.delivery_fee)}</p>
               {NEXT_STATUS[d.status] && (
                 <button className="ac-btn ac-btn--dark" onClick={() => handleAdvance(d)}>{NEXT_LABEL[d.status]}</button>
               )}
@@ -114,8 +113,8 @@ export default function CourierDashboard({ userId }: Props) {
           {history.map((d) => (
             <div key={d.id} className="ac-row">
               <div className="ac-row__main">
-                <span className="ac-row__title">{d.order_batches?.tracking_code}</span>
-                <span className="ac-row__meta">{d.completed_at ? formatDateShort(d.completed_at) : ""}</span>
+                <span className="ac-row__title">Commande #{d.order_id.slice(0, 8).toUpperCase()}</span>
+                <span className="ac-row__meta">{d.delivered_at ? formatDateShort(d.delivered_at) : ""}</span>
               </div>
               <span className="ac-badge ac-badge--neutral">{DELIVERY_STATUS_LABELS[d.status]}</span>
             </div>
@@ -130,28 +129,25 @@ export default function CourierDashboard({ userId }: Props) {
               <div className="ac-stat-card__value">{formatFCFA(wallet.balance)}</div>
               <div className="ac-stat-card__label">Solde disponible</div>
             </div>
-            <div className="ac-stat-card">
-              <div className="ac-stat-card__value">75%</div>
-              <div className="ac-stat-card__label">Votre part sur chaque livraison</div>
-            </div>
+              <div className="ac-stat-card">
+                <div className="ac-stat-card__value">Serveur</div>
+                <div className="ac-stat-card__label">Montants calculés selon les règles V1</div>
+              </div>
           </div>
 
-          {pendingPayouts.length > 0 && (
-            <>
-              <p className="ac-section-title">En attente de versement (10 min après livraison)</p>
-              <div className="ac-list">
-                {pendingPayouts.map((p) => (
-                  <div key={p.id} className="ac-row">
-                    <div className="ac-row__main">
-                      <span className="ac-row__title">{p.order_batches?.tracking_code}</span>
-                      <span className="ac-row__meta">Versement prévu le {new Date(p.run_at).toLocaleString("fr-FR")}</span>
-                    </div>
-                    <span className="ac-badge ac-badge--warning">{formatFCFA(p.order_batches?.delivery_fee ?? 0)}</span>
-                  </div>
-                ))}
+          <p className="ac-section-title">Mouvements wallet</p>
+          <div className="ac-list">
+            {transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}
+            {transactions.map((transaction) => (
+              <div key={transaction.id} className="ac-row">
+                <div className="ac-row__main">
+                  <span className="ac-row__title">Mouvement financier</span>
+                  <span className="ac-row__meta">{formatDateShort(transaction.created_at)}</span>
+                </div>
+                <strong style={{ color: "var(--success)" }}>+{formatFCFA(transaction.amount)}</strong>
               </div>
-            </>
-          )}
+            ))}
+          </div>
         </>
       )}
     </div>

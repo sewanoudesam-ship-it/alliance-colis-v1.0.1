@@ -1,4 +1,6 @@
+import { getPrimaryRole } from "../../types";
 import type { Profile, TabType } from "../../types";
+import { visualKit } from "../../lib/visualKit";
 import KycScreen from "../kyc/KycScreen";
 import Marketplace from "../customer/Marketplace";
 import Cart from "../customer/Cart";
@@ -18,7 +20,8 @@ type Props = {
  * admin ne doit jamais transiter par ce routeur (voir la redirection dans App.tsx).
  */
 export default function RoleRouter({ profile, tab, onCartChanged }: Props) {
-  const { role, id: userId } = profile;
+  const role = getPrimaryRole(profile);
+  const { id: userId } = profile;
 
   if (role === "seller") return <SellerDashboard userId={userId} />;
   if (role === "courier") return <CourierDashboard userId={userId} />;
@@ -45,6 +48,11 @@ function CustomerHome({ profile }: { profile: Profile }) {
     <div>
       <h1 className="ac-page-title">Bonjour {profile.full_name.split(" ")[0]} 👋</h1>
       <p className="ac-page-subtitle">Que souhaitez-vous faire aujourd'hui ?</p>
+
+      <div className="ac-home-visuals">
+        <img className="ac-visual-kit ac-visual-kit--hero" src={visualKit.heroHome} alt="Alliance Colis, marketplace et livraison locale" loading="lazy" decoding="async" />
+        <img className="ac-visual-kit ac-visual-kit--how-it-works" src={visualKit.howItWorks} alt="Fonctionnement de la marketplace et de la livraison Alliance Colis" loading="lazy" decoding="async" />
+      </div>
 
       <div className="ac-list">
         <div className="ac-card ac-card--pad">

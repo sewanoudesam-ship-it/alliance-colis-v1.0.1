@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { getShopByOwner } from "../../services/shopService";
-import { listShopProducts, toggleProductActive, deleteProduct } from "../../services/productService";
+import { listShopProducts, updateProductStatus, deleteProduct } from "../../services/productService";
 import { listShopOrders, updateOrderStatus } from "../../services/orderService";
-import { getWallet, listWalletTransactions, currentSellerCommissionRate, listPendingPayouts } from "../../services/walletService";
+import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
+import { visualKit } from "../../lib/visualKit";
 import Toast from "../shared/Toast";
-import type { Shop, Product, Order, Wallet, ScheduledPayout } from "../../types";
+import type { Shop, Product, Order, Wallet } from "../../types";
 import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
 
@@ -18,7 +19,7 @@ type Tab = "shop" | "products" | "orders" | "wallet";
  * à l'entrepôt que sa part est prête. "Livré" est désormais déclenché
  * automatiquement par la livraison (coursier), pas choisi manuellement ici.
  */
-const SELLER_EDITABLE_STATUSES: Order["status"][] = ["pending", "processing", "confirmed", "cancelled"];
+const SELLER_EDITABLE_STATUSES: Order["status"][] = ["preparing", "cancelled"];
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 export default function SellerDashboard({ userId }: Props) {
@@ -28,7 +29,6 @@ export default function SellerDashboard({ userId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
-  const [pendingPayouts, setPendingPayouts] = useState<ScheduledPayout[]>([]);
   const [addingProduct, setAddingProduct] = useState(false);
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -46,7 +46,8 @@ export default function SellerDashboard({ userId }: Props) {
   }
 
   useEffect(() => {
-    loadShop();
+    const timer = window.setTimeout(() => { void loadShop(); }, 0);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
@@ -75,20 +76,20 @@ export default function SellerDashboard({ userId }: Props) {
         setWallet(w);
         if (w?.id) listWalletTransactions(w.id).then(setTransactions);
       });
-      listPendingPayouts("seller").then(setPendingPayouts);
     }
   }, [tab, shop, userId]);
 
   async function handleToggleProduct(product: Product) {
     if (!shop) return;
     setBusyId(product.id);
-    const ok = await toggleProductActive(product.id, !product.active);
+    const nextStatus = product.status === "approved" ? "hidden" : "approved";
+    const ok = await updateProductStatus(product.id, nextStatus);
     setBusyId(null);
     if (!ok) {
       flashError(`Échec de la mise à jour de "${product.name}". Réessayez.`);
       return;
     }
-    flashSuccess(`"${product.name}" ${!product.active ? "activé" : "désactivé"}.`);
+    flashSuccess(`"${product.name}" ${nextStatus === "approved" ? "visible" : "masqué"}.`);
     listShopProducts(shop.id).then(setProducts);
   }
 
@@ -129,8 +130,8 @@ export default function SellerDashboard({ userId }: Props) {
       <h1 className="ac-page-title">{shop.name}</h1>
       <p className="ac-page-subtitle ac-flex ac-items-center ac-gap-8">
         Statut boutique :{" "}
-        <span className={`ac-badge ${shop.status === "approved" ? "ac-badge--success" : shop.status === "blocked" ? "ac-badge--danger" : "ac-badge--warning"}`}>
-          {shop.status === "approved" ? "Validée" : shop.status === "blocked" ? "Bloquée" : "En attente de validation"}
+        <span className={`ac-badge ${shop.status === "approved" ? "ac-badge--success" : shop.status === "suspended" ? "ac-badge--danger" : "ac-badge--warning"}`}>
+          {shop.status === "approved" ? "Validée" : shop.status === "suspended" ? "Suspendue" : "En attente de validation"}
         </span>
         <button className="ac-btn ac-btn--ghost" style={{ padding: "2px 8px", fontSize: 12 }} onClick={loadShop} title="Actualiser le statut">
           ↻ Actualiser
@@ -164,21 +165,25 @@ export default function SellerDashboard({ userId }: Props) {
               )}
               <div className="ac-list">
                 {products.length === 0 && (
-                  <div className="ac-empty"><div className="ac-empty__icon">📦</div><div className="ac-empty__title">Aucun produit</div></div>
+                  <div className="ac-empty">
+                    <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.sellerMarketing} alt="Illustration de l’espace vendeur Alliance Colis" loading="lazy" decoding="async" />
+                    <div className="ac-empty__title">Aucun produit</div>
+                    <div className="ac-empty__text">Ajoutez votre premier produit pour préparer votre boutique.</div>
+                  </div>
                 )}
                 {products.map((p) => (
                   <div key={p.id} className="ac-row">
                     <div className="ac-row__main">
                       <span className="ac-row__title">{p.name}</span>
                       <span className="ac-row__meta">
-                        {formatFCFA(p.price)} · stock {p.stock}
+                        {formatFCFA(p.price)} · stock {p.stock_quantity - p.reserved_quantity} disponible(s)
                         {" · "}
-                        {p.approved ? <span className="ac-badge ac-badge--success">Validé</span> : <span className="ac-badge ac-badge--warning">En attente</span>}
+                        {p.status === "approved" ? <span className="ac-badge ac-badge--success">Validé</span> : <span className="ac-badge ac-badge--warning">{p.status}</span>}
                       </span>
                     </div>
                     <div className="ac-flex ac-gap-8">
                       <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => handleToggleProduct(p)}>
-                        {p.active ? "Désactiver" : "Activer"}
+                        {p.status === "approved" ? "Masquer" : "Publier"}
                       </button>
                       <button className="ac-btn ac-btn--ghost" disabled={busyId === p.id} onClick={() => handleDeleteProduct(p)}>🗑️</button>
                     </div>
@@ -199,7 +204,7 @@ export default function SellerDashboard({ userId }: Props) {
             <div key={o.id} className="ac-row">
               <div className="ac-row__main">
                 <span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span>
-                <span className="ac-row__meta">{formatDateShort(o.created_at)} · {formatFCFA(o.items_total)}</span>
+                <span className="ac-row__meta">{formatDateShort(o.created_at)} · {formatFCFA(o.total_amount)}</span>
               </div>
               {o.status === "completed" || o.status === "cancelled" ? (
                 <span className={`ac-badge ${o.status === "completed" ? "ac-badge--success" : "ac-badge--danger"}`}>
@@ -230,27 +235,10 @@ export default function SellerDashboard({ userId }: Props) {
               <div className="ac-stat-card__label">Solde disponible</div>
             </div>
             <div className="ac-stat-card">
-              <div className="ac-stat-card__value">{currentSellerCommissionRate(wallet)}%</div>
-              <div className="ac-stat-card__label">Commission actuelle ({wallet.total_sales_count} ventes)</div>
+              <div className="ac-stat-card__value">Serveur</div>
+              <div className="ac-stat-card__label">Commissions déterminées par les règles V1</div>
             </div>
           </div>
-
-          {pendingPayouts.length > 0 && (
-            <>
-              <p className="ac-section-title">En attente de versement (24h après livraison)</p>
-              <div className="ac-list ac-mb-8">
-                {pendingPayouts.map((p) => (
-                  <div key={p.id} className="ac-row">
-                    <div className="ac-row__main">
-                      <span className="ac-row__title">Vente boutique</span>
-                      <span className="ac-row__meta">Versement prévu le {new Date(p.run_at).toLocaleString("fr-FR")}</span>
-                    </div>
-                    <span className="ac-badge ac-badge--warning">{formatFCFA(p.orders?.items_total ?? 0)}</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
 
           <p className="ac-section-title">Historique</p>
           <div className="ac-list">
@@ -258,7 +246,7 @@ export default function SellerDashboard({ userId }: Props) {
             {transactions.map((t) => (
               <div key={t.id} className="ac-row">
                 <div className="ac-row__main">
-                  <span className="ac-row__title">Vente ({t.commission_rate}% commission)</span>
+                  <span className="ac-row__title">Mouvement wallet</span>
                   <span className="ac-row__meta">{formatDateShort(t.created_at)}</span>
                 </div>
                 <strong style={{ color: "var(--success)" }}>+{formatFCFA(t.amount)}</strong>

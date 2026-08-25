@@ -33,6 +33,7 @@ export default function PublicApp() {
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
+  const isPasswordResetRoute = window.location.pathname === "/reset-password";
 
   useEffect(() => {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
@@ -41,7 +42,7 @@ export default function PublicApp() {
   // Un compte admin n'a rien à faire sur le site public : on le renvoie
   // directement vers l'espace d'administration, isolé sur sa propre route.
   useEffect(() => {
-    if (profile?.role === "admin") {
+    if (profile?.roles.includes("admin")) {
       window.location.href = "/admin";
     }
   }, [profile]);
@@ -56,17 +57,29 @@ export default function PublicApp() {
 
   async function handleBecomeSeller() {
     if (!user) return;
-    await requestRoleUpgrade(user.id, "seller");
+    const result = await requestRoleUpgrade(user.id, "seller");
+    if (!result.success) {
+      window.alert(result.error ?? "Une validation KYC est requise avant l'activation du rôle vendeur.");
+      return;
+    }
     setMenuOpen(false);
     refreshProfile();
   }
 
   async function handleBecomeCourier() {
     if (!user) return;
-    await requestRoleUpgrade(user.id, "courier");
+    const result = await requestRoleUpgrade(user.id, "courier");
+    if (!result.success) {
+      window.alert(result.error ?? "Une validation KYC est requise avant l'activation du rôle coursier.");
+      return;
+    }
     setMenuOpen(false);
     refreshProfile();
   }
+
+  // Le lien Supabase de récupération doit toujours rester dans AuthGate,
+  // même si Supabase a déjà restauré une session de récupération.
+  if (isPasswordResetRoute) return <AuthGate />;
 
   if (initializing || (user && profileLoading)) {
     return (
@@ -80,7 +93,7 @@ export default function PublicApp() {
 
   if (!user) return <AuthGate />;
 
-  if (profile?.role === "admin") {
+  if (profile?.roles.includes("admin")) {
     return (
       <div className="ac-app">
         <div className="ac-main">
@@ -136,6 +149,7 @@ export default function PublicApp() {
           <PaymentReturn
             userId={user.id}
             cancelled={isPaymentCancelled}
+            orderId={params.get("order_id") ?? undefined}
             onDone={() => {
               clearPaymentReturnParams();
               setTab("tracking");
@@ -155,7 +169,7 @@ export default function PublicApp() {
         <Footer onOpenTerms={() => setLegalView("terms")} onOpenPrivacy={() => setLegalView("privacy")} />
       )}
 
-      {profile?.role === "customer" && !isPaymentReturn && !isPaymentCancelled && (
+      {profile?.roles.includes("customer") && !isPaymentReturn && !isPaymentCancelled && (
         <nav className="ac-tabbar">
           {TABS.map((t) => (
             <button

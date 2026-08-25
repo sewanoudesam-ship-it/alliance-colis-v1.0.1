@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { submitKyc } from "../../services/kycService";
 import type { KycDocument, KycTarget } from "../../types";
+import { visualKit } from "../../lib/visualKit";
 import FileUploader from "../shared/FileUploader";
 
 type Props = {
@@ -84,7 +85,7 @@ export default function KycScreen({ userId, target, onSubmitted }: Props) {
   if (existing && existing.status === "pending") {
     return (
       <div className="ac-card ac-card--pad ac-text-center">
-        <div style={{ fontSize: 34, marginBottom: 8 }}>🪪</div>
+        <img className="ac-visual-kit ac-visual-kit--status" src={visualKit.kycVerification} alt="Illustration de vérification d’un dossier KYC" loading="lazy" decoding="async" />
         <h3 className="ac-mb-8">Dossier KYC en cours d'examen</h3>
         <p className="ac-text-sm">
           Votre demande {target === "seller" ? "vendeur" : "coursier"} a bien été reçue. Un

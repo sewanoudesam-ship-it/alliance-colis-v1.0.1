@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getPrimaryRole } from "../../types";
 import type { Profile } from "../../types";
 import { updateAvatar } from "../../services/profileService";
 import FileUploader from "../shared/FileUploader";
@@ -24,7 +25,8 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
     .join("")
     .toUpperCase();
 
-  const roleLabel: Record<Profile["role"], string> = {
+  const role = getPrimaryRole(profile);
+  const roleLabel: Record<Profile["roles"][number], string> = {
     customer: "Client",
     seller_pending: "Vendeur (en attente de validation)",
     seller: "Vendeur",
@@ -54,7 +56,7 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
           </button>
           <div className="ac-flex-col">
             <strong>{profile.full_name}</strong>
-            <span className="ac-text-sm">{roleLabel[profile.role]}</span>
+            <span className="ac-text-sm">{roleLabel[role]}</span>
           </div>
         </div>
 
@@ -64,7 +66,7 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
           </div>
         )}
 
-        {profile.role === "customer" && (
+        {role === "customer" && (
           <>
             <p className="ac-drawer__section-label">Devenir partenaire</p>
             <button className="ac-drawer__item" onClick={onBecomeSeller}>🏪 Devenir vendeur</button>

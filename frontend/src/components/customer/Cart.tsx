@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCart, updateCartQuantity, removeFromCart } from "../../services/cartService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
+import { visualKit } from "../../lib/visualKit";
 import Checkout from "./Checkout";
 
 type Props = { userId: string; onOrderPlaced?: () => void };
@@ -18,7 +19,9 @@ export default function Cart({ userId, onOrderPlaced }: Props) {
   }
 
   useEffect(() => {
-    load();
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
   async function handleQuantity(itemId: string, quantity: number) {
@@ -57,7 +60,7 @@ export default function Cart({ userId, onOrderPlaced }: Props) {
 
       {!loading && items.length === 0 && (
         <div className="ac-empty">
-          <div className="ac-empty__icon">🛒</div>
+          <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.emptyCart} alt="Illustration d’un panier vide" loading="lazy" decoding="async" />
           <div className="ac-empty__title">Votre panier est vide</div>
           <div className="ac-empty__text">Ajoutez des produits depuis la marketplace.</div>
         </div>
@@ -86,7 +89,7 @@ export default function Cart({ userId, onOrderPlaced }: Props) {
 
           <div className="ac-card ac-card--pad">
             <div className="ac-flex ac-justify-between ac-mb-8">
-              <span className="ac-text-sm">Sous-total produits</span>
+              <span className="ac-text-sm">Sous-total indicatif</span>
               <strong>{formatFCFA(itemsTotal)}</strong>
             </div>
             <p className="ac-text-sm ac-mb-8">Les frais de livraison seront calculés à l'étape suivante selon votre adresse.</p>

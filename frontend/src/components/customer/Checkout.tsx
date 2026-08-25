@@ -1,11 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { getActiveWarehouse } from "../../services/warehouseService";
-import { createBatchFromCart } from "../../services/orderService";
-import { initiateSenepayCheckout } from "../../services/paymentService";
-import { haversineDistanceKm, calculateDeliveryFee } from "../../utils/pricing";
+import { useState } from "react";
+import { checkoutCart, type CheckoutOrder } from "../../services/orderService";
+import { createPaydunyaInvoice } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
-import { MOBILE_MONEY_OPERATORS } from "../../lib/constants";
-import type { CartItem, LocationSource, Warehouse } from "../../types";
+import type { CartItem } from "../../types";
 
 type Props = {
   userId: string;
@@ -16,66 +13,22 @@ type Props = {
 
 type Step = "address" | "payment";
 
-/**
- * Le GPS n'est plus un blocage : si le client ne le partage pas (ou que son
- * téléphone ne le permet pas), la commande part quand même avec l'adresse
- * saisie à la main (location_source = "address"). Un administrateur confirme
- * ensuite la distance réelle pour ajuster le tarif si besoin
- * (location_source passe alors à "manual_confirmation").
- */
-export default function Checkout({ userId, cartItems, onBack, onSuccess }: Props) {
+/** Le serveur est l'unique autorité pour la commande, le stock et les montants. */
+export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
   const [step, setStep] = useState<Step>("address");
-  const [warehouse, setWarehouse] = useState<Warehouse | null | undefined>(undefined);
   const [address, setAddress] = useState("");
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [gpsAttempted, setGpsAttempted] = useState(false);
-  const [locating, setLocating] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [notes, setNotes] = useState("");
+  const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    getActiveWarehouse().then(setWarehouse);
-  }, []);
-
-  const itemsTotal = useMemo(
-    () => cartItems.reduce((sum, i) => sum + (i.products?.price ?? 0) * i.quantity, 0),
-    [cartItems]
-  );
-
-  const distanceKm = useMemo(() => {
-    if (!coords || !warehouse) return null;
-    return haversineDistanceKm(coords.lat, coords.lng, warehouse.warehouse_lat, warehouse.warehouse_lng);
-  }, [coords, warehouse]);
-
-  const locationSource: LocationSource = coords ? "gps" : "address";
-  const estimatedFee = distanceKm != null ? calculateDeliveryFee(distanceKm) : calculateDeliveryFee(0);
-
-  function locateMe() {
-    setLocating(true);
-    setError(null);
-    if (!navigator.geolocation) {
-      setLocating(false);
-      setGpsAttempted(true);
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setLocating(false);
-        setGpsAttempted(true);
-      },
-      () => {
-        // Échec/refus GPS : ce n'est plus bloquant, la commande continuera
-        // avec l'adresse saisie manuellement.
-        setLocating(false);
-        setGpsAttempted(true);
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
-  }
-
   function continueToPayment() {
     setError(null);
+    if (cartItems.length === 0) {
+      setError("Le panier est vide.");
+      return;
+    }
     if (!address.trim()) {
       setError("Veuillez saisir votre adresse, quartier ou point de repère.");
       return;
@@ -83,37 +36,33 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess }: Props
     setStep("payment");
   }
 
-  async function handlePay() {
-    if (!warehouse) return;
+  async function confirmServerOrder() {
     setProcessing(true);
     setError(null);
+    const result = await checkoutCart(address, phone, notes);
+    setProcessing(false);
+    if (!result.success || !result.order) {
+      setError(result.error ?? "Impossible de créer la commande.");
+      return;
+    }
+    setCreatedOrder(result.order);
+  }
 
-    const checkout = await createBatchFromCart(
-      userId,
-      cartItems,
-      warehouse.id,
-      address,
-      locationSource,
-      coords?.lat ?? null,
-      coords?.lng ?? null,
-      distanceKm
-    );
-
-    if (!checkout.success || !checkout.batch) {
-      setProcessing(false);
-      setError(checkout.error ?? "Impossible de créer la commande.");
+  async function handlePay() {
+    if (!createdOrder) {
+      await confirmServerOrder();
       return;
     }
 
-    const session = await initiateSenepayCheckout(checkout.batch.id);
-
-    if (!session.success || !session.checkoutUrl) {
-      setProcessing(false);
-      setError(session.error ?? "Impossible d'initier le paiement. Réessayez.");
+    setProcessing(true);
+    setError(null);
+    const invoice = await createPaydunyaInvoice(createdOrder.id);
+    setProcessing(false);
+    if (!invoice.success || !invoice.paymentUrl) {
+      setError(invoice.error ?? "Impossible d'initier le paiement. Vous pouvez réessayer.");
       return;
     }
-
-    window.location.href = session.checkoutUrl;
+    window.location.href = invoice.paymentUrl;
   }
 
   return (
@@ -129,61 +78,54 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess }: Props
             <label className="ac-label">Adresse / quartier / point de repère</label>
             <input className="ac-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex : Cocody Angré, non loin de la pharmacie" />
           </div>
-
-          <button className="ac-btn ac-btn--outline ac-mb-8" onClick={locateMe} disabled={locating}>
-            {locating ? "Localisation…" : coords ? "📍 Position précise enregistrée" : "📍 Partager ma position (optionnel)"}
-          </button>
-
-          {gpsAttempted && !coords && (
-            <div className="ac-alert ac-alert--info">
-              Pas de souci : votre commande sera traitée avec l'adresse saisie ci-dessus. Un tarif
-              de livraison précis sera confirmé rapidement par notre équipe.
-            </div>
-          )}
-
-          <div className="ac-flex ac-justify-between ac-mt-8">
-            <span className="ac-text-sm">Frais de livraison {coords ? "" : "(estimation)"}</span>
-            <strong>{formatFCFA(estimatedFee)}{coords ? "" : "+"}</strong>
+          <div className="ac-field">
+            <label className="ac-label">Téléphone de livraison</label>
+            <input className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" />
           </div>
-          <p className="ac-text-sm ac-mb-8">
-            Calculé depuis notre entrepôt jusqu'à votre adresse : 1000 FCFA jusqu'à 5km, puis +100 FCFA/km.
-            {distanceKm != null && ` Distance estimée : ${distanceKm.toFixed(1)} km.`}
-          </p>
-
-          <button className="ac-btn ac-btn--primary" onClick={continueToPayment} disabled={warehouse === undefined}>
-            {warehouse === undefined ? "Chargement…" : "Continuer"}
-          </button>
+          <div className="ac-field">
+            <label className="ac-label">Note pour la livraison (optionnel)</label>
+            <textarea className="ac-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Point de repère ou instruction utile" />
+          </div>
+          <div className="ac-alert ac-alert--info">
+            Les frais et le total final seront calculés et vérifiés par le serveur au moment de la validation.
+          </div>
+          <button className="ac-btn ac-btn--primary" onClick={continueToPayment}>Continuer</button>
         </div>
       )}
 
       {step === "payment" && (
         <div className="ac-card ac-card--pad">
-          <div className="ac-flex ac-justify-between ac-mb-8">
-            <span className="ac-text-sm">Total produits</span>
-            <strong>{formatFCFA(itemsTotal)}</strong>
-          </div>
-          <div className="ac-flex ac-justify-between ac-mb-8">
-            <span className="ac-text-sm">Livraison{coords ? "" : " (provisoire)"}</span>
-            <strong>{formatFCFA(estimatedFee)}</strong>
-          </div>
-
-          <p className="ac-section-title ac-mt-16">Payer avec Mobile Money</p>
-          <div className="ac-flex ac-gap-8 ac-mb-8" style={{ flexWrap: "wrap" }}>
-            {MOBILE_MONEY_OPERATORS.map((op) => (
-              <span key={op.label} className="ac-badge" style={{ background: `${op.color}18`, color: op.color }}>
-                {op.label}
-              </span>
-            ))}
-          </div>
-          <p className="ac-text-sm ac-mb-8">Vous choisirez votre opérateur sur la page de paiement sécurisée SenePay.</p>
-
-          <div className="ac-alert ac-alert--info">
-            Paiement sécurisé via SenePay (environnement sandbox — aucune vraie transaction n'est débitée en test).
-          </div>
-
-          <button className="ac-btn ac-btn--primary" disabled={processing} onClick={handlePay}>
-            {processing ? "Redirection…" : `Payer ${formatFCFA(itemsTotal + estimatedFee)}`}
-          </button>
+          {!createdOrder ? (
+            <>
+              <p className="ac-text-sm ac-mb-8">Validez d’abord votre panier. Le serveur vérifiera le stock et retournera le montant exact de la commande.</p>
+              <button className="ac-btn ac-btn--primary" disabled={processing} onClick={handlePay}>
+                {processing ? "Validation sécurisée…" : "Vérifier la commande"}
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="ac-flex ac-justify-between ac-mb-8">
+                <span className="ac-text-sm">Total produits</span>
+                <strong>{formatFCFA(createdOrder.subtotal)}</strong>
+              </div>
+              <div className="ac-flex ac-justify-between ac-mb-8">
+                <span className="ac-text-sm">Livraison</span>
+                <strong>{formatFCFA(createdOrder.delivery_fee)}</strong>
+              </div>
+              <div className="ac-flex ac-justify-between ac-mb-8">
+                <span>Total à payer</span>
+                <strong>{formatFCFA(createdOrder.total_amount)}</strong>
+              </div>
+              <p className="ac-text-sm ac-mb-8">Commande #{createdOrder.id.slice(0, 8).toUpperCase()} enregistrée en attente de paiement.</p>
+              <div className="ac-alert ac-alert--info ac-mb-8">
+                Vous serez redirigé vers la page sécurisée PayDunya pour choisir votre moyen de paiement.
+              </div>
+              <button className="ac-btn ac-btn--primary" disabled={processing} onClick={handlePay}>
+                {processing ? "Redirection…" : `Payer ${formatFCFA(createdOrder.total_amount)} avec PayDunya`}
+              </button>
+              <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={onSuccess}>Voir mes commandes</button>
+            </>
+          )}
         </div>
       )}
     </div>

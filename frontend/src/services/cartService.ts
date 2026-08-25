@@ -1,54 +1,119 @@
 import { supabase } from "../lib/supabase";
 import type { CartItem } from "../types";
 
-export async function getCart(userId: string): Promise<CartItem[]> {
-  const { data, error } = await supabase
-    .from("cart")
-    .select("*, products(*, shops(name))")
+const CART_SELECT = "*, products(*, shops(name))";
+
+async function getOrCreateCart(userId: string): Promise<string | null> {
+  const { data: existing, error: readError } = await supabase
+    .from("carts")
+    .select("id")
     .eq("user_id", userId)
-    .order("created_at", { ascending: true });
-  if (error) {
-    console.error("getCart:", error.message);
+    .maybeSingle();
+
+  if (readError) {
+    console.error("getOrCreateCart:read:", readError.message);
+    return null;
+  }
+  if (existing?.id) return existing.id;
+
+  const { data: created, error: createError } = await supabase
+    .from("carts")
+    .insert({ user_id: userId })
+    .select("id")
+    .single();
+
+  if (createError) {
+    console.error("getOrCreateCart:create:", createError.message);
+    return null;
+  }
+  return created?.id ?? null;
+}
+
+export async function getCart(userId: string): Promise<CartItem[]> {
+  const { data: cart, error: cartError } = await supabase
+    .from("carts")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (cartError) {
+    console.error("getCart:cart:", cartError.message);
     return [];
   }
-  return data ?? [];
+  if (!cart?.id) return [];
+
+  const { data, error } = await supabase
+    .from("cart_items")
+    .select(CART_SELECT)
+    .eq("cart_id", cart.id)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    console.error("getCart:items:", error.message);
+    return [];
+  }
+  return (data ?? []) as CartItem[];
 }
 
 /** Ajoute un produit au panier, ou incrémente la quantité s'il y est déjà. */
 export async function addToCart(userId: string, productId: string): Promise<boolean> {
-  const { data: existing } = await supabase
-    .from("cart")
+  const cartId = await getOrCreateCart(userId);
+  if (!cartId) return false;
+
+  const { data: product, error: productError } = await supabase
+    .from("products")
+    .select("id, price, status, stock_quantity, reserved_quantity")
+    .eq("id", productId)
+    .eq("status", "approved")
+    .maybeSingle();
+
+  if (productError || !product) return false;
+  const availableStock = product.stock_quantity - product.reserved_quantity;
+  if (availableStock <= 0) return false;
+
+  const { data: existing, error: existingError } = await supabase
+    .from("cart_items")
     .select("id, quantity")
-    .eq("user_id", userId)
+    .eq("cart_id", cartId)
     .eq("product_id", productId)
     .maybeSingle();
 
+  if (existingError) return false;
+
   if (existing) {
+    if (existing.quantity >= availableStock) return false;
     const { error } = await supabase
-      .from("cart")
-      .update({ quantity: existing.quantity + 1 })
+      .from("cart_items")
+      .update({ quantity: existing.quantity + 1, unit_price: product.price })
       .eq("id", existing.id);
     return !error;
   }
 
   const { error } = await supabase
-    .from("cart")
-    .insert({ user_id: userId, product_id: productId, quantity: 1 });
+    .from("cart_items")
+    .insert({ cart_id: cartId, product_id: productId, quantity: 1, unit_price: product.price });
   return !error;
 }
 
 export async function updateCartQuantity(cartItemId: string, quantity: number): Promise<boolean> {
   if (quantity <= 0) return removeFromCart(cartItemId);
-  const { error } = await supabase.from("cart").update({ quantity }).eq("id", cartItemId);
+  const { error } = await supabase.from("cart_items").update({ quantity }).eq("id", cartItemId);
   return !error;
 }
 
 export async function removeFromCart(cartItemId: string): Promise<boolean> {
-  const { error } = await supabase.from("cart").delete().eq("id", cartItemId);
+  const { error } = await supabase.from("cart_items").delete().eq("id", cartItemId);
   return !error;
 }
 
 export async function clearCart(userId: string): Promise<boolean> {
-  const { error } = await supabase.from("cart").delete().eq("user_id", userId);
+  const { data: cart, error: cartError } = await supabase
+    .from("carts")
+    .select("id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (cartError || !cart?.id) return !cartError;
+
+  const { error } = await supabase.from("cart_items").delete().eq("cart_id", cart.id);
   return !error;
 }
