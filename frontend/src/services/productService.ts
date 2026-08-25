@@ -1,14 +1,14 @@
 import { supabase } from "../lib/supabase";
-import type { Product } from "../types";
+import type { Product, ProductStatus } from "../types";
 
-/** Marketplace client : produits actifs + validés, avec le nom de la boutique. */
+const PRODUCT_SELECT = "*, shops(name)";
+
+/** Marketplace client : produits approuvés et réellement disponibles. */
 export async function listMarketplaceProducts(search?: string): Promise<Product[]> {
   let query = supabase
     .from("products")
-    .select("*, shops(name)")
-    .eq("active", true)
-    .eq("approved", true)
-    .gt("stock", 0)
+    .select(PRODUCT_SELECT)
+    .eq("status", "approved")
     .order("created_at", { ascending: false });
 
   if (search && search.trim().length > 0) {
@@ -20,7 +20,10 @@ export async function listMarketplaceProducts(search?: string): Promise<Product[
     console.error("listMarketplaceProducts:", error.message);
     return [];
   }
-  return data ?? [];
+
+  return ((data ?? []) as Product[]).filter(
+    (product) => product.stock_quantity - product.reserved_quantity > 0
+  );
 }
 
 export async function listShopProducts(shopId: string): Promise<Product[]> {
@@ -33,7 +36,7 @@ export async function listShopProducts(shopId: string): Promise<Product[]> {
     console.error("listShopProducts:", error.message);
     return [];
   }
-  return data ?? [];
+  return (data ?? []) as Product[];
 }
 
 export async function createProduct(payload: {
@@ -41,21 +44,25 @@ export async function createProduct(payload: {
   name: string;
   description?: string;
   price: number;
-  stock: number;
-  photo_url?: string;
+  stock_quantity: number;
+  image_url?: string;
+  status?: ProductStatus;
 }): Promise<{ success: boolean; error?: string }> {
-  const { error } = await supabase.from("products").insert(payload);
+  const { error } = await supabase.from("products").insert({
+    ...payload,
+    status: payload.status ?? "draft",
+  });
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
 
-export async function toggleProductActive(productId: string, active: boolean): Promise<boolean> {
-  const { error } = await supabase.from("products").update({ active }).eq("id", productId);
+export async function updateProductStatus(productId: string, status: ProductStatus): Promise<boolean> {
+  const { error } = await supabase.from("products").update({ status }).eq("id", productId);
   return !error;
 }
 
 export async function deleteProduct(productId: string): Promise<boolean> {
-  const { error } = await supabase.from("products").delete().eq("id", productId);
+  const { error } = await supabase.from("products").update({ status: "deleted" }).eq("id", productId);
   return !error;
 }
 
@@ -63,17 +70,16 @@ export async function deleteProduct(productId: string): Promise<boolean> {
 export async function listPendingProducts(): Promise<Product[]> {
   const { data, error } = await supabase
     .from("products")
-    .select("*, shops(name)")
-    .eq("approved", false)
+    .select(PRODUCT_SELECT)
+    .eq("status", "pending")
     .order("created_at", { ascending: true });
   if (error) {
     console.error("listPendingProducts:", error.message);
     return [];
   }
-  return data ?? [];
+  return (data ?? []) as Product[];
 }
 
 export async function approveProduct(productId: string): Promise<boolean> {
-  const { error } = await supabase.from("products").update({ approved: true }).eq("id", productId);
-  return !error;
+  return updateProductStatus(productId, "approved");
 }

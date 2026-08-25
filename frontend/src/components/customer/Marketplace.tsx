@@ -3,6 +3,7 @@ import { listMarketplaceProducts } from "../../services/productService";
 import { addToCart } from "../../services/cartService";
 import { formatFCFA } from "../../utils/format";
 import type { Product } from "../../types";
+import { visualKit } from "../../lib/visualKit";
 
 type Props = { userId: string; onAddedToCart?: () => void };
 
@@ -19,13 +20,13 @@ export default function Marketplace({ userId, onAddedToCart }: Props) {
   }
 
   useEffect(() => {
-    load();
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
     const timeout = setTimeout(() => load(search), 350);
     return () => clearTimeout(timeout);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
   async function handleAdd(productId: string) {
@@ -57,7 +58,7 @@ export default function Marketplace({ userId, onAddedToCart }: Props) {
 
       {!loading && products.length === 0 && (
         <div className="ac-empty">
-          <div className="ac-empty__icon">🛍️</div>
+          <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.noProducts} alt="Illustration d’une marketplace sans produit" loading="lazy" decoding="async" />
           <div className="ac-empty__title">Aucun produit trouvé</div>
           <div className="ac-empty__text">Essayez une autre recherche.</div>
         </div>
@@ -68,7 +69,7 @@ export default function Marketplace({ userId, onAddedToCart }: Props) {
           {products.map((p) => (
             <div key={p.id} className="ac-product-card">
               <div className="ac-product-card__photo">
-                {p.photo_url ? <img src={p.photo_url} alt={p.name} /> : "📦"}
+                {p.image_url ? <img src={p.image_url} alt={p.name} /> : "📦"}
               </div>
               <div className="ac-product-card__body">
                 <span className="ac-product-card__shop">{p.shops?.name ?? "Boutique"}</span>

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { getProfile } from "../services/profileService";
+import { getPrimaryRole } from "../types";
 import type { Profile } from "../types";
 
 export default function useProfile(userId?: string) {
@@ -19,8 +20,9 @@ export default function useProfile(userId?: string) {
   }, [userId]);
 
   useEffect(() => {
-    refresh();
+    const timer = window.setTimeout(() => { void refresh(); }, 0);
+    return () => window.clearTimeout(timer);
   }, [refresh]);
 
-  return { profile, role: profile?.role ?? null, loading, refresh };
+  return { profile, role: profile ? getPrimaryRole(profile) : null, loading, refresh };
 }

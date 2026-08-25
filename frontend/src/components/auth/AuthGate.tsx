@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { COUNTRIES } from "../../lib/constants";
 import { TERMS_VERSION, TERMS_SECTIONS, PRIVACY_SECTIONS } from "../../lib/legalContent";
+import { visualKit } from "../../lib/visualKit";
 import LegalPage from "../legal/LegalPage";
 import Footer from "../layout/Footer";
 import logo from "../../assets/logo.png";
@@ -26,9 +27,14 @@ function friendlyAuthError(error: AuthError | Error): string {
 
 type View = "login" | "signup" | "forgot" | "reset";
 type LegalView = "terms" | "privacy" | null;
+type RecoveryState = "idle" | "checking" | "valid" | "invalid";
+
+const RESET_PASSWORD_PATH = "/reset-password";
+const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
 
 export default function AuthGate() {
-  const [view, setView] = useState<View>("login");
+  const isResetRoute = window.location.pathname === RESET_PASSWORD_PATH;
+  const [view, setView] = useState<View>(() => isResetRoute ? "reset" : "login");
   const [legalView, setLegalView] = useState<LegalView>(null);
   const [message, setMessage] = useState<{ type: "danger" | "success" | "info"; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -42,13 +48,28 @@ export default function AuthGate() {
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [recoveryState, setRecoveryState] = useState<RecoveryState>(() => isResetRoute ? "checking" : "idle");
 
   useEffect(() => {
+    let timeoutId: number | undefined;
     const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY") setView("reset");
+      if (event === "PASSWORD_RECOVERY") {
+        if (timeoutId) window.clearTimeout(timeoutId);
+        setRecoveryState("valid");
+        setView("reset");
+      }
     });
-    return () => data.subscription.unsubscribe();
-  }, []);
+
+    if (isResetRoute) {
+      timeoutId = window.setTimeout(() => setRecoveryState("invalid"), 4000);
+    }
+
+    return () => {
+      if (timeoutId) window.clearTimeout(timeoutId);
+      data.subscription.unsubscribe();
+    };
+  }, [isResetRoute]);
 
   function resetMessage() {
     setMessage(null);
@@ -120,29 +141,53 @@ export default function AuthGate() {
       return;
     }
     setLoading(true);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin });
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}${RESET_PASSWORD_PATH}`,
+    });
     setLoading(false);
+
+    // Réponse volontairement identique pour éviter toute énumération de comptes.
+    // Les détails d’implémentation et les secrets ne sont jamais exposés à l’utilisateur.
     if (error) {
-      setMessage({ type: "danger", text: friendlyAuthError(error) });
+      setMessage({ type: "success", text: RECOVERY_MESSAGE });
       return;
     }
-    setMessage({ type: "success", text: "Un lien de réinitialisation vient de vous être envoyé par email." });
+    setMessage({ type: "success", text: RECOVERY_MESSAGE });
   }
 
   async function handleResetPassword() {
     resetMessage();
+    if (!newPassword || !confirmPassword) {
+      setMessage({ type: "danger", text: "Veuillez renseigner et confirmer votre nouveau mot de passe." });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMessage({ type: "danger", text: "Les deux mots de passe ne correspondent pas." });
+      return;
+    }
     if (newPassword.length < 6) {
       setMessage({ type: "danger", text: "Le mot de passe doit contenir au moins 6 caractères." });
       return;
     }
     setLoading(true);
     const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setLoading(false);
     if (error) {
+      setLoading(false);
       setMessage({ type: "danger", text: friendlyAuthError(error) });
       return;
     }
-    setMessage({ type: "success", text: "Mot de passe mis à jour. Vous êtes connecté." });
+
+    // Supabase Auth reste l’autorité ; on ferme explicitement la session de récupération
+    // pour ramener l’utilisateur vers une connexion normale.
+    await supabase.auth.signOut();
+    setLoading(false);
+    setNewPassword("");
+    setConfirmPassword("");
+    setPassword("");
+    setRecoveryState("idle");
+    window.history.replaceState({}, "", "/");
+    setView("login");
+    setMessage({ type: "success", text: "Mot de passe modifié avec succès. Vous pouvez vous reconnecter." });
   }
 
   if (legalView === "terms") {
@@ -240,6 +285,7 @@ export default function AuthGate() {
 
           {view === "forgot" && (
             <>
+              <img className="ac-visual-kit ac-visual-kit--auth" src={visualKit.passwordRecovery} alt="Illustration de récupération sécurisée du mot de passe" loading="lazy" decoding="async" />
               <div className="ac-field">
                 <label className="ac-label">Email</label>
                 <input className="ac-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" />
@@ -253,15 +299,44 @@ export default function AuthGate() {
             </>
           )}
 
-          {view === "reset" && (
+          {view === "reset" && recoveryState === "checking" && (
             <>
+              <p className="ac-text-sm ac-mb-8">Vérification sécurisée du lien de récupération…</p>
+              <div className="ac-skeleton" style={{ height: 44 }} />
+            </>
+          )}
+
+          {view === "reset" && recoveryState === "invalid" && (
+            <>
+              <p className="ac-text-sm ac-mb-8">Ce lien de récupération n’est plus valide ou a expiré. Veuillez demander un nouveau lien.</p>
+              <button
+                className="ac-btn ac-btn--primary"
+                onClick={() => {
+                  setRecoveryState("idle");
+                  setView("forgot");
+                  resetMessage();
+                  window.history.replaceState({}, "", "/");
+                }}
+              >
+                Demander un nouveau lien
+              </button>
+            </>
+          )}
+
+          {view === "reset" && recoveryState === "valid" && (
+            <>
+              <img className="ac-visual-kit ac-visual-kit--auth" src={visualKit.passwordRecovery} alt="Illustration de récupération sécurisée du mot de passe" loading="lazy" decoding="async" />
               <p className="ac-text-sm ac-mb-8">Choisissez votre nouveau mot de passe.</p>
               <div className="ac-field">
                 <label className="ac-label">Nouveau mot de passe</label>
-                <input className="ac-input" type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="••••••••" />
+                <input className="ac-input" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="••••••••" />
+              </div>
+              <div className="ac-field">
+                <label className="ac-label">Confirmer le nouveau mot de passe</label>
+                <input className="ac-input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" />
               </div>
               <button className="ac-btn ac-btn--primary" disabled={loading} onClick={handleResetPassword}>
-                {loading ? "Mise à jour…" : "Mettre à jour le mot de passe"}
+                {loading ? "Mise à jour…" : "Modifier mon mot de passe"}
               </button>
             </>
           )}

@@ -22,7 +22,7 @@ export default function AdminApp() {
 
   // Un compte authentifié mais non-admin (client, vendeur, coursier) ne doit
   // jamais accéder au tableau de bord — refus explicite, pas de fuite d'info.
-  if (profile && profile.role !== "admin") {
+  if (profile && !profile.roles.includes("admin")) {
     return (
       <div className="ac-auth" style={{ background: "#0F0B1C" }}>
         <div className="ac-auth__card ac-text-center">

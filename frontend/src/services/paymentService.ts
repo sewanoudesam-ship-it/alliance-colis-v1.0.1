@@ -1,56 +1,51 @@
 import { supabase } from "../lib/supabase";
+import type { Payment } from "../types";
 
-/**
- * Passerelle de paiement — intégration réelle SenePay (Checkout hébergé).
- *
- * SenePay agrège Wave, Orange Money, MTN, Moov et Free Money derrière une seule
- * page de paiement sécurisée (choix de l'opérateur fait par le client sur cette
- * page). La clé secrète et le secret de webhook ne sont JAMAIS présents dans ce
- * fichier ni dans le bundle frontend : ils vivent uniquement dans les secrets de
- * l'Edge Function Supabase `senepay-checkout` / `senepay-webhook`
- * (voir supabase/functions/README.md).
- *
- * Flux (v1.0.1 — un paiement par LOT, plus par commande individuelle) :
- *  1. initiateSenepayCheckout() appelle l'Edge Function avec l'ID du lot.
- *  2. L'Edge Function crée la session SenePay et renvoie `checkoutUrl`.
- *  3. Le client est redirigé vers `checkoutUrl` (page SenePay).
- *  4. Après paiement, SenePay redirige vers `returnUrl` ET envoie un webhook
- *     signé à l'Edge Function `senepay-webhook`, qui est la source de vérité :
- *     elle marque le lot "confirmed" (ce qui déclenche automatiquement la
- *     création d'une livraison unique via le trigger SQL).
- *  5. L'écran de retour (PaymentReturn.tsx) réaffiche simplement l'état courant
- *     du lot — il ne décide jamais lui-même du succès du paiement.
- */
-
-export type CheckoutSessionResult = {
+export type PaydunyaInvoiceResult = {
   success: boolean;
-  checkoutUrl?: string;
+  paymentUrl?: string;
+  paymentId?: string;
   error?: string;
 };
 
-export async function initiateSenepayCheckout(batchId: string): Promise<CheckoutSessionResult> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const accessToken = sessionData.session?.access_token;
-  if (!accessToken) {
-    return { success: false, error: "Vous devez être connecté pour payer." };
-  }
-
-  const origin = window.location.origin;
-
-  const { data, error } = await supabase.functions.invoke("senepay-checkout", {
-    body: {
-      batchId,
-      returnUrl: `${origin}/?payment_return=1`,
-      cancelUrl: `${origin}/?payment_cancelled=1`,
-    },
+/**
+ * Demande au serveur de créer ou réutiliser la facture PayDunya d'une commande
+ * payment_pending. Aucun montant, secret ou token fournisseur n'est envoyé par
+ * le navigateur.
+ */
+export async function createPaydunyaInvoice(orderId: string): Promise<PaydunyaInvoiceResult> {
+  const { data, error } = await supabase.functions.invoke("paydunya-create-invoice", {
+    body: { order_id: orderId },
   });
 
   if (error) {
+    console.error("createPaydunyaInvoice:", error.message);
     return { success: false, error: error.message };
   }
-  if (!data?.checkoutUrl) {
-    return { success: false, error: data?.error ?? "Impossible de créer la session de paiement." };
+
+  const paymentUrl = data?.payment_url;
+  if (!paymentUrl || typeof paymentUrl !== "string") {
+    return { success: false, error: "Le serveur n'a pas retourné d'URL de paiement." };
   }
 
-  return { success: true, checkoutUrl: data.checkoutUrl };
+  return {
+    success: true,
+    paymentUrl,
+    paymentId: typeof data?.payment_id === "string" ? data.payment_id : undefined,
+  };
+}
+
+export async function getPaymentForOrder(orderId: string): Promise<Payment | null> {
+  const { data, error } = await supabase
+    .from("payments")
+    .select("*")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) {
+    console.error("getPaymentForOrder:", error.message);
+    return null;
+  }
+  return data as Payment | null;
 }

@@ -1,7 +1,6 @@
 /**
- * Source unique de vérité pour tous les types partagés de l'application.
- * Ces types reflètent le schéma Supabase défini dans /supabase/schema.sql.
- * Ne jamais redéfinir ces types localement dans un composant.
+ * Types partagés alignés sur le contrat Supabase V1 réel.
+ * Les composants doivent consommer ces types plutôt que recréer des contrats locaux.
  */
 
 export type UserRole =
@@ -17,14 +16,12 @@ export type Profile = {
   full_name: string;
   email: string;
   phone: string;
-  country: string;
-  role: UserRole;
-  verified: boolean;
   avatar_url?: string | null;
-  terms_accepted: boolean;
-  terms_accepted_at?: string | null;
-  terms_version?: string | null;
+  roles: UserRole[];
+  verified: boolean;
+  is_active: boolean;
   created_at: string;
+  updated_at: string;
 };
 
 export type TabType = "home" | "market" | "cart" | "tracking";
@@ -47,7 +44,7 @@ export type KycDocument = {
   created_at: string;
 };
 
-export type ShopStatus = "pending" | "approved" | "blocked";
+export type ShopStatus = "pending" | "approved" | "rejected" | "suspended";
 
 export type Shop = {
   id: string;
@@ -55,11 +52,17 @@ export type Shop = {
   name: string;
   description?: string | null;
   logo_url?: string | null;
-  shop_lat?: number | null;
-  shop_lng?: number | null;
+  banner_url?: string | null;
+  phone?: string | null;
+  address?: string | null;
   status: ShopStatus;
+  total_sales?: number | null;
+  commission_rate?: number | null;
   created_at: string;
+  updated_at: string;
 };
+
+export type ProductStatus = "draft" | "pending" | "approved" | "rejected" | "hidden" | "deleted";
 
 export type Product = {
   id: string;
@@ -67,29 +70,123 @@ export type Product = {
   name: string;
   description?: string | null;
   price: number;
-  stock: number;
-  photo_url?: string | null;
-  active: boolean;
-  approved: boolean;
+  stock_quantity: number;
+  reserved_quantity: number;
+  status: ProductStatus;
+  category?: string | null;
+  category_id?: string | null;
+  image_url?: string | null;
+  attributes?: Record<string, unknown> | null;
+  views_count?: number | null;
+  sales_count?: number | null;
+  rating_average?: number | null;
+  rating_count?: number | null;
   created_at: string;
+  updated_at: string;
   shops?: { name: string } | null;
 };
 
 export type CartItem = {
   id: string;
-  user_id: string;
+  cart_id: string;
   product_id: string;
   quantity: number;
+  unit_price: number;
   created_at: string;
+  updated_at: string;
   products?: Product | null;
 };
 
 export type OrderStatus =
   | "pending"
-  | "confirmed"
-  | "processing"
+  | "payment_pending"
+  | "paid"
+  | "preparing"
+  | "waiting_courier"
+  | "courier_assigned"
+  | "picked_up"
+  | "in_delivery"
+  | "delivered"
   | "completed"
+  | "cancelled"
+  | "refunded";
+
+export type Order = {
+  id: string;
+  customer_id: string;
+  status: OrderStatus;
+  subtotal: number;
+  delivery_fee: number;
+  total_amount: number;
+  delivery_address: string;
+  customer_phone?: string | null;
+  notes?: string | null;
+  delivery_distance_km?: number | null;
+  created_at: string;
+  updated_at: string;
+  order_items?: OrderItem[];
+  deliveries?: Delivery[];
+};
+
+export type OrderItem = {
+  id: string;
+  order_id: string;
+  product_id?: string | null;
+  shop_id?: string | null;
+  product_name: string;
+  quantity: number;
+  unit_price: number;
+  subtotal: number;
+  created_at: string;
+};
+
+export type PaymentProvider = "paydunya";
+export type PaymentStatus = "pending" | "processing" | "paid" | "failed" | "cancelled" | "refunded" | "expired";
+
+export type Payment = {
+  id: string;
+  order_id: string;
+  user_id: string;
+  provider: PaymentProvider;
+  transaction_reference?: string | null;
+  amount: number;
+  status: PaymentStatus;
+  payment_method?: string | null;
+  provider_response?: Record<string, unknown> | null;
+  paid_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DeliveryStatus =
+  | "waiting"
+  | "assigned"
+  | "accepted"
+  | "picked_up"
+  | "in_progress"
+  | "delivered"
+  | "failed"
   | "cancelled";
+
+export type Delivery = {
+  id: string;
+  order_id: string;
+  package_id?: string | null;
+  courier_id?: string | null;
+  status: DeliveryStatus;
+  pickup_address: string;
+  delivery_address: string;
+  delivery_fee: number;
+  courier_amount?: number | null;
+  alliance_amount?: number | null;
+  courier_lat?: number | null;
+  courier_lng?: number | null;
+  accepted_at?: string | null;
+  picked_up_at?: string | null;
+  delivered_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
 
 export type Warehouse = {
   id: string;
@@ -102,83 +199,6 @@ export type Warehouse = {
 };
 
 export type LocationSource = "gps" | "address" | "manual_confirmation";
-
-/**
- * Le LOT facturé et livré au client (une seule livraison, même si son panier
- * contient plusieurs boutiques). Porte la tarification, la géolocalisation,
- * le code de suivi et le paiement.
- */
-export type OrderBatch = {
-  id: string;
-  user_id: string;
-  warehouse_id: string;
-  status: OrderStatus;
-  items_total: number;
-  delivery_fee: number;
-  total_price: number;
-  delivery_address: string;
-  delivery_lat?: number | null;
-  delivery_lng?: number | null;
-  location_source: LocationSource;
-  distance_km?: number | null;
-  tracking_code: string;
-  payment_session_token?: string | null;
-  created_at: string;
-};
-
-/** Une ligne d'exécution par boutique au sein d'un lot (pour le vendeur). */
-export type Order = {
-  id: string;
-  batch_id: string;
-  user_id: string;
-  shop_id: string;
-  status: OrderStatus;
-  items_total: number;
-  created_at: string;
-};
-
-export type OrderItem = {
-  id: string;
-  order_id: string;
-  product_id: string;
-  product_name: string;
-  unit_price: number;
-  quantity: number;
-};
-
-export type PaymentProvider = "cinetpay" | "wave" | "mtn" | "moov" | "orange" | "senepay";
-export type PaymentStatus = "pending" | "success" | "failed";
-
-export type Payment = {
-  id: string;
-  batch_id: string;
-  provider: PaymentProvider;
-  status: PaymentStatus;
-  amount: number;
-  reference: string;
-  created_at: string;
-};
-
-export type DeliveryStatus =
-  | "assigned"
-  | "picked_up"
-  | "out_for_delivery"
-  | "completed"
-  | "cancelled";
-
-export type Delivery = {
-  id: string;
-  batch_id: string;
-  courier_id?: string | null;
-  status: DeliveryStatus;
-  courier_lat?: number | null;
-  courier_lng?: number | null;
-  accepted_at?: string | null;
-  picked_up_at?: string | null;
-  completed_at?: string | null;
-  created_at: string;
-  order_batches?: OrderBatch | null;
-};
 
 export type Wallet = {
   id: string;
@@ -194,21 +214,29 @@ export type PayoutStatus = "pending" | "paid" | "failed";
 export type ScheduledPayout = {
   id: string;
   order_id?: string | null;
-  batch_id?: string | null;
   payout_type: PayoutType;
   run_at: string;
   status: PayoutStatus;
   paid_at?: string | null;
-  orders?: { items_total: number } | null;
-  order_batches?: { tracking_code: string; delivery_fee: number } | null;
+  orders?: { subtotal: number } | null;
 };
 
 export type PlatformAccount = {
-  id: "main";
+  id: string;
   balance: number;
   total_commission_earned: number;
   updated_at: string;
 };
+
+/** Priorité d'affichage/routage lorsque Supabase retourne plusieurs rôles. */
+export function getPrimaryRole(profile: Pick<Profile, "roles">): UserRole {
+  const priority: UserRole[] = ["admin", "seller", "courier", "seller_pending", "courier_pending", "customer"];
+  return priority.find((role) => profile.roles.includes(role)) ?? "customer";
+}
+
+export function hasRole(profile: Pick<Profile, "roles">, role: UserRole): boolean {
+  return profile.roles.includes(role);
+}
 
 export type Country = {
   code: string;

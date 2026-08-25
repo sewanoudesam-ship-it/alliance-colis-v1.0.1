@@ -15,6 +15,8 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
   });
 }
 
+// Écran local non exporté : le bootstrap applicatif est centralisé dans ce fichier.
+// eslint-disable-next-line react-refresh/only-export-components
 function MissingEnvScreen() {
   return (
     <div style={{

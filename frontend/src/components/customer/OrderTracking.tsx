@@ -1,50 +1,58 @@
 import { useEffect, useState } from "react";
-import { listCustomerBatches, getBatchByTrackingCode } from "../../services/orderService";
-import { getDeliveryByBatch } from "../../services/deliveryService";
+import { listCustomerOrders, getCustomerOrder } from "../../services/orderService";
+import { getDeliveryByOrder } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
-import type { OrderBatch, Delivery } from "../../types";
+import type { Order, Delivery } from "../../types";
+import { visualKit } from "../../lib/visualKit";
 import LiveTracking from "../tracking/LiveTracking";
 
 type Props = { userId: string };
 
+function getDeliveryVisual(status: string) {
+  if (status === "delivered") return visualKit.deliveryCompleted;
+  if (["assigned", "accepted", "picked_up", "in_progress"].includes(status)) return visualKit.deliveryInProgress;
+  return visualKit.orderProcessing;
+}
+
 export default function OrderTracking({ userId }: Props) {
-  const [batches, setBatches] = useState<OrderBatch[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<OrderBatch | null>(null);
+  const [selected, setSelected] = useState<Order | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null | undefined>(undefined);
-  const [code, setCode] = useState("");
+  const [orderId, setOrderId] = useState("");
   const [searchError, setSearchError] = useState<string | null>(null);
 
   useEffect(() => {
-    listCustomerBatches(userId).then((data) => {
-      setBatches(data);
+    listCustomerOrders(userId).then((data) => {
+      setOrders(data);
       setLoading(false);
     });
   }, [userId]);
 
-  async function openBatch(batch: OrderBatch) {
-    setSelected(batch);
+  async function openOrder(order: Order) {
+    setSelected(order);
     setDelivery(undefined);
-    setDelivery(await getDeliveryByBatch(batch.id));
+    setDelivery(await getDeliveryByOrder(order.id));
   }
 
-  async function handleSearchCode() {
+  async function handleSearchOrder() {
     setSearchError(null);
-    if (!code.trim()) return;
-    const batch = await getBatchByTrackingCode(code.trim().toUpperCase());
-    if (!batch) {
-      setSearchError("Aucune commande trouvée pour ce code.");
+    const value = orderId.trim();
+    if (!value) return;
+    const order = await getCustomerOrder(userId, value);
+    if (!order) {
+      setSearchError("Aucune commande trouvée pour cet identifiant.");
       return;
     }
-    openBatch(batch);
+    openOrder(order);
   }
 
   if (selected) {
     return (
       <div>
         <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={() => setSelected(null)}>← Retour</button>
-        <h1 className="ac-page-title">Commande {selected.tracking_code}</h1>
+        <h1 className="ac-page-title">Commande #{selected.id.slice(0, 8).toUpperCase()}</h1>
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8">
             <span className="ac-text-sm">Statut</span>
@@ -54,16 +62,17 @@ export default function OrderTracking({ userId }: Props) {
             <span className="ac-text-sm">Adresse</span>
             <span>{selected.delivery_address}</span>
           </div>
-          {selected.location_source !== "gps" && (
-            <div className="ac-alert ac-alert--info ac-mb-8">
-              {selected.location_source === "address"
-                ? "Distance en cours de confirmation par notre équipe — le tarif de livraison pourra être ajusté."
-                : "Distance confirmée manuellement par notre équipe."}
-            </div>
-          )}
+          <div className="ac-flex ac-justify-between ac-mb-8">
+            <span className="ac-text-sm">Sous-total</span>
+            <span>{formatFCFA(selected.subtotal)}</span>
+          </div>
+          <div className="ac-flex ac-justify-between ac-mb-8">
+            <span className="ac-text-sm">Livraison</span>
+            <span>{formatFCFA(selected.delivery_fee)}</span>
+          </div>
           <div className="ac-flex ac-justify-between ac-mb-8">
             <span className="ac-text-sm">Total</span>
-            <strong>{formatFCFA(selected.total_price)}</strong>
+            <strong>{formatFCFA(selected.total_amount)}</strong>
           </div>
           <div className="ac-flex ac-justify-between">
             <span className="ac-text-sm">Passée le</span>
@@ -72,15 +81,20 @@ export default function OrderTracking({ userId }: Props) {
         </div>
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
-
         {delivery === null && (
           <div className="ac-card ac-card--pad ac-text-center">
-            <p className="ac-text-sm">Aucun coursier n'est encore assigné à cette commande.</p>
+            <p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p>
           </div>
         )}
-
         {delivery && (
           <>
+            <img
+              className="ac-visual-kit ac-visual-kit--status"
+              src={getDeliveryVisual(delivery.status)}
+              alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`}
+              loading="lazy"
+              decoding="async"
+            />
             <p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p>
             <LiveTracking delivery={delivery} />
           </>
@@ -92,33 +106,32 @@ export default function OrderTracking({ userId }: Props) {
   return (
     <div>
       <h1 className="ac-page-title">Suivi commande</h1>
-      <p className="ac-page-subtitle">Retrouvez vos commandes ou saisissez un code de suivi.</p>
+      <p className="ac-page-subtitle">Retrouvez vos commandes. L'identifiant complet est accepté pour une recherche directe.</p>
 
       <div className="ac-card ac-card--pad ac-mb-8">
         <div className="ac-input-group">
-          <input className="ac-input" placeholder="Ex : AC-00000000001" value={code} onChange={(e) => setCode(e.target.value)} />
-          <button className="ac-btn ac-btn--dark" style={{ width: "auto" }} onClick={handleSearchCode}>Suivre</button>
+          <input className="ac-input" placeholder="Identifiant UUID de commande" value={orderId} onChange={(e) => setOrderId(e.target.value)} />
+          <button className="ac-btn ac-btn--dark" style={{ width: "auto" }} onClick={handleSearchOrder}>Rechercher</button>
         </div>
         {searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }}>{searchError}</p>}
       </div>
 
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
-
-      {!loading && batches.length === 0 && (
+      {!loading && orders.length === 0 && (
         <div className="ac-empty">
-          <div className="ac-empty__icon">📦</div>
+          <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.noOrders} alt="Illustration d’absence de commande" loading="lazy" decoding="async" />
           <div className="ac-empty__title">Aucune commande pour le moment</div>
         </div>
       )}
 
       <div className="ac-list">
-        {batches.map((b) => (
-          <button key={b.id} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => openBatch(b)}>
+        {orders.map((order) => (
+          <button key={order.id} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => openOrder(order)}>
             <div className="ac-row__main">
-              <span className="ac-row__title">{b.tracking_code}</span>
-              <span className="ac-row__meta">{formatDateShort(b.created_at)} · {formatFCFA(b.total_price)}</span>
+              <span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span>
+              <span className="ac-row__meta">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)}</span>
             </div>
-            <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[b.status]}</span>
+            <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]}</span>
           </button>
         ))}
       </div>

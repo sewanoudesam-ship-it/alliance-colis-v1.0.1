@@ -27,8 +27,8 @@ export default function AddProduct({ shopId, userId, onCreated, onCancel }: Prop
       name,
       description,
       price: priceNum,
-      stock: stockNum || 0,
-      photo_url: photoUrl || undefined,
+      stock_quantity: stockNum || 0,
+      image_url: photoUrl || undefined,
     });
     setSubmitting(false);
     if (!result.success) {

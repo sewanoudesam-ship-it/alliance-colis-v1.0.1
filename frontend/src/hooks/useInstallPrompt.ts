@@ -45,6 +45,8 @@ export default function useInstallPrompt() {
   function wasRecentlyDismissed(): boolean {
     const raw = localStorage.getItem(DISMISS_KEY);
     if (!raw) return false;
+    // La comparaison est volontairement effectuée à la lecture pour respecter le délai local.
+    // eslint-disable-next-line react-hooks/purity
     const elapsedDays = (Date.now() - Number(raw)) / (1000 * 60 * 60 * 24);
     return elapsedDays < DISMISS_COOLDOWN_DAYS;
   }

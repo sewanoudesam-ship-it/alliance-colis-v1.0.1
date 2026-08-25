@@ -1,13 +1,15 @@
 import { supabase } from "../lib/supabase";
-import type { Wallet, ScheduledPayout, PlatformAccount } from "../types";
-import { getSellerCommissionRate } from "../utils/pricing";
+import type { Wallet } from "../types";
 
 export type WalletTransaction = {
   id: string;
+  wallet_id: string;
   amount: number;
-  gross_amount: number;
-  commission_rate: number;
-  reason: "sale" | "delivery" | "withdrawal" | "adjustment";
+  gross_amount?: number | null;
+  commission_amount?: number | null;
+  commission_rate?: number | null;
+  transaction_type?: string | null;
+  reason?: string | null;
   created_at: string;
 };
 
@@ -21,8 +23,7 @@ export async function getWallet(userId: string): Promise<Wallet | null> {
     console.error("getWallet:", error.message);
     return null;
   }
-  // Aucun wallet tant qu'aucune vente/livraison n'a encore été créditée.
-  return data ?? { id: "", user_id: userId, balance: 0, total_sales_count: 0, updated_at: "" };
+  return data as Wallet | null;
 }
 
 export async function listWalletTransactions(walletId: string): Promise<WalletTransaction[]> {
@@ -37,40 +38,5 @@ export async function listWalletTransactions(walletId: string): Promise<WalletTr
     console.error("listWalletTransactions:", error.message);
     return [];
   }
-  return data ?? [];
-}
-
-/** Taux de commission actuel du vendeur, calculé depuis son wallet. */
-export function currentSellerCommissionRate(wallet: Wallet | null): number {
-  return getSellerCommissionRate(wallet?.total_sales_count ?? 0);
-}
-
-/**
- * Versements planifiés mais pas encore payés (RLS : le vendeur/coursier ne voit
- * que les siens). "seller" -> crédité 24h après livraison terminée,
- * "courier" -> crédité 10 minutes après livraison terminée.
- */
-export async function listPendingPayouts(type: "seller" | "courier"): Promise<ScheduledPayout[]> {
-  const selectClause = type === "seller" ? "*, orders(items_total)" : "*, order_batches(tracking_code, delivery_fee)";
-  const { data, error } = await supabase
-    .from("scheduled_payouts")
-    .select(selectClause)
-    .eq("payout_type", type)
-    .eq("status", "pending")
-    .order("run_at", { ascending: true });
-  if (error) {
-    console.error("listPendingPayouts:", error.message);
-    return [];
-  }
-  return (data as unknown as ScheduledPayout[]) ?? [];
-}
-
-/** Admin uniquement (RLS) : solde et revenu cumulé du compte central Alliance Colis. */
-export async function getPlatformAccount(): Promise<PlatformAccount | null> {
-  const { data, error } = await supabase.from("platform_account").select("*").eq("id", "main").maybeSingle();
-  if (error) {
-    console.error("getPlatformAccount:", error.message);
-    return null;
-  }
-  return data;
+  return (data ?? []) as WalletTransaction[];
 }

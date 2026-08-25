@@ -1,47 +1,49 @@
 import { supabase } from "../lib/supabase";
 import type { Profile, UserRole } from "../types";
 
-/** Récupère le profil d'un utilisateur. Retourne null si absent (ex: juste après inscription). */
 export async function getProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
     .from("profiles")
     .select("*")
     .eq("id", userId)
     .maybeSingle();
-
   if (error) {
     console.error("getProfile:", error.message);
     return null;
   }
-  return data;
+  return data as Profile | null;
 }
 
-/** Le client demande à devenir vendeur ou coursier (rôle passe en *_pending). */
+/**
+ * Une demande partenaire ne modifie pas directement les rôles : ceux-ci sont
+ * contrôlés par le flux KYC/admin. Cette fonction reste un garde-fou explicite
+ * pour les anciens consommateurs qui tentaient d'écrire profiles.role.
+ */
 export async function requestRoleUpgrade(
-  userId: string,
+  _userId: string,
   target: "seller" | "courier"
 ): Promise<{ success: boolean; error?: string }> {
-  const role: UserRole = target === "seller" ? "seller_pending" : "courier_pending";
-  const { error } = await supabase.from("profiles").update({ role }).eq("id", userId);
-  if (error) return { success: false, error: error.message };
-  return { success: true };
+  return {
+    success: false,
+    error: `Une validation KYC est requise avant l'activation du rôle ${target}.`,
+  };
 }
 
-/** Admin : liste tous les profils (avec filtre optionnel par rôle). */
 export async function listProfiles(role?: UserRole): Promise<Profile[]> {
   let query = supabase.from("profiles").select("*").order("created_at", { ascending: false });
-  if (role) query = query.eq("role", role);
+  if (role) query = query.contains("roles", [role]);
   const { data, error } = await query;
   if (error) {
     console.error("listProfiles:", error.message);
     return [];
   }
-  return data ?? [];
+  return (data ?? []) as Profile[];
 }
 
-/** Admin : modifie directement le rôle d'un utilisateur. */
+/** Admin : remplace l'ensemble des rôles par un tableau conforme au contrat. */
 export async function adminSetRole(userId: string, role: UserRole): Promise<boolean> {
-  const { error } = await supabase.from("profiles").update({ role }).eq("id", userId);
+  const roles: UserRole[] = role === "customer" ? ["customer"] : ["customer", role];
+  const { error } = await supabase.from("profiles").update({ roles }).eq("id", userId);
   if (error) {
     console.error("adminSetRole:", error.message);
     return false;
