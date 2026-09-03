@@ -115,7 +115,7 @@ export default function PublicApp() {
 
   return (
     <div className="ac-app">
-      <header className="ac-header">
+      <header className="ac-header ac-header--public">
         <div className="ac-header__bar">
           <button
             className="ac-icon-btn"

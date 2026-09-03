@@ -835,3 +835,65 @@ a { color: inherit; }
   .ac-product-grid { gap: 8px; }
   .ac-page-title { font-size: 19px; }
 }
+
+/* ============================================================================
+   ACCUEIL PREMIUM — direction artistique inspirée de la référence fournie.
+   Scope visuel uniquement : aucun appel, statut, route ou flux métier modifié.
+   ============================================================================ */
+.ac-header--public {
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 1px 0 rgba(28, 23, 48, 0.08);
+}
+.ac-header--public .ac-header__bar { min-height: 78px; padding: 14px 18px; }
+.ac-header--public .ac-header__brand { gap: 10px; color: #f07b12; font-size: 22px; letter-spacing: -0.035em; }
+.ac-header--public .ac-header__brand img { width: 42px; height: 42px; border-radius: 12px; object-fit: contain; }
+.ac-header--public .ac-icon-btn { background: transparent; color: var(--ink); width: 44px; height: 44px; border-radius: 14px; font-size: 27px; }
+.ac-header--public .ac-icon-btn:hover { background: var(--brand-tint); }
+.ac-header--public .ac-diamond-strip { height: 7px; }
+
+.ac-home { margin: -18px -16px -100px; padding-bottom: 110px; background: #fbfaf7; }
+.ac-home__hero { padding: 28px 24px 30px; color: #fff; background: linear-gradient(135deg, #f36b09 0%, #ff9d00 100%); }
+.ac-home__location { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 500; opacity: .94; margin-bottom: 24px; }
+.ac-home__location span { font-size: 25px; line-height: 1; }
+.ac-home__title { color: #fff; font-size: clamp(34px, 9vw, 54px); line-height: 1.06; letter-spacing: -0.055em; font-weight: 700; }
+.ac-home__title span { color: rgba(255, 198, 48, .72); }
+.ac-home__intro { max-width: 590px; margin-top: 22px; color: rgba(255,255,255,.92); font-size: 17px; line-height: 1.48; }
+.ac-home__search { display: flex; align-items: center; gap: 13px; min-height: 62px; margin-top: 26px; padding: 0 20px; border-radius: 22px; background: #fffdf8; color: #77716c; font-size: 16px; box-shadow: 0 8px 18px rgba(125, 54, 0, .12); }
+.ac-home__search span:first-child { color: #716b66; font-size: 29px; line-height: 1; }
+
+.ac-home__benefits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; padding: 0 14px; margin-top: -1px; background: #e6e1da; }
+.ac-home__benefit { min-height: 174px; padding: 14px 8px 18px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; text-align: center; background: #fff; }
+.ac-home__benefit-icon { display: grid; place-items: center; width: 58px; height: 58px; margin-bottom: 13px; border-radius: 50%; background: #fff2e6; color: #c85b08; font-size: 31px; font-weight: 700; }
+.ac-home__benefit strong { color: #221f1c; font-family: var(--font-display); font-size: 15px; line-height: 1.2; }
+.ac-home__benefit span:last-child { margin-top: 10px; color: #817b75; font-size: 13px; line-height: 1.3; }
+
+.ac-home__section { padding: 30px 18px 0; }
+.ac-home__section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 22px; }
+.ac-home__section-heading h2 { font-size: 28px; letter-spacing: -0.04em; }
+.ac-home__section-heading span { color: #d36a0d; font-size: 16px; font-weight: 700; white-space: nowrap; }
+.ac-home__section-heading b { font-size: 24px; line-height: 0; vertical-align: -2px; }
+.ac-home__empty-shop { min-height: 250px; padding: 30px 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; border: 1px dashed #e0d9d0; border-radius: 24px; background: rgba(255,255,255,.74); }
+.ac-home__empty-icon { display: grid; place-items: center; width: 70px; height: 70px; margin-bottom: 22px; border-radius: 50%; background: #f2eee9; color: #78716c; font-size: 40px; }
+.ac-home__empty-shop strong { color: #292521; font-family: var(--font-display); font-size: 19px; line-height: 1.25; }
+.ac-home__empty-shop p { max-width: 330px; margin-top: 12px; color: #817b75; font-size: 16px; line-height: 1.4; }
+
+.ac-home__visual-story { display: grid; grid-template-columns: 88px 1fr 88px; align-items: center; gap: 14px; margin: 28px 18px 0; padding: 16px; border-radius: 22px; background: #fff; box-shadow: 0 8px 24px rgba(67, 48, 31, .08); }
+.ac-home__visual-story img { width: 88px; height: 88px; border-radius: 16px; object-fit: cover; }
+.ac-home__visual-story h2 { margin-top: 5px; font-size: 18px; line-height: 1.1; }
+.ac-home__visual-story p { margin-top: 7px; color: var(--ink-soft); font-size: 12px; line-height: 1.35; }
+.ac-home__eyebrow { color: #d36a0d; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+
+.ac-tabbar { background: rgba(255,255,255,.97); }
+.ac-tabbar__item { font-size: 12px; }
+.ac-tabbar__item.active { color: #e5740a; }
+.ac-tabbar__icon { font-size: 22px; }
+
+@media (min-width: 640px) {
+  .ac-header--public .ac-header__bar { padding-inline: 28px; }
+  .ac-home { margin-inline: -24px; }
+  .ac-home__hero { padding: 42px 44px 46px; }
+  .ac-home__benefits { padding-inline: 28px; }
+  .ac-home__section { padding-inline: 42px; }
+  .ac-home__visual-story { margin-inline: 42px; }
+}

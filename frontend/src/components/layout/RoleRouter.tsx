@@ -15,9 +15,9 @@ type Props = {
 };
 
 /**
- * Routeur du site PUBLIC (client/vendeur/coursier) uniquement. L'espace
- * administrateur est une route séparée (/admin, voir AdminApp.tsx) : un compte
- * admin ne doit jamais transiter par ce routeur (voir la redirection dans App.tsx).
+ * Routeur du site public (client/vendeur/coursier). Les appels métier et les
+ * routes existantes restent inchangés; seul l’habillage de l’accueil client
+ * est présenté dans un nouveau système visuel.
  */
 export default function RoleRouter({ profile, tab, onCartChanged }: Props) {
   const role = getPrimaryRole(profile);
@@ -29,7 +29,6 @@ export default function RoleRouter({ profile, tab, onCartChanged }: Props) {
   if (role === "seller_pending") return <KycScreen userId={userId} target="seller" />;
   if (role === "courier_pending") return <KycScreen userId={userId} target="courier" />;
 
-  // role === "customer" (ou valeur inattendue -> traité comme client par défaut)
   switch (tab) {
     case "market":
       return <Marketplace userId={userId} onAddedToCart={onCartChanged} />;
@@ -44,30 +43,49 @@ export default function RoleRouter({ profile, tab, onCartChanged }: Props) {
 }
 
 function CustomerHome({ profile }: { profile: Profile }) {
+  const firstName = profile.full_name.trim().split(" ")[0] || "vous";
+
   return (
-    <div>
-      <h1 className="ac-page-title">Bonjour {profile.full_name.split(" ")[0]} 👋</h1>
-      <p className="ac-page-subtitle">Que souhaitez-vous faire aujourd'hui ?</p>
+    <div className="ac-home">
+      <section className="ac-home__hero" aria-labelledby="home-title">
+        <div className="ac-home__location"><span aria-hidden="true">⌖</span> Abidjan, Côte d'Ivoire</div>
+        <h1 id="home-title" className="ac-home__title">
+          Achetez dans<br />plusieurs boutiques,<br /><span>un seul colis livré.</span>
+        </h1>
+        <p className="ac-home__intro">Bonjour {firstName}. Regroupez vos achats de différentes boutiques et recevez tout en une seule livraison.</p>
+        <div className="ac-home__search" aria-label="Recherche de produit ou boutique disponible depuis l’onglet Boutiques">
+          <span aria-hidden="true">⌕</span>
+          <span>Rechercher un produit ou boutique…</span>
+        </div>
+      </section>
 
-      <div className="ac-home-visuals">
-        <img className="ac-visual-kit ac-visual-kit--hero" src={visualKit.heroHome} alt="Alliance Colis, marketplace et livraison locale" loading="lazy" decoding="async" />
-        <img className="ac-visual-kit ac-visual-kit--how-it-works" src={visualKit.howItWorks} alt="Fonctionnement de la marketplace et de la livraison Alliance Colis" loading="lazy" decoding="async" />
-      </div>
+      <section className="ac-home__benefits" aria-label="Avantages Alliance Colis">
+        <div className="ac-home__benefit"><span className="ac-home__benefit-icon" aria-hidden="true">◇</span><strong>Multi-boutiques</strong><span>Un seul colis, plusieurs boutiques</span></div>
+        <div className="ac-home__benefit"><span className="ac-home__benefit-icon" aria-hidden="true">▱</span><strong>Livraison rapide</strong><span>Partout à Abidjan</span></div>
+        <div className="ac-home__benefit"><span className="ac-home__benefit-icon" aria-hidden="true">◇</span><strong>Paiement sécurisé</strong><span>Mobile Money accepté</span></div>
+      </section>
 
-      <div className="ac-list">
-        <div className="ac-card ac-card--pad">
-          <p className="ac-section-title">Marketplace</p>
-          <p className="ac-text-sm">Parcourez les produits des boutiques partenaires près de chez vous.</p>
+      <section className="ac-home__section" aria-labelledby="popular-title">
+        <div className="ac-home__section-heading">
+          <h2 id="popular-title">Boutiques populaires</h2>
+          <span>Voir tout <b aria-hidden="true">→</b></span>
         </div>
-        <div className="ac-card ac-card--pad">
-          <p className="ac-section-title">Livraison suivie</p>
-          <p className="ac-text-sm">Suivez vos colis en temps réel, du vendeur jusqu'à votre porte.</p>
+        <div className="ac-home__empty-shop">
+          <div className="ac-home__empty-icon" aria-hidden="true">⌂</div>
+          <strong>Aucune boutique disponible pour le moment</strong>
+          <p>Revenez bientôt pour découvrir nos boutiques partenaires.</p>
         </div>
-        <div className="ac-card ac-card--pad">
-          <p className="ac-section-title">Devenez partenaire</p>
-          <p className="ac-text-sm">Ouvrez le menu ☰ pour demander à devenir vendeur ou coursier Alliance Colis.</p>
+      </section>
+
+      <section className="ac-home__visual-story" aria-label="L’expérience Alliance Colis">
+        <img src={visualKit.heroHome} alt="Alliance Colis, marketplace et livraison locale" loading="lazy" decoding="async" />
+        <div>
+          <span className="ac-home__eyebrow">Une expérience locale, pensée pour vous</span>
+          <h2>Du choix à la livraison, tout est réuni.</h2>
+          <p>Retrouvez les repères visuels Alliance Colis sur chaque étape de votre parcours.</p>
         </div>
-      </div>
+        <img src={visualKit.howItWorks} alt="Fonctionnement de la marketplace et de la livraison Alliance Colis" loading="lazy" decoding="async" />
+      </section>
     </div>
   );
 }
