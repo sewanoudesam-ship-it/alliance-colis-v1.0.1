@@ -140,6 +140,8 @@ export type OrderItem = {
   created_at: string;
 };
 
+export type NotificationType = "system" | "order" | "payment" | "delivery" | "wallet" | "withdrawal" | "kyc" | "shop" | "product";
+
 export type PaymentProvider = "paydunya";
 export type PaymentStatus = "pending" | "processing" | "paid" | "failed" | "cancelled" | "refunded" | "expired";
 

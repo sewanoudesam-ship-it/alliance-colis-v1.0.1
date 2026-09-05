@@ -5,6 +5,7 @@ import { getCart } from "./services/cartService";
 import { requestRoleUpgrade } from "./services/profileService";
 import AuthGate from "./components/auth/AuthGate";
 import HamburgerMenu from "./components/layout/HamburgerMenu";
+import NotificationBell from "./components/layout/NotificationBell";
 import RoleRouter from "./components/layout/RoleRouter";
 import InstallBanner from "./components/layout/InstallBanner";
 import PaymentReturn from "./components/customer/PaymentReturn";
@@ -130,7 +131,7 @@ export default function PublicApp() {
             <img src={logo} alt="Alliance Colis" width={28} height={28} />
             <span>Alliance Colis</span>
           </div>
-          <span className="ac-icon-btn" style={{ background: "transparent" }} />
+          <NotificationBell userId={user.id} />
         </div>
         <div className="ac-diamond-strip" />
       </header>
