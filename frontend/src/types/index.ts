@@ -27,21 +27,21 @@ export type Profile = {
 export type TabType = "home" | "market" | "cart" | "tracking";
 
 export type KycTarget = "seller" | "courier";
-export type KycStatus = "pending" | "approved" | "rejected";
+export type KycStatus = "not_submitted" | "pending" | "approved" | "rejected";
 
+/** Contrat réel de public.kyc_documents en production. */
 export type KycDocument = {
   id: string;
   user_id: string;
-  target: KycTarget;
-  full_name: string;
-  phone: string;
-  id_document_url: string;
-  shop_name?: string | null;
-  shop_description?: string | null;
-  vehicle_type?: string | null;
+  requested_role: KycTarget;
+  document_type: string;
+  document_url: string;
   status: KycStatus;
-  admin_comment?: string | null;
+  rejection_reason?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
   created_at: string;
+  updated_at: string;
 };
 
 export type ShopStatus = "pending" | "approved" | "rejected" | "suspended";

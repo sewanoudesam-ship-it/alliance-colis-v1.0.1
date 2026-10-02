@@ -61,7 +61,7 @@ export default function AdminDashboard() {
     const result = await approveKyc(doc);
     setBusyId(null);
     if (!result.success) { flashError(result.error ?? "Échec de la validation KYC."); return; }
-    flashSuccess(`${doc.full_name} validé(e) avec succès.`);
+    flashSuccess(`Demande ${doc.requested_role === "seller" ? "vendeur" : "coursier"} validée avec succès.`);
     refresh();
   }
 
@@ -72,7 +72,7 @@ export default function AdminDashboard() {
     setRejectingId(null);
     setRejectComment("");
     if (!result.success) { flashError(result.error ?? "Échec du refus."); return; }
-    flashSuccess(`Demande de ${doc.full_name} refusée.`);
+    flashSuccess(`Demande ${doc.requested_role === "seller" ? "vendeur" : "coursier"} refusée.`);
     refresh();
   }
 
@@ -133,9 +133,9 @@ export default function AdminDashboard() {
           {kyc.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🪪</div><div className="ac-empty__title">Aucune demande en attente</div></div>}
           {kyc.map((doc) => (
             <div key={doc.id} className="ac-card ac-card--pad">
-              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">{doc.full_name}</span><span className="ac-badge ac-badge--brand">{doc.target === "seller" ? "Vendeur" : "Coursier"}</span></div>
-              <p className="ac-text-sm ac-mb-8">Tél : {doc.phone}{doc.shop_name ? ` · Boutique : ${doc.shop_name}` : ""}</p>
-              <a className="ac-text-sm" href={doc.id_document_url} target="_blank" rel="noreferrer">Voir le justificatif ↗</a>
+              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Demande #{doc.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span></div>
+              <p className="ac-text-sm ac-mb-8">Justificatif : {doc.document_type}</p>
+              <a className="ac-text-sm" href={doc.document_url} target="_blank" rel="noreferrer">Voir le justificatif ↗</a>
               {rejectingId === doc.id ? (
                 <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={2} placeholder="Motif du refus" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id} onClick={() => handleRejectKyc(doc)}>Confirmer le refus</button></div></div>
               ) : (

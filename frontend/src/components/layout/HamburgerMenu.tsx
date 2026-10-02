@@ -17,6 +17,7 @@ type Props = {
 
 export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onProfileUpdated, onOpenTerms, onOpenPrivacy }: Props) {
   const [editingAvatar, setEditingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   const initials = profile?.full_name
     ?.split(" ")
@@ -37,7 +38,12 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
 
   async function handleAvatarUploaded(url: string) {
     if (!profile) return;
-    await updateAvatar(profile.id, url);
+    const result = await updateAvatar(profile.id, url);
+    if (!result.success) {
+      setAvatarError(`La photo a été envoyée mais n'a pas été enregistrée : ${result.error ?? "erreur inconnue"}`);
+      throw new Error(result.error ?? "Impossible d'enregistrer la photo dans le profil.");
+    }
+    setAvatarError(null);
     setEditingAvatar(false);
     onProfileUpdated();
   }
@@ -51,10 +57,10 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
             <button
               className="ac-drawer__avatar"
               style={profile.avatar_url ? { padding: 0, overflow: "hidden" } : undefined}
-              onClick={() => setEditingAvatar((v) => !v)}
+              onClick={() => { setAvatarError(null); setEditingAvatar((v) => !v); }}
               title="Changer ma photo"
             >
-              {profile.avatar_url ? <img src={profile.avatar_url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initials}
+              {profile.avatar_url ? <img src={profile.avatar_url} alt={`Photo de ${profile.full_name}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initials}
             </button>
           ) : (
             <div className="ac-drawer__avatar" aria-hidden="true">{initials}</div>
@@ -67,7 +73,8 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
 
         {editingAvatar && profile && (
           <div className="ac-mb-8">
-            <FileUploader bucket="avatars" userId={profile.id} label="Photo de profil" onUploaded={handleAvatarUploaded} />
+            <FileUploader bucket="avatars" userId={profile.id} label="Photo de profil" currentUrl={profile.avatar_url ?? undefined} onUploaded={handleAvatarUploaded} />
+            {avatarError && <p className="ac-alert ac-alert--danger">{avatarError}</p>}
           </div>
         )}
 

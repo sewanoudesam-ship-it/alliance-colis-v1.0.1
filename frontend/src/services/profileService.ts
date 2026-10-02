@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Profile, UserRole } from "../types";
+import type { KycTarget, Profile, UserRole } from "../types";
 
 export async function getProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
@@ -14,19 +14,53 @@ export async function getProfile(userId: string): Promise<Profile | null> {
   return data as Profile | null;
 }
 
+export type RoleUpgradeResult = {
+  success: boolean;
+  target?: KycTarget;
+  status?: "none" | "pending" | "approved" | "rejected";
+  error?: string;
+};
+
 /**
- * Une demande partenaire ne modifie pas directement les rôles : ceux-ci sont
- * contrôlés par le flux KYC/admin. Cette fonction reste un garde-fou explicite
- * pour les anciens consommateurs qui tentaient d'écrire profiles.role.
+ * Vérifie l'état de la demande avant d'ouvrir le formulaire.
+ * Cette fonction ne modifie jamais le rôle : l'approbation backend/KYC reste
+ * l'autorité de production.
  */
-export async function requestRoleUpgrade(
-  _userId: string,
-  target: "seller" | "courier"
-): Promise<{ success: boolean; error?: string }> {
-  return {
-    success: false,
-    error: `Une validation KYC est requise avant l'activation du rôle ${target}.`,
-  };
+export async function requestRoleUpgrade(userId: string, target: KycTarget): Promise<RoleUpgradeResult> {
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("roles")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (profileError) return { success: false, error: `Impossible de vérifier votre profil : ${profileError.message}` };
+
+  const roles = (profile?.roles ?? []) as UserRole[];
+  const activeRole = target === "seller" ? "seller" : "courier";
+  const incompatibleRole = target === "seller" ? "courier" : "seller";
+  if (roles.includes(activeRole)) {
+    return { success: false, target, status: "approved", error: `Votre compte possède déjà le rôle ${target === "seller" ? "vendeur" : "coursier"}.` };
+  }
+  if (roles.includes(incompatibleRole)) {
+    return { success: false, target, error: "Les rôles vendeur et coursier sont incompatibles pour la V1." };
+  }
+
+  const { data: existing, error } = await supabase
+    .from("kyc_documents")
+    .select("status")
+    .eq("user_id", userId)
+    .eq("requested_role", target)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) return { success: false, error: `Impossible de vérifier votre demande KYC : ${error.message}` };
+  if (!existing) return { success: true, target, status: "none" };
+
+  const status = existing.status as RoleUpgradeResult["status"];
+  if (status === "pending") return { success: true, target, status: "pending" };
+  if (status === "approved") return { success: true, target, status: "approved" };
+  return { success: true, target, status: "rejected" };
 }
 
 export async function listProfiles(role?: UserRole): Promise<Profile[]> {
@@ -51,7 +85,15 @@ export async function adminSetRole(userId: string, role: UserRole): Promise<bool
   return true;
 }
 
-export async function updateAvatar(userId: string, avatarUrl: string): Promise<boolean> {
-  const { error } = await supabase.from("profiles").update({ avatar_url: avatarUrl }).eq("id", userId);
-  return !error;
+export async function updateAvatar(userId: string, avatarUrl: string): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase
+    .from("profiles")
+    .update({ avatar_url: avatarUrl })
+    .eq("id", userId)
+    .select("avatar_url")
+    .maybeSingle();
+
+  if (error) return { success: false, error: error.message };
+  if (!avatarUrl) return { success: false, error: "Le chemin de la photo est vide." };
+  return { success: true };
 }

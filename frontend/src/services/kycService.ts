@@ -1,22 +1,65 @@
 import { supabase } from "../lib/supabase";
-import type { KycDocument, KycTarget, KycStatus } from "../types";
+import type { KycDocument, KycStatus, KycTarget } from "../types";
+
+export async function getLatestKyc(userId: string, target: KycTarget): Promise<KycDocument | null> {
+  const { data, error } = await supabase
+    .from("kyc_documents")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("requested_role", target)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    console.error("getLatestKyc:", error.message);
+    return null;
+  }
+  return (data as KycDocument | null) ?? null;
+}
 
 export async function submitKyc(payload: {
   user_id: string;
   target: KycTarget;
-  full_name: string;
-  phone: string;
-  id_document_url: string;
-  shop_name?: string;
-  shop_description?: string;
-  vehicle_type?: string;
+  document_type: string;
+  document_url: string;
 }): Promise<{ success: boolean; error?: string }> {
-  const { error } = await supabase.from("kyc_documents").insert(payload);
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("roles")
+    .eq("id", payload.user_id)
+    .maybeSingle();
+  if (profileError) return { success: false, error: profileError.message };
+
+  const roles = (profile?.roles ?? []) as string[];
+  const incompatible = payload.target === "seller" ? "courier" : "seller";
+  if (roles.includes(incompatible)) {
+    return { success: false, error: "Les rôles vendeur et coursier sont incompatibles pour la V1." };
+  }
+  if (roles.includes(payload.target)) {
+    return { success: false, error: `Le rôle ${payload.target === "seller" ? "vendeur" : "coursier"} est déjà actif.` };
+  }
+
+  const existing = await getLatestKyc(payload.user_id, payload.target);
+  if (existing?.status === "pending") {
+    return { success: false, error: "Une demande KYC est déjà en cours d'examen." };
+  }
+  if (existing?.status === "approved") {
+    return { success: false, error: "Cette demande KYC est déjà approuvée." };
+  }
+
+  const { error } = await supabase.from("kyc_documents").insert({
+    user_id: payload.user_id,
+    requested_role: payload.target,
+    document_type: payload.document_type,
+    document_url: payload.document_url,
+    status: "pending",
+  });
   if (error) return { success: false, error: error.message };
   return { success: true };
 }
 
-/** Admin : liste les demandes KYC (par défaut celles en attente). */
+/** Admin : liste les demandes KYC dans le statut demandé. */
 export async function listKyc(status: KycStatus = "pending"): Promise<KycDocument[]> {
   const { data, error } = await supabase
     .from("kyc_documents")
@@ -27,54 +70,41 @@ export async function listKyc(status: KycStatus = "pending"): Promise<KycDocumen
     console.error("listKyc:", error.message);
     return [];
   }
-  return data ?? [];
+  return (data ?? []) as KycDocument[];
 }
 
-/** Admin : approuve une demande KYC. Fait passer le profil vendeur/coursier en rôle actif
- *  et crée automatiquement la boutique en attente si c'est une demande vendeur. */
-export async function approveKyc(doc: KycDocument): Promise<{ success: boolean; error?: string }> {
-  const { error: kycError } = await supabase
+/**
+ * Admin : le trigger activate_role_after_kyc() active le rôle après approbation.
+ * Le frontend ne modifie donc jamais profiles.roles directement.
+ */
+export async function approveKyc(doc: KycDocument, adminId?: string): Promise<{ success: boolean; error?: string }> {
+  const { data: authData } = await supabase.auth.getUser();
+  const { error } = await supabase
     .from("kyc_documents")
-    .update({ status: "approved", reviewed_at: new Date().toISOString() })
-    .eq("id", doc.id);
-  if (kycError) return { success: false, error: kycError.message };
-
-  const newRole = doc.target === "seller" ? "seller" : "courier";
-  const { error: roleError } = await supabase
-    .from("profiles")
-    .update({ role: newRole, verified: true })
-    .eq("id", doc.user_id);
-  if (roleError) return { success: false, error: roleError.message };
-
-  if (doc.target === "seller") {
-    const { error: shopError } = await supabase.from("shops").insert({
-      owner_id: doc.user_id,
-      name: doc.shop_name ?? "Ma boutique",
-      description: doc.shop_description ?? "",
-      status: "pending",
-    });
-    if (shopError) return { success: false, error: shopError.message };
-  }
-
+    .update({ status: "approved", reviewed_by: adminId ?? authData.user?.id ?? null, reviewed_at: new Date().toISOString() })
+    .eq("id", doc.id)
+    .eq("status", "pending");
+  if (error) return { success: false, error: error.message };
   return { success: true };
 }
 
-/** Admin : refuse une demande KYC et repasse le profil en customer. */
+/** Admin : refuse une demande KYC et conserve le motif en base. */
 export async function rejectKyc(
   doc: KycDocument,
-  comment: string
+  comment: string,
+  adminId?: string,
 ): Promise<{ success: boolean; error?: string }> {
-  const { error: kycError } = await supabase
+  const { data: authData } = await supabase.auth.getUser();
+  const { error } = await supabase
     .from("kyc_documents")
-    .update({ status: "rejected", admin_comment: comment, reviewed_at: new Date().toISOString() })
-    .eq("id", doc.id);
-  if (kycError) return { success: false, error: kycError.message };
-
-  const { error: roleError } = await supabase
-    .from("profiles")
-    .update({ role: "customer" })
-    .eq("id", doc.user_id);
-  if (roleError) return { success: false, error: roleError.message };
-
+    .update({
+      status: "rejected",
+      rejection_reason: comment.trim() || null,
+      reviewed_by: adminId ?? authData.user?.id ?? null,
+      reviewed_at: new Date().toISOString(),
+    })
+    .eq("id", doc.id)
+    .eq("status", "pending");
+  if (error) return { success: false, error: error.message };
   return { success: true };
 }

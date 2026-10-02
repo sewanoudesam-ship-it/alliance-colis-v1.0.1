@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../../services/notificationService";
 import type { AppNotification } from "../../services/notificationService";
 
@@ -14,7 +14,7 @@ export default function NotificationBell({ userId }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -24,9 +24,12 @@ export default function NotificationBell({ userId }: Props) {
     } finally {
       setLoading(false);
     }
-  }
+  }, [userId]);
 
-  useEffect(() => { void load(); }, [userId]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [load]);
 
   async function handleRead(notificationId: string) {
     try {

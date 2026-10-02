@@ -9,24 +9,13 @@ type Props = {
   label: string;
   accept?: string;
   currentUrl?: string;
-  onUploaded: (url: string) => void;
+  onUploaded: (url: string) => void | Promise<void>;
 };
 
 const MAX_SIZE_MB = 5;
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-/**
- * Upload un fichier dans le bucket Supabase Storage indiqué, sous le chemin
- * "{userId}/{timestamp}-{nom}" (convention attendue par les policies RLS de
- * supabase/schema.sql, qui autorisent chaque utilisateur à écrire uniquement
- * dans son propre dossier).
- *
- * - "products" / "shops" / "avatars" sont des buckets publics : `onUploaded`
- *   reçoit une URL publique directement utilisable en <img src>.
- * - "kyc" est privé : `onUploaded` reçoit une URL signée valable 7 jours,
- *   suffisante pour l'examen par un administrateur juste après l'envoi. Pour un
- *   accès KYC à plus long terme côté admin, régénérer une URL signée à la volée
- *   (ex. depuis AdminDashboard) plutôt que de stocker l'URL signée elle-même.
- */
+/** Upload contrôlé dans le bucket Supabase prévu par le contrat V1. */
 export default function FileUploader({ bucket, userId, label, accept = "image/*", currentUrl, onUploaded }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -35,6 +24,7 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
 
   async function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setError(null);
 
@@ -42,10 +32,19 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
       setError(`Le fichier dépasse ${MAX_SIZE_MB} Mo.`);
       return;
     }
+    if (bucket === "avatars" && !IMAGE_TYPES.includes(file.type)) {
+      setError("La photo doit être au format JPG, PNG ou WebP.");
+      return;
+    }
+    if (bucket !== "avatars" && accept.startsWith("image") && !file.type.startsWith("image/")) {
+      setError("Veuillez sélectionner une image valide.");
+      return;
+    }
 
     setUploading(true);
     const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
-    const path = `${userId}/${Date.now()}-${safeName}`;
+    const uniqueId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const path = `${userId}/${uniqueId}-${safeName}`;
 
     const { error: uploadError } = await supabase.storage.from(bucket).upload(path, file, {
       cacheControl: "3600",
@@ -58,22 +57,34 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
       return;
     }
 
+    let url: string;
     if (bucket === "kyc") {
       const { data, error: signError } = await supabase.storage
         .from(bucket)
-        .createSignedUrl(path, 60 * 60 * 24 * 7); // 7 jours
-      setUploading(false);
-      if (signError || !data) {
+        .createSignedUrl(path, 60 * 60 * 24 * 7);
+      if (signError || !data?.signedUrl) {
+        setUploading(false);
         setError("Fichier envoyé, mais impossible de générer le lien de consultation.");
         return;
       }
-      setPreview(data.signedUrl);
-      onUploaded(data.signedUrl);
+      url = data.signedUrl;
     } else {
       const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+      if (!data.publicUrl) {
+        setUploading(false);
+        setError("Fichier envoyé, mais son URL publique est indisponible.");
+        return;
+      }
+      url = data.publicUrl;
+    }
+
+    try {
+      await onUploaded(url);
+      setPreview(url);
+    } catch (callbackError) {
+      setError(callbackError instanceof Error ? callbackError.message : "La photo a été envoyée mais n'a pas pu être enregistrée dans le profil.");
+    } finally {
       setUploading(false);
-      setPreview(data.publicUrl);
-      onUploaded(data.publicUrl);
     }
   }
 
@@ -92,19 +103,8 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
         <a className="ac-text-sm" href={preview} target="_blank" rel="noreferrer">📄 Fichier envoyé — voir ↗</a>
       )}
 
-      <input
-        ref={inputRef}
-        type="file"
-        accept={accept}
-        hidden
-        onChange={handleFileChange}
-      />
-      <button
-        type="button"
-        className="ac-btn ac-btn--outline"
-        disabled={uploading}
-        onClick={() => inputRef.current?.click()}
-      >
+      <input ref={inputRef} type="file" accept={accept} hidden onChange={handleFileChange} />
+      <button type="button" className="ac-btn ac-btn--outline" disabled={uploading} onClick={() => inputRef.current?.click()}>
         {uploading ? "Envoi…" : preview ? "Remplacer le fichier" : "Choisir un fichier"}
       </button>
 

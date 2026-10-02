@@ -9,6 +9,7 @@ import NotificationBell from "./components/layout/NotificationBell";
 import RoleRouter from "./components/layout/RoleRouter";
 import InstallBanner from "./components/layout/InstallBanner";
 import PaymentReturn from "./components/customer/PaymentReturn";
+import KycScreen from "./components/kyc/KycScreen";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
@@ -30,6 +31,7 @@ export default function PublicApp() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
+  const [kycTarget, setKycTarget] = useState<"seller" | "courier" | null>(null);
 
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
@@ -64,7 +66,8 @@ export default function PublicApp() {
       return;
     }
     setMenuOpen(false);
-    refreshProfile();
+    setKycTarget("seller");
+    if (result.status === "approved") await refreshProfile();
   }
 
   async function handleBecomeCourier() {
@@ -75,7 +78,8 @@ export default function PublicApp() {
       return;
     }
     setMenuOpen(false);
-    refreshProfile();
+    setKycTarget("courier");
+    if (result.status === "approved") await refreshProfile();
   }
 
   // Le lien Supabase de récupération doit toujours rester dans AuthGate,
@@ -163,6 +167,13 @@ export default function PublicApp() {
               clearPaymentReturnParams();
               setTab("tracking");
             }}
+          />
+        ) : kycTarget ? (
+          <KycScreen
+            userId={user.id}
+            target={kycTarget}
+            onClose={() => setKycTarget(null)}
+            onSubmitted={refreshProfile}
           />
         ) : profile ? (
           <RoleRouter profile={profile} tab={tab} onCartChanged={refreshCart} />
