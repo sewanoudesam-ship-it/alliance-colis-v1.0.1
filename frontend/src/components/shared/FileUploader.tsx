@@ -82,6 +82,9 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
       await onUploaded(url);
       setPreview(url);
     } catch (callbackError) {
+      // Évite de laisser un avatar orphelin si l’écriture du profil échoue.
+      // Les justificatifs KYC ne sont jamais supprimables par le client.
+      if (bucket === "avatars") await supabase.storage.from(bucket).remove([path]);
       setError(callbackError instanceof Error ? callbackError.message : "La photo a été envoyée mais n'a pas pu être enregistrée dans le profil.");
     } finally {
       setUploading(false);

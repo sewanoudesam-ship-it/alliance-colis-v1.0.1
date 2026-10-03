@@ -86,14 +86,11 @@ export async function adminSetRole(userId: string, role: UserRole): Promise<bool
 }
 
 export async function updateAvatar(userId: string, avatarUrl: string): Promise<{ success: boolean; error?: string }> {
+  if (!avatarUrl.trim()) return { success: false, error: "Le chemin de la photo est vide." };
   const { error } = await supabase
     .from("profiles")
     .update({ avatar_url: avatarUrl })
-    .eq("id", userId)
-    .select("avatar_url")
-    .maybeSingle();
-
+    .eq("id", userId);
   if (error) return { success: false, error: error.message };
-  if (!avatarUrl) return { success: false, error: "Le chemin de la photo est vide." };
   return { success: true };
 }
