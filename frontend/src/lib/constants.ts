@@ -2,22 +2,22 @@ import type { Country } from "../types";
 
 /** Pays supportés CEDEAO/UEMOA — liste unique utilisée partout dans l'app. */
 export const COUNTRIES: Country[] = [
-  { code: "BJ", name: "Bénin", prefix: "+229" },
-  { code: "BF", name: "Burkina Faso", prefix: "+226" },
-  { code: "CV", name: "Cap-Vert", prefix: "+238" },
-  { code: "CI", name: "Côte d'Ivoire", prefix: "+225" },
-  { code: "GM", name: "Gambie", prefix: "+220" },
-  { code: "GH", name: "Ghana", prefix: "+233" },
-  { code: "GN", name: "Guinée", prefix: "+224" },
-  { code: "GW", name: "Guinée-Bissau", prefix: "+245" },
-  { code: "LR", name: "Liberia", prefix: "+231" },
-  { code: "ML", name: "Mali", prefix: "+223" },
-  { code: "MR", name: "Mauritanie", prefix: "+222" },
-  { code: "NE", name: "Niger", prefix: "+227" },
-  { code: "NG", name: "Nigeria", prefix: "+234" },
-  { code: "SN", name: "Sénégal", prefix: "+221" },
-  { code: "SL", name: "Sierra Leone", prefix: "+232" },
-  { code: "TG", name: "Togo", prefix: "+228" },
+  { code: "BJ", name: "Bénin", flag: "🇧🇯", prefix: "+229" },
+  { code: "BF", name: "Burkina Faso", flag: "🇧🇫", prefix: "+226" },
+  { code: "CV", name: "Cap-Vert", flag: "🇨🇻", prefix: "+238" },
+  { code: "CI", name: "Côte d'Ivoire", flag: "🇨🇮", prefix: "+225" },
+  { code: "GM", name: "Gambie", flag: "🇬🇲", prefix: "+220" },
+  { code: "GH", name: "Ghana", flag: "🇬🇭", prefix: "+233" },
+  { code: "GN", name: "Guinée", flag: "🇬🇳", prefix: "+224" },
+  { code: "GW", name: "Guinée-Bissau", flag: "🇬🇼", prefix: "+245" },
+  { code: "LR", name: "Liberia", flag: "🇱🇷", prefix: "+231" },
+  { code: "ML", name: "Mali", flag: "🇲🇱", prefix: "+223" },
+  { code: "MR", name: "Mauritanie", flag: "🇲🇷", prefix: "+222" },
+  { code: "NE", name: "Niger", flag: "🇳🇪", prefix: "+227" },
+  { code: "NG", name: "Nigeria", flag: "🇳🇬", prefix: "+234" },
+  { code: "SN", name: "Sénégal", flag: "🇸🇳", prefix: "+221" },
+  { code: "SL", name: "Sierra Leone", flag: "🇸🇱", prefix: "+232" },
+  { code: "TG", name: "Togo", flag: "🇹🇬", prefix: "+228" },
 ];
 
 export const ORDER_STATUS_LABELS: Record<string, string> = {

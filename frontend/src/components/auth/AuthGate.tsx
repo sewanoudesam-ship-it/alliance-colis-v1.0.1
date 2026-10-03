@@ -106,9 +106,6 @@ export default function AuthGate() {
     const selected = COUNTRIES.find((c) => c.code === country);
     const fullPhone = `${selected?.prefix ?? ""}${phone}`;
 
-    // La ligne "profiles" (y compris l'acceptation des CGU horodatée) est
-    // créée automatiquement côté base par le trigger SQL handle_new_user(),
-    // à partir des métadonnées passées ici.
     const { error } = await supabase.auth.signUp({
       email,
       password,
@@ -146,8 +143,6 @@ export default function AuthGate() {
     });
     setLoading(false);
 
-    // Réponse volontairement identique pour éviter toute énumération de comptes.
-    // Les détails d’implémentation et les secrets ne sont jamais exposés à l’utilisateur.
     if (error) {
       setMessage({ type: "success", text: RECOVERY_MESSAGE });
       return;
@@ -177,8 +172,6 @@ export default function AuthGate() {
       return;
     }
 
-    // Supabase Auth reste l’autorité ; on ferme explicitement la session de récupération
-    // pour ramener l’utilisateur vers une connexion normale.
     await supabase.auth.signOut();
     setLoading(false);
     setNewPassword("");
@@ -205,7 +198,7 @@ export default function AuthGate() {
             <img src={logo} alt="Alliance Colis" />
           </div>
           <h1 className="ac-auth__title">Alliance Colis</h1>
-          <p className="ac-auth__subtitle">Marketplace &amp; livraison locale CEDEAO/UEMOA</p>
+          <p className="ac-auth__subtitle">Achetez dans plusieurs boutiques et faites vous livrer en un seul colis partout à Abidjan.</p>
 
           {message && <div className={`ac-alert ac-alert--${message.type}`}>{message.text}</div>}
 
@@ -231,7 +224,7 @@ export default function AuthGate() {
                     <div className="ac-input-group">
                       <select className="ac-select" value={country} onChange={(e) => setCountry(e.target.value)}>
                         {COUNTRIES.map((c) => (
-                          <option key={c.code} value={c.code}>{c.prefix} {c.code}</option>
+                          <option key={c.code} value={c.code}>{c.flag} {c.name} ({c.prefix})</option>
                         ))}
                       </select>
                       <input className="ac-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="XX XX XX XX" />

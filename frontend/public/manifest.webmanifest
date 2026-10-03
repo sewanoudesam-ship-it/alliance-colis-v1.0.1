@@ -1,7 +1,7 @@
 {
   "name": "Alliance Colis",
   "short_name": "Alliance Colis",
-  "description": "Marketplace et livraison locale en Afrique de l'Ouest — commandez, vendez, livrez.",
+  "description": "Achetez dans plusieurs boutiques et faites vous livrer en un seul colis partout à Abidjan.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "id": "/",

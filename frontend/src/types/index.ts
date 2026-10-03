@@ -243,5 +243,6 @@ export function hasRole(profile: Pick<Profile, "roles">, role: UserRole): boolea
 export type Country = {
   code: string;
   name: string;
+  flag: string;
   prefix: string;
 };
