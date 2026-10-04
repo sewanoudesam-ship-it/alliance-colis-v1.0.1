@@ -36,8 +36,8 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
       setError("La photo doit être au format JPG, PNG ou WebP.");
       return;
     }
-    if (bucket !== "avatars" && accept.startsWith("image") && !file.type.startsWith("image/")) {
-      setError("Veuillez sélectionner une image valide.");
+    if (bucket !== "avatars" && !file.type.startsWith("image/") && file.type !== "application/pdf") {
+      setError("Veuillez sélectionner une image JPG/PNG/WebP ou un fichier PDF valide.");
       return;
     }
 
