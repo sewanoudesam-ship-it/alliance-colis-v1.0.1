@@ -193,7 +193,7 @@ create index if not exists idx_order_items_product_id on order_items(product_id)
 -- ============================================================================
 -- 9. PAYMENTS — un paiement par LOT
 -- ============================================================================
-create type payment_provider as enum ('cinetpay', 'wave', 'mtn', 'moov', 'orange', 'senepay');
+create type payment_provider as enum ('paydunya');
 create type payment_status as enum ('pending', 'success', 'failed');
 
 create table if not exists payments (

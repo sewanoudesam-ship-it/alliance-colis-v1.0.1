@@ -1,71 +1,55 @@
-# Edge Functions — paiement SenePay
+# Edge Functions — Alliance Colis V1
 
-Deux fonctions gèrent l'intégralité du paiement mobile money, en gardant les
-clés secrètes SenePay strictement côté serveur (jamais dans le frontend) :
+Les secrets de paiement restent exclusivement côté serveur Supabase et ne doivent jamais être placés dans le frontend, Git ou une migration.
 
-| Fonction           | Rôle                                                                 |
-| ------------------ | --------------------------------------------------------------------- |
-| `senepay-checkout` | Crée une session de paiement (Checkout hébergé) et renvoie `checkoutUrl`. |
-| `senepay-webhook`  | Reçoit la notification signée de SenePay et confirme la commande.     |
+## Fonctions actuellement déployées en production
 
-## 1. Prérequis
+| Fonction | Statut | Rôle |
+| --- | --- | --- |
+| `automatic-order-fulfillment` | Active | Traitement normal du fulfillment après confirmation serveur |
+| `send-web-push` | Active | Envoi des notifications push natives |
 
-```bash
-npm install -g supabase
-supabase login
-supabase link --project-ref VOTRE_PROJECT_REF
+## Paiement V1 — PayDunya
+
+Le frontend appelle la fonction suivante pour créer ou réutiliser une facture :
+
+```text
+paydunya-create-invoice
 ```
 
-## 2. Configurer les secrets (jamais dans le code, jamais dans le frontend)
+Cette fonction doit :
 
-```bash
-supabase secrets set --env-file supabase/functions/.env
-```
+1. vérifier l’utilisateur authentifié ;
+2. vérifier que la commande appartient à cet utilisateur ;
+3. relire le montant depuis `orders` ;
+4. créer ou réutiliser un paiement `pending` dans `payments` ;
+5. appeler PayDunya uniquement depuis le serveur ;
+6. enregistrer la référence fournisseur sans exposer de secret ;
+7. retourner uniquement l’URL de paiement et l’identifiant interne nécessaires au frontend.
 
-Le fichier `supabase/functions/.env` est **pré-rempli avec vos clés sandbox**
-(reçues du marchand) et **exclu de git** (voir `supabase/.gitignore`).
-Ne le committez jamais. Le jour du passage en production, remplacez-le par vos
-clés `pk_live_` / `sk_live_` / `whsec_` puis relancez la commande ci-dessus.
+La confirmation du paiement doit être traitée par un endpoint serveur PayDunya dédié et idempotent. Le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
 
-## 3. Déployer
+## Secrets
 
-```bash
-supabase functions deploy senepay-checkout
-supabase functions deploy senepay-webhook --no-verify-jwt
-```
+Configurer uniquement les secrets PayDunya nécessaires dans les secrets Supabase du projet production. Ne jamais les écrire dans :
 
-`--no-verify-jwt` est nécessaire sur le webhook : c'est SenePay (pas un
-utilisateur connecté) qui l'appelle — la sécurité est assurée par la
-vérification de signature HMAC à l'intérieur de la fonction, pas par un JWT
-Supabase.
+- le frontend ;
+- `.env` versionné ;
+- une migration ;
+- un log ;
+- un rapport ;
+- GitHub.
 
-## 4. Renseigner l'URL du webhook chez SenePay
+## Déploiement contrôlé
 
-Une fois déployée, notez l'URL affichée par `supabase functions deploy` :
+Avant tout déploiement d’une fonction PayDunya :
 
-```
-https://VOTRE_PROJECT_REF.supabase.co/functions/v1/senepay-webhook
-```
+1. vérifier le schéma réel de `orders`, `payments` et `payment_status_history` ;
+2. vérifier le backup production ;
+3. tester l’idempotence et la validation du montant ;
+4. tester l’authentification et la signature du callback ;
+5. déployer la fonction avec les secrets déjà configurés ;
+6. vérifier les logs sans afficher de secret ;
+7. réaliser un test sandbox contrôlé avant le live.
 
-Cette URL est déjà transmise automatiquement à chaque session de paiement par
-`senepay-checkout` (champ `webhookUrl`) — aucune configuration supplémentaire
-n'est nécessaire dans le dashboard SenePay, sauf si vous souhaitez aussi
-définir un webhook global par défaut dans **Api & Dev → Webhooks**.
-
-## 5. Tester en local
-
-```bash
-supabase functions serve --env-file supabase/functions/.env
-```
-
-Utilisez les numéros de test sandbox listés dans la documentation SenePay
-(§ 6, "Environnement de test") pour simuler un succès, un échec ou un paiement
-en attente, par exemple `700000001` (Sénégal, succès) sur la page de checkout.
-
-## 6. Passage en production réelle
-
-1. Créez de vraies clés API sur sene-pay.com (`pk_live_...` / `sk_live_...`).
-2. Remplacez le contenu de `supabase/functions/.env`.
-3. Relancez `supabase secrets set --env-file supabase/functions/.env`.
-4. Redéployez les deux fonctions.
-5. Retestez un vrai petit paiement avant l'ouverture au public.
+Aucun ancien fournisseur de paiement n’est requis par le chemin V1.
