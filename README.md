@@ -158,11 +158,16 @@ ajoute exactement ces 6 secrets :
 | `VITE_SUPABASE_URL` | `https://cyhegnomrlzdbeepfnia.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Ta clé anon Supabase (déjà dans `frontend/.env`) |
 | `VITE_GOOGLE_MAPS_API_KEY` | Laisse vide si tu n'en as pas (OpenStreetMap reste utilisé) |
-| `VITE_WEB_PUSH_PUBLIC_KEY` | Clé publique VAPID Web Push uniquement |
+| `VITE_WEB_PUSH_PUBLIC_KEY` | Clé publique VAPID Web Push uniquement, à configurer dans Cloudflare Pages |
 
 ⚠️ Ces variables `VITE_*` doivent être définies **ici, en secrets GitHub** — pas seulement dans ton
 `.env` local. Vite les intègre au moment du build (`npm run build`), qui se déroule sur les
 machines GitHub, pas sur ton ordinateur.
+
+Pour un déploiement direct **Cloudflare Pages**, configure aussi ces variables dans **Workers & Pages →
+le projet → Settings → Environment variables → Production**, puis relance un déploiement. La clé
+`VITE_WEB_PUSH_PUBLIC_KEY` est publique et peut être intégrée au frontend ; ne configure jamais la clé
+privée VAPID dans le frontend.
 
 ### Étape 5 — Déclencher le premier déploiement
 
