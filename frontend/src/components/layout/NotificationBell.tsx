@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../../services/notificationService";
 import type { AppNotification } from "../../services/notificationService";
+import { supabase } from "../../lib/supabase";
+import { enableWebPush, isWebPushSupported } from "../../services/webPushService";
 
 type Props = { userId: string };
 
@@ -13,6 +15,7 @@ export default function NotificationBell({ userId }: Props) {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pushState, setPushState] = useState<"idle" | "enabling" | "enabled">("idle");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -30,6 +33,28 @@ export default function NotificationBell({ userId }: Props) {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  useEffect(() => {
+    const channel = supabase
+      .channel(`notifications-${userId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => {
+        void load();
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [load, userId]);
+
+  async function handleEnablePush() {
+    setPushState("enabling");
+    setError(null);
+    try {
+      await enableWebPush(userId);
+      setPushState("enabled");
+    } catch (cause) {
+      setPushState("idle");
+      setError(cause instanceof Error ? cause.message : "Impossible d'activer les notifications natives.");
+    }
+  }
 
   async function handleRead(notificationId: string) {
     try {
@@ -62,6 +87,12 @@ export default function NotificationBell({ userId }: Props) {
         <section className="ac-notification__panel" aria-label="Notifications">
           <header><div><span className="ac-home__eyebrow">Alliance Colis</span><h2>Notifications</h2></div><button onClick={() => setOpen(false)} aria-label="Fermer">×</button></header>
           {error && <p className="ac-notification__error">{error}</p>}
+          {isWebPushSupported() && pushState !== "enabled" && (
+            <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleEnablePush()}>
+              {pushState === "enabling" ? "Activation…" : "Activer les notifications sur ce téléphone"}
+            </button>
+          )}
+          {pushState === "enabled" && <p className="ac-notification__empty">Notifications natives activées sur ce téléphone.</p>}
           {loading && <p className="ac-notification__empty">Chargement…</p>}
           {!loading && !error && items.length === 0 && <p className="ac-notification__empty">Aucune notification pour le moment.</p>}
           {!loading && items.length > 0 && <>

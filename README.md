@@ -149,7 +149,7 @@ Dashboard Cloudflare → n'importe quel domaine → colonne de droite, section *
 ### Étape 4 — Ajouter les secrets sur GitHub
 
 Sur ton dépôt GitHub : **Settings → Secrets and variables → Actions → New repository secret**,
-ajoute exactement ces 5 secrets :
+ajoute exactement ces 6 secrets :
 
 | Nom du secret | Valeur |
 | --- | --- |
@@ -158,6 +158,7 @@ ajoute exactement ces 5 secrets :
 | `VITE_SUPABASE_URL` | `https://cyhegnomrlzdbeepfnia.supabase.co` |
 | `VITE_SUPABASE_ANON_KEY` | Ta clé anon Supabase (déjà dans `frontend/.env`) |
 | `VITE_GOOGLE_MAPS_API_KEY` | Laisse vide si tu n'en as pas (OpenStreetMap reste utilisé) |
+| `VITE_WEB_PUSH_PUBLIC_KEY` | Clé publique VAPID Web Push uniquement |
 
 ⚠️ Ces variables `VITE_*` doivent être définies **ici, en secrets GitHub** — pas seulement dans ton
 `.env` local. Vite les intègre au moment du build (`npm run build`), qui se déroule sur les
