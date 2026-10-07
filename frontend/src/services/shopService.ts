@@ -38,7 +38,7 @@ export async function listShops(status?: ShopStatus): Promise<Shop[]> {
   const { data, error } = await query;
   if (error) {
     console.error("listShops:", error.message);
-    return [];
+    throw new Error(error.message);
   }
   return data ?? [];
 }

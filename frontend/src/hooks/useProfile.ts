@@ -6,6 +6,7 @@ import type { Profile } from "../types";
 export default function useProfile(userId?: string) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!userId) {
@@ -14,9 +15,18 @@ export default function useProfile(userId?: string) {
       return;
     }
     setLoading(true);
-    const data = await getProfile(userId);
-    setProfile(data);
-    setLoading(false);
+    setError(null);
+    try {
+      const data = await getProfile(userId);
+      setProfile(data);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Impossible de charger le profil.";
+      console.error("useProfile:", message);
+      setProfile(null);
+      setError(message);
+    } finally {
+      setLoading(false);
+    }
   }, [userId]);
 
   useEffect(() => {
@@ -24,5 +34,5 @@ export default function useProfile(userId?: string) {
     return () => window.clearTimeout(timer);
   }, [refresh]);
 
-  return { profile, role: profile ? getPrimaryRole(profile) : null, loading, refresh };
+  return { profile, role: profile ? getPrimaryRole(profile) : null, loading, error, refresh };
 }

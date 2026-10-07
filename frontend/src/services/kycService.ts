@@ -68,7 +68,7 @@ export async function listKyc(status: KycStatus = "pending"): Promise<KycDocumen
     .order("created_at", { ascending: true });
   if (error) {
     console.error("listKyc:", error.message);
-    return [];
+    throw new Error(error.message);
   }
   return (data ?? []) as KycDocument[];
 }

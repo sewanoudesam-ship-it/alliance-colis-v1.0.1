@@ -104,7 +104,7 @@ export async function listAllOrders(): Promise<Order[]> {
     .limit(200);
   if (error) {
     console.error("listAllOrders:", error.message);
-    return [];
+    throw new Error(error.message);
   }
   return (data ?? []) as Order[];
 }

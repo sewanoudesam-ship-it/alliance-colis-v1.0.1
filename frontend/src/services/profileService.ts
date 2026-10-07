@@ -9,7 +9,7 @@ export async function getProfile(userId: string): Promise<Profile | null> {
     .maybeSingle();
   if (error) {
     console.error("getProfile:", error.message);
-    return null;
+    throw new Error(error.message);
   }
   return data as Profile | null;
 }
@@ -69,7 +69,7 @@ export async function listProfiles(role?: UserRole): Promise<Profile[]> {
   const { data, error } = await query;
   if (error) {
     console.error("listProfiles:", error.message);
-    return [];
+    throw new Error(error.message);
   }
   return (data ?? []) as Profile[];
 }

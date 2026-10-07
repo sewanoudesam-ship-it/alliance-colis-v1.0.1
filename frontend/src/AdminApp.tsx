@@ -6,7 +6,7 @@ import logo from "./assets/logo.png";
 
 export default function AdminApp() {
   const { user, initializing, logout } = useAuth();
-  const { profile, loading: profileLoading } = useProfile(user?.id);
+  const { profile, loading: profileLoading, error: profileError } = useProfile(user?.id);
 
   if (initializing || (user && profileLoading)) {
     return (
@@ -19,6 +19,20 @@ export default function AdminApp() {
   }
 
   if (!user) return <AdminAuthGate />;
+
+  if (profileError) {
+    return (
+      <div className="ac-auth" style={{ background: "#0F0B1C" }}>
+        <div className="ac-auth__card ac-text-center">
+          <div style={{ fontSize: 34, marginBottom: 10 }}>⚠️</div>
+          <h1 className="ac-auth__title">Profil administrateur inaccessible</h1>
+          <p className="ac-text-sm ac-mb-8">{profileError}</p>
+          <button className="ac-btn ac-btn--outline" onClick={() => window.location.reload()}>Réessayer</button>
+          <button className="ac-btn ac-btn--outline ac-mt-8" onClick={logout}>Se déconnecter</button>
+        </div>
+      </div>
+    );
+  }
 
   // Un compte authentifié mais non-admin (client, vendeur, coursier) ne doit
   // jamais accéder au tableau de bord — refus explicite, pas de fuite d'info.
@@ -56,14 +70,7 @@ export default function AdminApp() {
       </header>
 
       <main className="ac-main">
-        {profile ? (
-          <AdminDashboard />
-        ) : (
-          <div className="ac-empty">
-            <div className="ac-empty__icon">⏳</div>
-            <div className="ac-empty__title">Chargement…</div>
-          </div>
-        )}
+        {profile ? <AdminDashboard /> : <div className="ac-empty"><div className="ac-empty__icon">⚠️</div><div className="ac-empty__title">Profil administrateur introuvable.</div></div>}
       </main>
     </div>
   );

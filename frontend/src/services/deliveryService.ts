@@ -63,7 +63,7 @@ export async function listAllActiveDeliveries(): Promise<Delivery[]> {
     .order("created_at", { ascending: false });
   if (error) {
     console.error("listAllActiveDeliveries:", error.message);
-    return [];
+    throw new Error(error.message);
   }
   return (data ?? []) as Delivery[];
 }

@@ -75,7 +75,7 @@ export async function listPendingProducts(): Promise<Product[]> {
     .order("created_at", { ascending: true });
   if (error) {
     console.error("listPendingProducts:", error.message);
-    return [];
+    throw new Error(error.message);
   }
   return (data ?? []) as Product[];
 }

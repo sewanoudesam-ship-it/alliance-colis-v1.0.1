@@ -22,6 +22,7 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectComment, setRejectComment] = useState("");
   const [toast, setToast] = useState<ToastState>(null);
@@ -37,17 +38,31 @@ export default function AdminDashboard() {
 
   async function refresh() {
     setLoading(true);
-    if (tab === "overview") {
-      const [o, s, p, users] = await Promise.all([listAllOrders(), listShops(), listPendingProducts(), listProfiles()]);
-      setOrders(o); setShops(s); setProducts(p); setProfiles(users);
+    setError(null);
+    try {
+      const request = (async () => {
+        if (tab === "overview") {
+          const [o, s, p, users] = await Promise.all([listAllOrders(), listShops(), listPendingProducts(), listProfiles()]);
+          setOrders(o); setShops(s); setProducts(p); setProfiles(users);
+        }
+        if (tab === "kyc") setKyc(await listKyc("pending"));
+        if (tab === "shops") setShops(await listShops());
+        if (tab === "products") setProducts(await listPendingProducts());
+        if (tab === "users") setProfiles(await listProfiles());
+        if (tab === "deliveries") setDeliveries(await listAllActiveDeliveries());
+        if (tab === "orders") setOrders(await listAllOrders());
+      })();
+      await Promise.race([
+        request,
+        new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("La requête Admin a dépassé le délai de 15 secondes.")), 15000)),
+      ]);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Impossible de charger les données administratives.";
+      console.error("AdminDashboard.refresh:", message);
+      setError(message);
+    } finally {
+      setLoading(false);
     }
-    if (tab === "kyc") setKyc(await listKyc("pending"));
-    if (tab === "shops") setShops(await listShops());
-    if (tab === "products") setProducts(await listPendingProducts());
-    if (tab === "users") setProfiles(await listProfiles());
-    if (tab === "deliveries") setDeliveries(await listAllActiveDeliveries());
-    if (tab === "orders") setOrders(await listAllOrders());
-    setLoading(false);
   }
 
   useEffect(() => {
@@ -116,6 +131,8 @@ export default function AdminDashboard() {
           </button>
         ))}
       </div>
+
+      {error && <div className="ac-alert ac-alert--danger"><strong>Erreur de chargement :</strong> {error}<button className="ac-btn ac-btn--outline ac-btn--sm" style={{ marginLeft: 12 }} onClick={() => void refresh()}>Réessayer</button></div>}
 
       {loading && <div className="ac-skeleton" style={{ height: 160 }} />}
 
