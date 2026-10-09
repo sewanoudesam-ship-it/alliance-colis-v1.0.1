@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { checkoutCart, type CheckoutOrder } from "../../services/orderService";
-import { createPaydunyaInvoice } from "../../services/paymentService";
+import { createFeexPayPayment } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
 
@@ -56,13 +56,13 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
 
     setProcessing(true);
     setError(null);
-    const invoice = await createPaydunyaInvoice(createdOrder.id);
+    const payment = await createFeexPayPayment(createdOrder.id);
     setProcessing(false);
-    if (!invoice.success || !invoice.paymentUrl) {
-      setError(invoice.error ?? "Impossible d'initier le paiement. Vous pouvez réessayer.");
+    if (!payment.success) {
+      setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Vous pouvez réessayer.");
       return;
     }
-    window.location.href = invoice.paymentUrl;
+    onSuccess();
   }
 
   return (
@@ -118,10 +118,10 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
               </div>
               <p className="ac-text-sm ac-mb-8">Commande #{createdOrder.id.slice(0, 8).toUpperCase()} enregistrée en attente de paiement.</p>
               <div className="ac-alert ac-alert--info ac-mb-8">
-                Vous serez redirigé vers la page sécurisée PayDunya pour choisir votre moyen de paiement.
+                La demande FeexPay est envoyée de façon sécurisée. Le statut final sera confirmé par le serveur via FeexPay.
               </div>
               <button className="ac-btn ac-btn--primary" disabled={processing} onClick={handlePay}>
-                {processing ? "Redirection…" : `Payer ${formatFCFA(createdOrder.total_amount)} avec PayDunya`}
+                {processing ? "Initialisation sécurisée…" : `Initier le paiement FeexPay — ${formatFCFA(createdOrder.total_amount)}`}
               </button>
               <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={onSuccess}>Voir mes commandes</button>
             </>

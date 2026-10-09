@@ -46,5 +46,5 @@ export const DELIVERY_STATUS_LABELS: Record<string, string> = {
   cancelled: "Annulée",
 };
 
-/** Le choix du moyen de paiement est présenté par la page PayDunya hébergée. */
-export const PAYMENT_PROVIDER_LABEL = "PayDunya";
+/** Le paiement mobile money est initié côté serveur via FeexPay. */
+export const PAYMENT_PROVIDER_LABEL = "FeexPay";

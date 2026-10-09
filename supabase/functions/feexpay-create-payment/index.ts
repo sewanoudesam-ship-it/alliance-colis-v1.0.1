@@ -1,0 +1,182 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+
+const FEEXPAY_BASE_URL = Deno.env.get("FEEXPAY_BASE_URL") ?? "https://api-v2.feexpay.me";
+const ALLOWED_NETWORKS = new Set(["mtn_ci", "moov_ci", "orange_ci", "wave_ci"]);
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: {
+    "Content-Type": "application/json",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+  },
+});
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function normalizeIvoryCoastPhone(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const digits = value.replace(/\D/g, "");
+  if (digits.startsWith("225") && digits.length === 13) return digits;
+  if (digits.length === 10 && digits.startsWith("0")) return `225${digits.slice(1)}`;
+  if (digits.length === 9) return `225${digits}`;
+  return null;
+}
+
+function providerStatus(value: unknown): string {
+  return typeof value === "string" ? value.trim().toUpperCase() : "UNKNOWN";
+}
+
+async function providerStatusIsConfirmed(apiKey: string, reference: string): Promise<boolean> {
+  const response = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!response.ok) return false;
+  try {
+    const body = await response.json() as Record<string, unknown>;
+    return ["SUCCESSFUL", "SUCCESS", "PAID"].includes(providerStatus(body.status));
+  } catch {
+    return false;
+  }
+}
+
+async function authenticatedUser(request: Request) {
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
+  if (!token) return null;
+  const client = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
+  const { data } = await client.auth.getUser(token);
+  return data.user ?? null;
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return json({ ok: true });
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+
+  const user = await authenticatedUser(request);
+  if (!user) return json({ error: "unauthorized" }, 401);
+
+  const apiKey = Deno.env.get("FEEXPAY_API_KEY");
+  const shopId = Deno.env.get("FEEXPAY_SHOP_ID");
+  const defaultNetwork = Deno.env.get("FEEXPAY_NETWORK") ?? "mtn_ci";
+  if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(defaultNetwork)) {
+    return json({ error: "feexpay_not_configured" }, 503);
+  }
+
+  let body: { order_id?: unknown; network?: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+  const orderId = body.order_id;
+  if (!isUuid(orderId)) return json({ error: "order_id_required" }, 400);
+  const network = typeof body.network === "string" && ALLOWED_NETWORKS.has(body.network)
+    ? body.network
+    : defaultNetwork;
+
+  const supabase = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
+
+  const { data: order, error: orderError } = await supabase
+    .from("orders")
+    .select("id,customer_id,total_amount,customer_phone,status")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (orderError) return json({ error: "order_lookup_failed" }, 500);
+  if (!order || order.customer_id !== user.id) return json({ error: "order_not_found" }, 404);
+  if (!["pending", "payment_pending"].includes(String(order.status))) {
+    return json({ error: "order_not_payable", status: order.status }, 409);
+  }
+
+  const phoneNumber = normalizeIvoryCoastPhone(order.customer_phone);
+  if (!phoneNumber) return json({ error: "valid_ivory_coast_phone_required" }, 400);
+
+  const { data: existing, error: existingError } = await supabase
+    .from("payments")
+    .select("id,status,transaction_reference,amount,payment_method")
+    .eq("order_id", orderId)
+    .eq("user_id", user.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (existingError) return json({ error: "payment_lookup_failed" }, 500);
+  if (existing?.status === "paid") {
+    return json({ success: true, status: "paid", payment_id: existing.id, reference: existing.transaction_reference });
+  }
+  if (existing?.status === "pending" && existing.transaction_reference) {
+    return json({ success: true, status: "pending", payment_id: existing.id, reference: existing.transaction_reference });
+  }
+
+  const amount = Number(order.total_amount);
+  if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: "invalid_order_amount" }, 500);
+
+  const { data: payment, error: paymentError } = await supabase
+    .from("payments")
+    .insert({
+      order_id: orderId,
+      user_id: user.id,
+      provider: "feexpay",
+      amount,
+      status: "pending",
+      payment_method: network,
+      provider_response: { provider: "feexpay", network },
+    })
+    .select("id")
+    .single();
+  if (paymentError || !payment) return json({ error: "payment_create_failed" }, 500);
+
+  const providerResponse = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/requesttopay/${network}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      shop: shopId,
+      amount,
+      phoneNumber: Number(phoneNumber),
+      callback_info: orderId,
+    }),
+  });
+
+  let providerBody: Record<string, unknown> = {};
+  try {
+    const parsed = await providerResponse.json();
+    if (parsed && typeof parsed === "object") providerBody = parsed as Record<string, unknown>;
+  } catch {
+    providerBody = { message: "invalid_provider_json" };
+  }
+
+  const reference = typeof providerBody.reference === "string" ? providerBody.reference : null;
+  const status = providerStatus(providerBody.status);
+  const mappedStatus = status === "FAILED" ? "failed" : "pending";
+  const confirmed = reference && ["SUCCESSFUL", "SUCCESS", "PAID"].includes(status)
+    ? await providerStatusIsConfirmed(apiKey, reference)
+    : false;
+  const finalStatus = confirmed ? "paid" : mappedStatus;
+
+  const { error: updateError } = await supabase
+    .from("payments")
+    .update({
+      transaction_reference: reference,
+      status: finalStatus,
+      provider_response: { provider: "feexpay", network, status: providerBody.status ?? null, reference },
+    })
+    .eq("id", payment.id);
+  if (updateError) return json({ error: "payment_update_failed" }, 500);
+
+  if (!providerResponse.ok || !reference) {
+    return json({ success: false, error: "feexpay_request_failed", payment_id: payment.id }, 502);
+  }
+
+  return json({ success: true, status: finalStatus, payment_id: payment.id, reference });
+});

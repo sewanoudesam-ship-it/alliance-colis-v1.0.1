@@ -142,8 +142,8 @@ export type OrderItem = {
 
 export type NotificationType = "system" | "order" | "payment" | "delivery" | "wallet" | "withdrawal" | "kyc" | "shop" | "product";
 
-export type PaymentProvider = "paydunya";
-export type PaymentStatus = "pending" | "processing" | "paid" | "failed" | "cancelled" | "refunded" | "expired";
+export type PaymentProvider = "feexpay";
+export type PaymentStatus = "pending" | "processing" | "paid" | "failed" | "cancelled" | "refunded";
 
 export type Payment = {
   id: string;

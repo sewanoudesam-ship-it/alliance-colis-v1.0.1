@@ -1,6 +1,6 @@
 # Alliance Colis — V1 Production
 
-Achetez dans plusieurs boutiques et faites vous livrer en un seul colis partout à Abidjan. React + TypeScript + Vite + Supabase, paiement mobile money via PayDunya.
+Achetez dans plusieurs boutiques et faites vous livrer en un seul colis partout à Abidjan. React + TypeScript + Vite + Supabase, paiement mobile money via FeexPay.
 
 ## 🆕 v1.0.1 — Logistique par entrepôt + conformité juridique
 
@@ -102,9 +102,9 @@ Deux pièges classiques donnent une **page blanche** dans Codespaces :
 Si la page reste blanche malgré tout, ouvrez la console du navigateur (F12) : une nouvelle
 protection (`ErrorBoundary`) affiche désormais le message d'erreur exact au lieu de rien afficher.
 
-### 3. Paiement PayDunya
+### 3. Paiement FeexPay
 
-Le frontend appelle `paydunya-create-invoice`. La fonction serveur PayDunya doit être déployée
+Le frontend appelle `feexpay-create-payment`. La fonction serveur FeexPay doit être déployée
 avec les secrets Supabase déjà configurés ; aucun secret ne doit être placé dans le frontend ou Git.
 Voir **`supabase/functions/README.md`** pour le contrat sécurisé et les contrôles requis.
 
@@ -207,7 +207,7 @@ d'échec (❌ rouge), clique dessus : le message d'erreur exact s'affiche dans l
 
 - Authentification complète (connexion, inscription, mot de passe oublié, réinitialisation)
 - Rôles : client → vendeur/coursier (via KYC) → validation admin → activation
-- Marketplace (recherche, panier, checkout), parcours de paiement PayDunya côté serveur
+- Marketplace (recherche, panier, checkout), parcours de paiement FeexPay côté serveur
 - Upload réel de fichiers vers Supabase Storage (photo produit, logo boutique, justificatif KYC, avatar)
 - Commandes multi-boutiques, suivi client avec carte live (Leaflet/OpenStreetMap, sans clé API)
 - Dashboard vendeur (boutique, produits, commandes, portefeuille avec paliers de commission 5/8/10%)
@@ -250,9 +250,7 @@ indéfiniment toutes ses commandes — aucune suppression n'est implémentée.
 
 ## ⚠️ À faire avant l'ouverture au public
 
-1. **Finaliser le backend PayDunya** — la fonction `paydunya-create-invoice` appelée par le frontend
-   doit être présente et déployée en production. Le callback serveur doit valider la signature, le
-   montant, la référence et l'idempotence avant de passer le paiement et la commande à l'état confirmé.
+1. **Déployer contrôlé du backend FeexPay** — les fonctions `feexpay-create-payment` et `feexpay-webhook` sont versionnées, mais leur déploiement production exige les secrets FeexPay, la configuration webhook du compte et une sauvegarde vérifiée. Le callback serveur doit valider le mécanisme d'authentification officiellement configuré, le montant, la référence et l'idempotence avant de passer le paiement et la commande à l'état confirmé.
    Les secrets doivent rester dans Supabase et ne doivent jamais être ajoutés au dépôt.
 2. **Tester `npm run build`** — ce code a été écrit et relu avec soin mais n'a pas pu être compilé
    dans cet environnement (pas d'accès réseau pour installer les dépendances). Lancez

@@ -1,0 +1,108 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+
+const FEEXPAY_BASE_URL = Deno.env.get("FEEXPAY_BASE_URL") ?? "https://api-v2.feexpay.me";
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
+  status,
+  headers: { "Content-Type": "application/json" },
+});
+
+function providerStatus(value: unknown): string {
+  return typeof value === "string" ? value.trim().toUpperCase() : "UNKNOWN";
+}
+
+async function providerStatusIsConfirmed(reference: string): Promise<boolean> {
+  const apiKey = Deno.env.get("FEEXPAY_API_KEY");
+  if (!apiKey) return false;
+  const response = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+  });
+  if (!response.ok) return false;
+  try {
+    const body = await response.json() as Record<string, unknown>;
+    return ["SUCCESSFUL", "SUCCESS", "PAID"].includes(providerStatus(body.status));
+  } catch {
+    return false;
+  }
+}
+
+Deno.serve(async (request) => {
+  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+
+  const configuredSecret = Deno.env.get("FEEXPAY_WEBHOOK_SECRET");
+  const suppliedSecret = request.headers.get("x-feexpay-webhook-secret") ??
+    request.headers.get("x-webhook-secret");
+  if (!configuredSecret || !suppliedSecret || suppliedSecret !== configuredSecret) {
+    return json({ error: "unauthorized_webhook" }, 401);
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = await request.json();
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+
+  const reference = typeof payload.reference === "string" ? payload.reference : null;
+  const amount = Number(payload.amount);
+  const rawStatus = providerStatus(payload.status);
+  if (!reference || !Number.isFinite(amount)) return json({ error: "invalid_payload" }, 400);
+
+  const supabase = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
+
+  const { data: payment, error: paymentError } = await supabase
+    .from("payments")
+    .select("id,order_id,user_id,amount,status,transaction_reference,provider")
+    .eq("provider", "feexpay")
+    .eq("transaction_reference", reference)
+    .maybeSingle();
+  if (paymentError) return json({ error: "payment_lookup_failed" }, 500);
+  if (!payment) return json({ error: "payment_not_found" }, 404);
+  if (Number(payment.amount) !== amount) return json({ error: "amount_mismatch" }, 409);
+
+  const eventType = rawStatus || "UNKNOWN";
+  const { data: webhook, error: webhookError } = await supabase
+    .from("payment_webhooks")
+    .insert({
+      provider: "feexpay",
+      event_type: eventType,
+      transaction_reference: reference,
+      payload,
+      processed: false,
+    })
+    .select("id")
+    .single();
+  if (webhookError) return json({ error: "webhook_log_failed" }, 500);
+
+  if (payment.status === "paid") {
+    await supabase.from("payment_webhooks").update({ processed: true, processed_at: new Date().toISOString() }).eq("id", webhook.id);
+    return json({ outcome: "duplicate_ignored", payment_id: payment.id });
+  }
+
+  if (["SUCCESSFUL", "SUCCESS", "PAID"].includes(rawStatus)) {
+    const confirmed = await providerStatusIsConfirmed(reference);
+    if (!confirmed) return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+
+    const { error: updateError } = await supabase
+      .from("payments")
+      .update({
+        status: "paid",
+        paid_at: new Date().toISOString(),
+        provider_response: { provider: "feexpay", reference, status: rawStatus },
+      })
+      .eq("id", payment.id)
+      .neq("status", "paid");
+    if (updateError) return json({ error: "payment_confirmation_failed" }, 500);
+  } else if (["FAILED", "FAILURE"].includes(rawStatus)) {
+    const { error: updateError } = await supabase.from("payments").update({ status: "failed", provider_response: { provider: "feexpay", reference, status: rawStatus } }).eq("id", payment.id).neq("status", "paid");
+    if (updateError) return json({ error: "payment_failure_update_failed" }, 500);
+  } else if (["CANCELLED", "CANCELED"].includes(rawStatus)) {
+    const { error: updateError } = await supabase.from("payments").update({ status: "cancelled", provider_response: { provider: "feexpay", reference, status: rawStatus } }).eq("id", payment.id).neq("status", "paid");
+    if (updateError) return json({ error: "payment_cancellation_update_failed" }, 500);
+  }
+
+  await supabase.from("payment_webhooks").update({ processed: true, processed_at: new Date().toISOString() }).eq("id", webhook.id);
+  return json({ outcome: "processed", payment_id: payment.id, status: rawStatus });
+});

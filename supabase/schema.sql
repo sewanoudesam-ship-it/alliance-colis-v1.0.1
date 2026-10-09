@@ -193,8 +193,8 @@ create index if not exists idx_order_items_product_id on order_items(product_id)
 -- ============================================================================
 -- 9. PAYMENTS — un paiement par LOT
 -- ============================================================================
-create type payment_provider as enum ('paydunya');
-create type payment_status as enum ('pending', 'success', 'failed');
+create type payment_provider as enum ('feexpay');
+create type payment_status as enum ('pending', 'paid', 'failed');
 
 create table if not exists payments (
   id uuid primary key default uuid_generate_v4(),
@@ -537,7 +537,7 @@ create policy "auth_write_kyc" on storage.objects
 -- ============================================================================
 -- DISPATCH MANUEL ADMIN (remplace la création automatique de livraison au
 -- paiement, en vigueur avant le 2026-07-20) :
---   1. Paiement confirmé -> order_batches.status = 'confirmed' (webhook)
+--   1. Paiement FeexPay confirmé -> order_batches.status = 'confirmed' (webhook)
 --   2. Chaque boutique prépare sa part et passe SON "orders.status" à
 --      'confirmed' (ne déclenche plus rien automatiquement)
 --   3. Quand TOUTES les boutiques d'un lot sont à 'confirmed', il apparaît
