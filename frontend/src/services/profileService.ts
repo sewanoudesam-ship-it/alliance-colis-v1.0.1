@@ -76,8 +76,10 @@ export async function listProfiles(role?: UserRole): Promise<Profile[]> {
 
 /** Admin : remplace l'ensemble des rôles par un tableau conforme au contrat. */
 export async function adminSetRole(userId: string, role: UserRole): Promise<boolean> {
-  const roles: UserRole[] = role === "customer" ? ["customer"] : ["customer", role];
-  const { error } = await supabase.from("profiles").update({ roles }).eq("id", userId);
+  const { error } = await supabase.rpc("admin_set_profile_role", {
+    p_user_id: userId,
+    p_role: role,
+  });
   if (error) {
     console.error("adminSetRole:", error.message);
     return false;
