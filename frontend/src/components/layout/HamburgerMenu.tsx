@@ -2,6 +2,7 @@ import { useState } from "react";
 import { getPrimaryRole } from "../../types";
 import type { Profile } from "../../types";
 import { updateAvatar } from "../../services/profileService";
+import type { KycOverview } from "../../services/kycService";
 import FileUploader from "../shared/FileUploader";
 
 type Props = {
@@ -10,12 +11,13 @@ type Props = {
   onLogout: () => void;
   onBecomeSeller: () => void;
   onBecomeCourier: () => void;
+  kycOverview: KycOverview | null;
   onProfileUpdated: () => void;
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
 };
 
-export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onProfileUpdated, onOpenTerms, onOpenPrivacy }: Props) {
+export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy }: Props) {
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
@@ -78,11 +80,25 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
           </div>
         )}
 
-        {role === "customer" && (
+        {role === "customer" && kycOverview && (
           <>
             <p className="ac-drawer__section-label">Devenir partenaire</p>
-            <button className="ac-drawer__item" onClick={onBecomeSeller}>🏪 Devenir vendeur</button>
-            <button className="ac-drawer__item" onClick={onBecomeCourier}>🛵 Devenir coursier</button>
+            {!kycOverview.seller && !kycOverview.courier && (
+              <>
+                <button className="ac-drawer__item" onClick={onBecomeSeller}>🏪 Devenir vendeur</button>
+                <button className="ac-drawer__item" onClick={onBecomeCourier}>🛵 Devenir coursier</button>
+              </>
+            )}
+            {kycOverview.seller && (
+              <button className="ac-drawer__item" onClick={onBecomeSeller}>
+                🏪 {kycOverview.seller.status === "rejected" ? "Corriger mon dossier vendeur" : "Suivre ma demande vendeur"}
+              </button>
+            )}
+            {kycOverview.courier && (
+              <button className="ac-drawer__item" onClick={onBecomeCourier}>
+                🛵 {kycOverview.courier.status === "rejected" ? "Corriger mon dossier coursier" : "Suivre ma demande coursier"}
+              </button>
+            )}
           </>
         )}
 

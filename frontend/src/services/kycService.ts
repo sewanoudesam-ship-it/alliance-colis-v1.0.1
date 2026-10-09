@@ -1,6 +1,29 @@
 import { supabase } from "../lib/supabase";
 import type { KycDocument, KycStatus, KycTarget } from "../types";
 
+export type KycOverview = Record<KycTarget, KycDocument | null>;
+
+/** État canonique des deux parcours KYC pour le compte connecté. */
+export async function getKycOverview(userId: string): Promise<KycOverview> {
+  const { data, error } = await supabase
+    .from("kyc_documents")
+    .select("*")
+    .eq("user_id", userId)
+    .in("requested_role", ["seller", "courier"])
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    console.error("getKycOverview:", error.message);
+    throw new Error(error.message);
+  }
+
+  const overview: KycOverview = { seller: null, courier: null };
+  for (const row of (data ?? []) as KycDocument[]) {
+    if (!overview[row.requested_role]) overview[row.requested_role] = row;
+  }
+  return overview;
+}
+
 export async function getLatestKyc(userId: string, target: KycTarget): Promise<KycDocument | null> {
   const { data, error } = await supabase
     .from("kyc_documents")
@@ -46,6 +69,14 @@ export async function submitKyc(payload: {
   }
   if (existing?.status === "approved") {
     return { success: false, error: "Cette demande KYC est déjà approuvée." };
+  }
+
+  const incompatibleRequest = await getLatestKyc(payload.user_id, incompatible as KycTarget);
+  if (incompatibleRequest) {
+    return {
+      success: false,
+      error: `Une demande KYC ${incompatible === "seller" ? "vendeur" : "coursier"} existe déjà. Vous devez poursuivre uniquement ce parcours.`,
+    };
   }
 
   const { error } = await supabase.from("kyc_documents").insert({

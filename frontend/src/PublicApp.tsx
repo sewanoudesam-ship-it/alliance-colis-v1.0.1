@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
 import { getCart } from "./services/cartService";
 import { requestRoleUpgrade } from "./services/profileService";
+import { getKycOverview, type KycOverview } from "./services/kycService";
 import AuthGate from "./components/auth/AuthGate";
 import HamburgerMenu from "./components/layout/HamburgerMenu";
 import NotificationBell from "./components/layout/NotificationBell";
@@ -26,12 +27,14 @@ const TABS: { id: TabType; label: string; icon: string }[] = [
 export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, refresh: refreshProfile } = useProfile(user?.id);
+  const userId = user?.id;
 
   const [tab, setTab] = useState<TabType>("home");
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
   const [kycTarget, setKycTarget] = useState<"seller" | "courier" | null>(null);
+  const [kycOverview, setKycOverview] = useState<KycOverview | null>(null);
 
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
@@ -41,6 +44,24 @@ export default function PublicApp() {
   useEffect(() => {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
   }, [user?.id, tab]);
+
+  const refreshKycOverview = useCallback(async () => {
+    if (!userId) {
+      setKycOverview(null);
+      return;
+    }
+    try {
+      setKycOverview(await getKycOverview(userId));
+    } catch (error) {
+      console.error("refreshKycOverview:", error);
+      setKycOverview(null);
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void refreshKycOverview(); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshKycOverview]);
 
   // Un compte admin n'a rien à faire sur le site public : on le renvoie
   // directement vers l'espace d'administration, isolé sur sa propre route.
@@ -67,6 +88,7 @@ export default function PublicApp() {
     }
     setMenuOpen(false);
     setKycTarget("seller");
+    await refreshKycOverview();
     if (result.status === "approved") await refreshProfile();
   }
 
@@ -79,6 +101,7 @@ export default function PublicApp() {
     }
     setMenuOpen(false);
     setKycTarget("courier");
+    await refreshKycOverview();
     if (result.status === "approved") await refreshProfile();
   }
 
@@ -151,6 +174,7 @@ export default function PublicApp() {
           onLogout={logout}
           onBecomeSeller={handleBecomeSeller}
           onBecomeCourier={handleBecomeCourier}
+          kycOverview={kycOverview}
           onProfileUpdated={refreshProfile}
           onOpenTerms={() => { setMenuOpen(false); setLegalView("terms"); }}
           onOpenPrivacy={() => { setMenuOpen(false); setLegalView("privacy"); }}
@@ -173,7 +197,9 @@ export default function PublicApp() {
             userId={user.id}
             target={kycTarget}
             onClose={() => setKycTarget(null)}
-            onSubmitted={refreshProfile}
+            onSubmitted={async () => {
+              await Promise.all([refreshProfile(), refreshKycOverview()]);
+            }}
           />
         ) : profile ? (
           <RoleRouter profile={profile} tab={tab} onCartChanged={refreshCart} />
