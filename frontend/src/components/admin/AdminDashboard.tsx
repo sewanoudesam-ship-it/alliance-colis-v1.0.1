@@ -81,13 +81,17 @@ export default function AdminDashboard() {
   }
 
   async function handleRejectKyc(doc: KycDocument) {
+    if (!rejectComment.trim()) {
+      flashError("Le motif du refus est obligatoire : il sera envoyé directement à l'utilisateur par email.");
+      return;
+    }
     setBusyId(doc.id);
     const result = await rejectKyc(doc, rejectComment);
     setBusyId(null);
     setRejectingId(null);
     setRejectComment("");
     if (!result.success) { flashError(result.error ?? "Échec du refus."); return; }
-    flashSuccess(`Demande ${doc.requested_role === "seller" ? "vendeur" : "coursier"} refusée.`);
+    flashSuccess(`Demande ${doc.requested_role === "seller" ? "vendeur" : "coursier"} refusée et motif envoyé par email depuis contact@alliancecolis.com.`);
     refresh();
   }
 
@@ -154,7 +158,7 @@ export default function AdminDashboard() {
               <p className="ac-text-sm ac-mb-8">Justificatif : {doc.document_type}</p>
               <a className="ac-text-sm" href={doc.document_url} target="_blank" rel="noreferrer">Voir le justificatif ↗</a>
               {rejectingId === doc.id ? (
-                <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={2} placeholder="Motif du refus" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id} onClick={() => handleRejectKyc(doc)}>Confirmer le refus</button></div></div>
+                <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : il sera envoyé à l'utilisateur par email" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Refuser et envoyer l'email</button></div></div>
               ) : (
                 <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Refuser</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider</button></div>
               )}

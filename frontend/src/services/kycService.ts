@@ -125,17 +125,18 @@ export async function rejectKyc(
   comment: string,
   adminId?: string,
 ): Promise<{ success: boolean; error?: string }> {
-  const { data: authData } = await supabase.auth.getUser();
-  const { error } = await supabase
-    .from("kyc_documents")
-    .update({
-      status: "rejected",
-      rejection_reason: comment.trim() || null,
-      reviewed_by: adminId ?? authData.user?.id ?? null,
-      reviewed_at: new Date().toISOString(),
-    })
-    .eq("id", doc.id)
-    .eq("status", "pending");
-  if (error) return { success: false, error: error.message };
+  const reason = comment.trim();
+  if (!reason) return { success: false, error: "Le motif du refus est obligatoire pour informer l'utilisateur par email." };
+
+  const { data, error } = await supabase.functions.invoke("reject-kyc-and-notify", {
+    body: { document_id: doc.id, reason, admin_id: adminId },
+  });
+  if (error) {
+    console.error("rejectKyc:", error.message);
+    return { success: false, error: "Le refus n'a pas été enregistré : l'email obligatoire n'a pas pu être envoyé." };
+  }
+  if (!data?.success || data.email_sent !== true) {
+    return { success: false, error: "Le refus n'a pas été enregistré : confirmation d'envoi email absente." };
+  }
   return { success: true };
 }

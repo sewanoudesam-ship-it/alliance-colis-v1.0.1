@@ -8,6 +8,28 @@ Les secrets de paiement restent exclusivement côté serveur Supabase et ne doiv
 | --- | --- | --- |
 | `automatic-order-fulfillment` | Active | Traitement normal du fulfillment après confirmation serveur |
 | `send-web-push` | Active | Envoi des notifications push natives |
+| `reject-kyc-and-notify` | Active | Refus KYC admin avec email obligatoire avant mise à jour du statut |
+
+## Refus KYC — email obligatoire
+
+L’administration doit utiliser `reject-kyc-and-notify` pour refuser un dossier KYC. La
+fonction exige un JWT valide, vérifie que l’appelant possède le rôle `admin`, exige un
+motif non vide, envoie le message au champ `profiles.email` via Resend depuis
+`contact@alliancecolis.com`, puis seulement après succès passe le dossier à `rejected`.
+En cas d’échec de configuration ou d’envoi email, le dossier reste `pending` et le
+frontend affiche une erreur ; aucun refus silencieux n’est accepté.
+
+Secrets obligatoires dans les secrets Supabase du projet production :
+
+- `RESEND_API_KEY` : clé serveur Resend, jamais exposée au frontend ;
+- `RESEND_FROM_EMAIL` : doit être `contact@alliancecolis.com` (ou omis, car cette valeur
+  est la valeur par défaut de la fonction).
+
+Le domaine `alliancecolis.com` et l’adresse `contact@alliancecolis.com` doivent être
+vérifiés dans Resend avant tout test réel. La clé `RESEND_API_KEY` n’était pas présente
+dans l’environnement de développement lors de l’audit ; le déploiement de la fonction
+est donc effectué, mais l’envoi réel reste volontairement en échec fermé tant que le
+secret et la vérification du domaine ne sont pas configurés.
 
 ## Paiement V1 — FeexPay
 
