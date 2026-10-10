@@ -13,6 +13,7 @@ import PaymentReturn from "./components/customer/PaymentReturn";
 import KycScreen from "./components/kyc/KycScreen";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
+import Marketplace from "./components/customer/Marketplace";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import type { TabType } from "./types";
 import logo from "./assets/logo.png";
@@ -38,6 +39,7 @@ export default function PublicApp() {
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
   const [kycTarget, setKycTarget] = useState<"seller" | "courier" | null>(null);
   const [kycOverview, setKycOverview] = useState<KycOverview | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
 
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
@@ -122,7 +124,10 @@ export default function PublicApp() {
     );
   }
 
-  if (!user) return <AuthGate />;
+  if (!user) {
+    if (showAuth) return <AuthGate />;
+    return <PublicMarketplace onRequestAuth={() => setShowAuth(true)} />;
+  }
 
   if (profile?.roles.includes("admin")) {
     return (
@@ -251,6 +256,44 @@ export default function PublicApp() {
           ))}
         </nav>
       )}
+    </div>
+  );
+}
+
+
+function PublicMarketplace({ onRequestAuth }: { onRequestAuth: () => void }) {
+  return (
+    <div className="ac-app ac-public-marketplace">
+      <header className="ac-header ac-header--public">
+        <div className="ac-header__bar">
+          <div className="ac-header__brand">
+            <img src={logo} alt="Alliance Colis" width={42} height={42} />
+            <span>Alliance Colis</span>
+          </div>
+          <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={onRequestAuth}>
+            Se connecter
+          </button>
+        </div>
+        <div className="ac-diamond-strip" />
+      </header>
+      <main className="ac-main">
+        <section className="ac-public-hero" aria-labelledby="public-marketplace-title">
+          <div>
+            <span className="ac-eyebrow ac-eyebrow--light">Marketplace local · Abidjan</span>
+            <h1 id="public-marketplace-title">Le meilleur du commerce local, livré simplement.</h1>
+            <p>Explorez les produits approuvés de nos boutiques partenaires sans créer de compte.</p>
+          </div>
+          <div className="ac-public-hero__mark" aria-hidden="true">AC<span>+</span></div>
+        </section>
+        <Marketplace onRequestAuth={onRequestAuth} />
+        <section className="ac-public-cta" aria-labelledby="public-cta-title">
+          <span className="ac-eyebrow">Votre prochaine livraison commence ici</span>
+          <h2 id="public-cta-title">Prêt à faire partie de l’aventure ?</h2>
+          <p>Découvrez, achetez, vendez et participez au développement du commerce avec Alliance Colis.</p>
+          <button className="ac-btn ac-btn--primary" onClick={onRequestAuth}>Faire l’aventure avec Alliance Colis 📦</button>
+        </section>
+      </main>
+      <Footer onOpenTerms={() => {}} onOpenPrivacy={() => {}} />
     </div>
   );
 }

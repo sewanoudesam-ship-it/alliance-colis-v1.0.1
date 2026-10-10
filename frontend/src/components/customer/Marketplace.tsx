@@ -5,9 +5,9 @@ import { formatFCFA } from "../../utils/format";
 import type { Product } from "../../types";
 import { visualKit } from "../../lib/visualKit";
 
-type Props = { userId: string; onAddedToCart?: () => void; initialSearch?: string; shopId?: string };
+type Props = { userId?: string; onAddedToCart?: () => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
-export default function Marketplace({ userId, onAddedToCart, initialSearch = "", shopId }: Props) {
+export default function Marketplace({ userId, onAddedToCart, onRequestAuth, initialSearch = "", shopId }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState(initialSearch);
   const [loading, setLoading] = useState(true);
@@ -31,6 +31,10 @@ export default function Marketplace({ userId, onAddedToCart, initialSearch = "",
   }, [search, load]);
 
   async function handleAdd(productId: string) {
+    if (!userId) {
+      onRequestAuth?.();
+      return;
+    }
     setAddingId(productId);
     setCartError(null);
     const result = await addToCart(userId, productId);
@@ -44,8 +48,14 @@ export default function Marketplace({ userId, onAddedToCart, initialSearch = "",
 
   return (
     <div>
-      <h1 className="ac-page-title">Marketplace</h1>
-      <p className="ac-page-subtitle">Trouvez vos produits près de chez vous.</p>
+      <div className="ac-marketplace-heading">
+        <div>
+          <span className="ac-eyebrow">Alliance Colis · Côte d’Ivoire</span>
+          <h1 className="ac-page-title">Découvrez les boutiques près de vous</h1>
+          <p className="ac-page-subtitle">Un seul panier, une livraison simplifiée.</p>
+        </div>
+        <span className="ac-marketplace-heading__count">{products.length || "—"}<small> offres</small></span>
+      </div>
 
       {cartError && <div className="ac-alert ac-alert--danger" role="alert">{cartError}</div>}
 
@@ -88,7 +98,7 @@ export default function Marketplace({ userId, onAddedToCart, initialSearch = "",
                   disabled={addingId === p.id}
                   onClick={() => handleAdd(p.id)}
                 >
-                  {addingId === p.id ? "Ajout…" : "Ajouter au panier"}
+                  {addingId === p.id ? "Ajout…" : userId ? "Ajouter au panier" : "Se connecter pour ajouter"}
                 </button>
               </div>
             </div>
