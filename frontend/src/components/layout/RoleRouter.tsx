@@ -12,6 +12,7 @@ type Props = {
   profile: Profile;
   tab: TabType;
   onCartChanged: () => void;
+  workspace: "customer" | "professional";
 };
 
 /**
@@ -19,12 +20,12 @@ type Props = {
  * routes existantes restent inchangés; seul l’habillage de l’accueil client
  * est présenté dans un nouveau système visuel.
  */
-export default function RoleRouter({ profile, tab, onCartChanged }: Props) {
+export default function RoleRouter({ profile, tab, onCartChanged, workspace }: Props) {
   const role = getPrimaryRole(profile);
   const { id: userId } = profile;
 
-  if (role === "seller") return <SellerDashboard userId={userId} />;
-  if (role === "courier") return <CourierDashboard userId={userId} />;
+  if (workspace === "professional" && role === "seller") return <SellerDashboard userId={userId} />;
+  if (workspace === "professional" && role === "courier") return <CourierDashboard userId={userId} />;
 
   if (role === "seller_pending") return <KycScreen userId={userId} target="seller" />;
   if (role === "courier_pending") return <KycScreen userId={userId} target="courier" />;

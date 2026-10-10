@@ -11,13 +11,15 @@ type Props = {
   onLogout: () => void;
   onBecomeSeller: () => void;
   onBecomeCourier: () => void;
+  onOpenCustomerSpace: () => void;
+  onOpenProfessionalSpace: () => void;
   kycOverview: KycOverview | null;
   onProfileUpdated: () => void;
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
 };
 
-export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy }: Props) {
+export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onOpenCustomerSpace, onOpenProfessionalSpace, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy }: Props) {
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
@@ -78,6 +80,14 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
             <FileUploader bucket="avatars" userId={profile.id} label="Photo de profil" currentUrl={profile.avatar_url ?? undefined} onUploaded={handleAvatarUploaded} />
             {avatarError && <p className="ac-alert ac-alert--danger">{avatarError}</p>}
           </div>
+        )}
+
+        {(role === "seller" || role === "courier") && (
+          <>
+            <p className="ac-drawer__section-label">Mes espaces</p>
+            <button className="ac-drawer__item" onClick={onOpenCustomerSpace}>🛍️ Espace client : achats et commandes</button>
+            <button className="ac-drawer__item" onClick={onOpenProfessionalSpace}>{role === "seller" ? "🏪" : "🛵"} Espace {role === "seller" ? "vendeur" : "coursier"}</button>
+          </>
         )}
 
         {role === "customer" && kycOverview && (

@@ -30,6 +30,7 @@ export default function PublicApp() {
   const userId = user?.id;
 
   const [tab, setTab] = useState<TabType>("home");
+  const [workspace, setWorkspace] = useState<"customer" | "professional">("customer");
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
@@ -174,6 +175,8 @@ export default function PublicApp() {
           onLogout={logout}
           onBecomeSeller={handleBecomeSeller}
           onBecomeCourier={handleBecomeCourier}
+          onOpenCustomerSpace={() => { setWorkspace("customer"); setMenuOpen(false); }}
+          onOpenProfessionalSpace={() => { setWorkspace("professional"); setMenuOpen(false); }}
           kycOverview={kycOverview}
           onProfileUpdated={refreshProfile}
           onOpenTerms={() => { setMenuOpen(false); setLegalView("terms"); }}
@@ -202,7 +205,7 @@ export default function PublicApp() {
             }}
           />
         ) : profile ? (
-          <RoleRouter profile={profile} tab={tab} onCartChanged={refreshCart} />
+          <RoleRouter profile={profile} tab={tab} onCartChanged={refreshCart} workspace={workspace} />
         ) : (
           <div className="ac-empty">
             <div className="ac-empty__icon">⏳</div>
@@ -216,13 +219,13 @@ export default function PublicApp() {
         <Footer onOpenTerms={() => setLegalView("terms")} onOpenPrivacy={() => setLegalView("privacy")} />
       )}
 
-      {profile?.roles.includes("customer") && !isPaymentReturn && !isPaymentCancelled && (
+      {profile && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
         <nav className="ac-tabbar">
           {TABS.map((t) => (
             <button
               key={t.id}
               className={`ac-tabbar__item ${tab === t.id ? "active" : ""}`}
-              onClick={() => setTab(t.id)}
+              onClick={() => { setWorkspace("customer"); setTab(t.id); }}
             >
               <span className="ac-tabbar__icon">{t.icon}</span>
               {t.label}
