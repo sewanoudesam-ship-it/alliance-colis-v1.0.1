@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getShopByOwner } from "../../services/shopService";
-import { listShopProducts, updateProductStatus, deleteProduct } from "../../services/productService";
+import { listShopProducts, updateProductStatus, submitProductForReview, deleteProduct } from "../../services/productService";
 import { listShopOrders, updateOrderStatus } from "../../services/orderService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
@@ -81,6 +81,18 @@ export default function SellerDashboard({ userId }: Props) {
 
   async function handleToggleProduct(product: Product) {
     if (!shop) return;
+    if (product.status === "draft" || product.status === "rejected") {
+      setBusyId(product.id);
+      const ok = await submitProductForReview(product.id);
+      setBusyId(null);
+      if (!ok) {
+        flashError(`Échec de l'envoi de "${product.name}" à la validation. Réessayez.`);
+        return;
+      }
+      flashSuccess(`"${product.name}" envoyé à l'administration pour validation.`);
+      listShopProducts(shop.id).then(setProducts);
+      return;
+    }
     setBusyId(product.id);
     const nextStatus = product.status === "approved" ? "hidden" : "approved";
     const ok = await updateProductStatus(product.id, nextStatus);
@@ -182,9 +194,13 @@ export default function SellerDashboard({ userId }: Props) {
                       </span>
                     </div>
                     <div className="ac-flex ac-gap-8">
-                      <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => handleToggleProduct(p)}>
-                        {p.status === "approved" ? "Masquer" : "Publier"}
-                      </button>
+                      {p.status === "pending" ? (
+                        <span className="ac-badge ac-badge--warning">En validation admin</span>
+                      ) : (
+                        <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => handleToggleProduct(p)}>
+                          {p.status === "approved" ? "Masquer" : p.status === "rejected" ? "Corriger et soumettre" : "Soumettre à validation"}
+                        </button>
+                      )}
                       <button className="ac-btn ac-btn--ghost" disabled={busyId === p.id} onClick={() => handleDeleteProduct(p)}>🗑️</button>
                     </div>
                   </div>

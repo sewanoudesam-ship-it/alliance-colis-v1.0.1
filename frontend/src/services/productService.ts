@@ -84,6 +84,11 @@ export async function approveProduct(productId: string): Promise<boolean> {
   return updateProductStatus(productId, "approved");
 }
 
+/** Vendeur : envoie un brouillon ou un produit rejeté dans la file de validation admin. */
+export async function submitProductForReview(productId: string): Promise<boolean> {
+  return updateProductStatus(productId, "pending");
+}
+
 export async function rejectProduct(productId: string, reason: string): Promise<{ success: boolean; error?: string }> {
   const trimmedReason = reason.trim();
   if (!trimmedReason) return { success: false, error: "Le motif du rejet est obligatoire pour informer le propriétaire par email." };

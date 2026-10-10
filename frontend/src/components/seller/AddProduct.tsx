@@ -67,11 +67,11 @@ export default function AddProduct({ shopId, userId, onCreated, onCancel }: Prop
         currentUrl={photoUrl || undefined}
         onUploaded={setPhotoUrl}
       />
-      <p className="ac-text-sm ac-mb-8">Votre produit sera visible sur la marketplace après validation par un administrateur.</p>
+      <p className="ac-text-sm ac-mb-8">Le produit sera enregistré en brouillon. Utilisez ensuite « Soumettre à validation » pour l’envoyer à l’administration. Il sera visible sur la marketplace après approbation.</p>
       <div className="ac-flex ac-gap-8">
         <button className="ac-btn ac-btn--outline" onClick={onCancel}>Annuler</button>
         <button className="ac-btn ac-btn--primary" disabled={submitting} onClick={handleSubmit}>
-          {submitting ? "Ajout…" : "Ajouter"}
+          {submitting ? "Enregistrement…" : "Enregistrer le brouillon"}
         </button>
       </div>
     </div>
