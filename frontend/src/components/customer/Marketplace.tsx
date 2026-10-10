@@ -3,7 +3,7 @@ import { listMarketplaceProducts } from "../../services/productService";
 import { addToCart } from "../../services/cartService";
 import { formatFCFA } from "../../utils/format";
 import type { Product } from "../../types";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 
 type Props = { userId?: string; onAddedToCart?: () => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
@@ -76,7 +76,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
 
       {!loading && products.length === 0 && (
         <div className="ac-empty">
-          <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.noProducts} alt="Illustration d’une marketplace sans produit" loading="lazy" decoding="async" />
+          <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noProducts} alt="Illustration d’une marketplace sans produit" loading="lazy" decoding="async" />
           <div className="ac-empty__title">Aucun produit trouvé</div>
           <div className="ac-empty__text">Essayez une autre recherche.</div>
         </div>

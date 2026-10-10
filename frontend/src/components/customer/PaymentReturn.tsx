@@ -3,7 +3,7 @@ import { getCustomerOrder, listCustomerOrders } from "../../services/orderServic
 import { getPaymentForOrder } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import type { Order, Payment } from "../../types";
 
 type Props = { userId: string; cancelled: boolean; orderId?: string; onDone: () => void };
@@ -51,7 +51,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
   if (cancelled) {
     return (
       <div className="ac-card ac-card--pad ac-text-center">
-        <img className="ac-visual-kit ac-visual-kit--status" src={visualKit.paymentFailed} alt="Illustration d’un paiement annulé" loading="lazy" decoding="async" />
+        <img className="ac-visual-kit ac-visual-kit--status" src={brandVisuals.paymentFailed} alt="Illustration d’un paiement annulé" loading="lazy" decoding="async" />
         <h3 className="ac-mb-8">Paiement annulé</h3>
         <p className="ac-text-sm ac-mb-8">La commande reste en attente. Vous pourrez relancer le paiement depuis votre parcours de commande.</p>
         <button className="ac-btn ac-btn--primary" onClick={onDone}>Continuer</button>
@@ -66,7 +66,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
     ["cancelled", "refunded"].includes(order?.status ?? "");
   const isServerSyncPending = payment?.status === "paid" && order?.status !== "paid";
 
-  const paymentVisual = isPaid ? visualKit.paymentSuccess : isFailed ? visualKit.paymentFailed : visualKit.orderProcessing;
+  const paymentVisual = isPaid ? brandVisuals.paymentSuccess : isFailed ? brandVisuals.paymentFailed : brandVisuals.orderProcessing;
   const paymentVisualAlt = isPaid ? "Illustration d’un paiement confirmé" : isFailed ? "Illustration d’un paiement non abouti" : "Illustration d’un paiement en cours de vérification";
 
   return (

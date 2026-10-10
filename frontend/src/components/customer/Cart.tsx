@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getCart, updateCartQuantity, removeFromCart } from "../../services/cartService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import Checkout from "./Checkout";
 
 type Props = { userId: string; onOrderPlaced?: () => void };
@@ -60,7 +60,7 @@ export default function Cart({ userId, onOrderPlaced }: Props) {
 
       {!loading && items.length === 0 && (
         <div className="ac-empty">
-          <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.emptyCart} alt="Illustration d’un panier vide" loading="lazy" decoding="async" />
+          <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.emptyCart} alt="Illustration d’un panier vide" loading="lazy" decoding="async" />
           <div className="ac-empty__title">Votre panier est vide</div>
           <div className="ac-empty__text">Ajoutez des produits depuis la marketplace.</div>
         </div>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { COUNTRIES } from "../../lib/constants";
 import { TERMS_VERSION, TERMS_SECTIONS, PRIVACY_SECTIONS } from "../../lib/legalContent";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import LegalPage from "../legal/LegalPage";
 import Footer from "../layout/Footer";
 import logo from "../../assets/logo.png";
@@ -278,7 +278,7 @@ export default function AuthGate() {
 
           {view === "forgot" && (
             <>
-              <img className="ac-visual-kit ac-visual-kit--auth" src={visualKit.passwordRecovery} alt="Illustration de récupération sécurisée du mot de passe" loading="lazy" decoding="async" />
+              <img className="ac-visual-kit ac-visual-kit--auth" src={brandVisuals.passwordRecovery} alt="Illustration de récupération sécurisée du mot de passe" loading="lazy" decoding="async" />
               <div className="ac-field">
                 <label className="ac-label">Email</label>
                 <input className="ac-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.com" />
@@ -318,7 +318,7 @@ export default function AuthGate() {
 
           {view === "reset" && recoveryState === "valid" && (
             <>
-              <img className="ac-visual-kit ac-visual-kit--auth" src={visualKit.passwordRecovery} alt="Illustration de récupération sécurisée du mot de passe" loading="lazy" decoding="async" />
+              <img className="ac-visual-kit ac-visual-kit--auth" src={brandVisuals.passwordRecovery} alt="Illustration de récupération sécurisée du mot de passe" loading="lazy" decoding="async" />
               <p className="ac-text-sm ac-mb-8">Choisissez votre nouveau mot de passe.</p>
               <div className="ac-field">
                 <label className="ac-label">Nouveau mot de passe</label>

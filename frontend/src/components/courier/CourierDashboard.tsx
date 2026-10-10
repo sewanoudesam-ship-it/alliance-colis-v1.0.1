@@ -7,7 +7,7 @@ import {
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import type { Delivery, DeliveryStatus, Wallet } from "../../types";
 
 type Props = { userId: string };
@@ -86,7 +86,7 @@ export default function CourierDashboard({ userId }: Props) {
         <div className="ac-list">
           {active.length === 0 && (
             <div className="ac-empty">
-              <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.courierMarketing} alt="Illustration de l’espace coursier Alliance Colis" loading="lazy" decoding="async" />
+              <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.courierMarketing} alt="Illustration de l’espace coursier Alliance Colis" loading="lazy" decoding="async" />
               <div className="ac-empty__title">Aucune mission pour le moment</div>
               <div className="ac-empty__text">L'administrateur vous assigne une mission dès qu'une commande est prête.</div>
             </div>

@@ -4,15 +4,15 @@ import { getDeliveryByOrder } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery } from "../../types";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import LiveTracking from "../tracking/LiveTracking";
 
 type Props = { userId: string };
 
 function getDeliveryVisual(status: string) {
-  if (status === "delivered") return visualKit.deliveryCompleted;
-  if (["assigned", "accepted", "picked_up", "in_progress"].includes(status)) return visualKit.deliveryInProgress;
-  return visualKit.orderProcessing;
+  if (status === "delivered") return brandVisuals.deliveryCompleted;
+  if (["assigned", "accepted", "picked_up", "in_progress"].includes(status)) return brandVisuals.deliveryInProgress;
+  return brandVisuals.orderProcessing;
 }
 
 export default function OrderTracking({ userId }: Props) {
@@ -119,7 +119,7 @@ export default function OrderTracking({ userId }: Props) {
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
       {!loading && orders.length === 0 && (
         <div className="ac-empty">
-          <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.noOrders} alt="Illustration d’absence de commande" loading="lazy" decoding="async" />
+          <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de commande" loading="lazy" decoding="async" />
           <div className="ac-empty__title">Aucune commande pour le moment</div>
         </div>
       )}

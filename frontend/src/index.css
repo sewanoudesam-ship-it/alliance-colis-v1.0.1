@@ -508,46 +508,6 @@ a { color: inherit; }
 .ac-empty__title { font-weight: 600; color: var(--ink-soft); margin-bottom: 4px; }
 .ac-empty__text { font-size: 13px; }
 
-/* Visuels premium approuvés — illustrations d’état et d’accompagnement. */
-.ac-visual-kit {
-  display: block;
-  width: 100%;
-  object-fit: contain;
-}
-.ac-visual-kit--empty {
-  max-width: 220px;
-  height: 150px;
-  margin: 0 auto 14px;
-}
-.ac-visual-kit--status {
-  max-width: 280px;
-  height: 170px;
-  margin: 0 auto 16px;
-}
-.ac-visual-kit--auth {
-  max-width: 230px;
-  height: 125px;
-  margin: 0 auto 16px;
-}
-.ac-home-visuals {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin: 0 0 18px;
-}
-.ac-home-visuals .ac-visual-kit {
-  height: 145px;
-  border-radius: var(--radius-md);
-  background: var(--surface-alt);
-}
-
-@media (min-width: 640px) {
-  .ac-visual-kit--empty { height: 175px; }
-  .ac-visual-kit--status { height: 210px; }
-  .ac-visual-kit--auth { height: 145px; }
-  .ac-home-visuals .ac-visual-kit { height: 190px; }
-}
-
 .ac-skeleton {
   background: linear-gradient(90deg, var(--surface-alt) 25%, #fff 37%, var(--surface-alt) 63%);
   background-size: 400% 100%;
@@ -991,3 +951,17 @@ a { color: inherit; }
   .ac-marketplace-heading__count { padding-top: 20px; font-size: 20px; }
 }
 @media (min-width: 900px) { .ac-public-hero { padding: 40px 42px; } .ac-public-cta { padding: 42px 36px; } }
+
+/* Visuels Alliance Colis — assets nommés selon les parcours métier. */
+.ac-visual-kit { display: block; width: 100%; object-fit: contain; }
+.ac-visual-kit--empty { max-width: 220px; height: 150px; margin: 0 auto 14px; }
+.ac-visual-kit--status { max-width: 280px; height: 170px; margin: 0 auto 16px; }
+.ac-visual-kit--auth { max-width: 230px; height: 125px; margin: 0 auto 16px; }
+.ac-home-visuals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; }
+.ac-home-visuals .ac-visual-kit { height: 145px; border-radius: var(--radius-md); background: var(--surface-alt); }
+@media (min-width: 640px) {
+  .ac-visual-kit--empty { height: 175px; }
+  .ac-visual-kit--status { height: 210px; }
+  .ac-visual-kit--auth { height: 145px; }
+  .ac-home-visuals .ac-visual-kit { height: 190px; }
+}

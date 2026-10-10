@@ -5,7 +5,7 @@ import { listShopOrders, updateOrderStatus } from "../../services/orderService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import Toast from "../shared/Toast";
 import type { Shop, Product, Order, Wallet } from "../../types";
 import CreateShop from "./CreateShop";
@@ -178,7 +178,7 @@ export default function SellerDashboard({ userId }: Props) {
               <div className="ac-list">
                 {products.length === 0 && (
                   <div className="ac-empty">
-                    <img className="ac-visual-kit ac-visual-kit--empty" src={visualKit.sellerMarketing} alt="Illustration de l’espace vendeur Alliance Colis" loading="lazy" decoding="async" />
+                    <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.sellerMarketing} alt="Illustration de l’espace vendeur Alliance Colis" loading="lazy" decoding="async" />
                     <div className="ac-empty__title">Aucun produit</div>
                     <div className="ac-empty__text">Ajoutez votre premier produit pour préparer votre boutique.</div>
                   </div>

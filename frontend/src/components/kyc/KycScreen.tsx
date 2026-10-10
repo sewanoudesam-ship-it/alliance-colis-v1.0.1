@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { getLatestKyc, submitKyc } from "../../services/kycService";
 import type { KycDocument, KycTarget } from "../../types";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import FileUploader from "../shared/FileUploader";
 
 type Props = {
@@ -122,7 +122,7 @@ export default function KycScreen({ userId, target, onSubmitted, onClose }: Prop
 function StatusCard({ title, children, onClose }: { title: string; children: ReactNode; onClose?: () => void }) {
   return (
     <div className="ac-card ac-card--pad ac-text-center">
-      <img className="ac-visual-kit ac-visual-kit--status" src={visualKit.kycVerification} alt="Illustration de vérification d’un dossier KYC" loading="lazy" decoding="async" />
+      <img className="ac-visual-kit ac-visual-kit--status" src={brandVisuals.kycVerification} alt="Illustration de vérification d’un dossier KYC" loading="lazy" decoding="async" />
       <h3 className="ac-mb-8">{title}</h3>
       <p className="ac-text-sm ac-mb-8">{children}</p>
       {onClose && <button type="button" className="ac-btn ac-btn--outline" onClick={onClose}>Retour à l'accueil</button>}

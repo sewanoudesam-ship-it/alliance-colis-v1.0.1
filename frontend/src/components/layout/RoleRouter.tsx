@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getPrimaryRole } from "../../types";
 import type { Profile, Shop, TabType } from "../../types";
-import { visualKit } from "../../lib/visualKit";
+import { brandVisuals } from "../../lib/brandVisuals";
 import { listFeaturedShops } from "../../services/shopService";
 import KycScreen from "../kyc/KycScreen";
 import Marketplace from "../customer/Marketplace";
@@ -89,13 +89,13 @@ function CustomerHome({ profile, onOpenMarketplace }: { profile: Profile; onOpen
       </section>
 
       <section className="ac-home__visual-story" aria-label="L’expérience Alliance Colis">
-        <img src={visualKit.heroHome} alt="Alliance Colis, marketplace et livraison locale" loading="lazy" decoding="async" />
+        <img src={brandVisuals.heroHome} alt="Alliance Colis, marketplace et livraison locale" loading="lazy" decoding="async" />
         <div>
           <span className="ac-home__eyebrow">Une expérience locale, pensée pour vous</span>
           <h2>Du choix à la livraison, tout est réuni.</h2>
           <p>Retrouvez les repères visuels Alliance Colis sur chaque étape de votre parcours.</p>
         </div>
-        <img src={visualKit.howItWorks} alt="Fonctionnement de la marketplace et de la livraison Alliance Colis" loading="lazy" decoding="async" />
+        <img src={brandVisuals.howItWorks} alt="Fonctionnement de la marketplace et de la livraison Alliance Colis" loading="lazy" decoding="async" />
       </section>
     </div>
   );
