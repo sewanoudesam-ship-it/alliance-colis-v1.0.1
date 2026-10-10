@@ -8,16 +8,18 @@ Les secrets de paiement restent exclusivement côté serveur Supabase et ne doiv
 | --- | --- | --- |
 | `automatic-order-fulfillment` | Active | Traitement normal du fulfillment après confirmation serveur |
 | `send-web-push` | Active | Envoi des notifications push natives |
-| `reject-kyc-and-notify` | Active | Refus KYC admin avec email obligatoire avant mise à jour du statut |
+| `reject-kyc-and-notify` | Active | Refus KYC ou produit avec email obligatoire avant mise à jour du statut |
 
 ## Refus KYC — email obligatoire
 
-L’administration doit utiliser `reject-kyc-and-notify` pour refuser un dossier KYC. La
-fonction exige un JWT valide, vérifie que l’appelant possède le rôle `admin`, exige un
-motif non vide, envoie le message au champ `profiles.email` via Resend depuis
-`contact@alliancecolis.com`, puis seulement après succès passe le dossier à `rejected`.
-En cas d’échec de configuration ou d’envoi email, le dossier reste `pending` et le
-frontend affiche une erreur ; aucun refus silencieux n’est accepté.
+L’administration doit utiliser `reject-kyc-and-notify` pour refuser un dossier KYC ou un
+produit. Pour un KYC, la fonction cible directement `profiles.email`. Pour un produit,
+elle suit `products.shop_id → shops.owner_id → profiles.email` et persiste la note dans
+`products.rejection_reason`. Dans les deux cas, elle exige un JWT valide, vérifie le
+rôle `admin`, exige une note non vide, envoie le message via Resend depuis
+`contact@alliancecolis.com`, puis seulement après succès passe l’élément à `rejected`.
+En cas d’échec de configuration ou d’envoi email, l’élément reste `pending` et le
+frontend affiche une erreur ; aucun rejet silencieux n’est accepté.
 
 Secrets obligatoires dans les secrets Supabase du projet production :
 
@@ -26,10 +28,9 @@ Secrets obligatoires dans les secrets Supabase du projet production :
   est la valeur par défaut de la fonction).
 
 Le domaine `alliancecolis.com` et l’adresse `contact@alliancecolis.com` doivent être
-vérifiés dans Resend avant tout test réel. La clé `RESEND_API_KEY` n’était pas présente
-dans l’environnement de développement lors de l’audit ; le déploiement de la fonction
-est donc effectué, mais l’envoi réel reste volontairement en échec fermé tant que le
-secret et la vérification du domaine ne sont pas configurés.
+vérifiés dans Resend avant tout test réel. Les deux secrets ont été configurés dans
+Supabase production le 10 octobre 2026 ; leurs valeurs restent confidentielles et ne
+figurent ni dans Git ni dans le frontend.
 
 ## Paiement V1 — FeexPay
 

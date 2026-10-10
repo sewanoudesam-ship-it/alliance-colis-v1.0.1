@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-type RejectPayload = { document_id?: string; reason?: string };
+type RejectPayload = { entity_type?: "kyc" | "product"; document_id?: string; product_id?: string; reason?: string };
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -35,7 +35,7 @@ Deno.serve(async (request) => {
   const resendApiKey = Deno.env.get("RESEND_API_KEY");
   const fromEmail = Deno.env.get("RESEND_FROM_EMAIL") ?? "contact@alliancecolis.com";
   if (!supabaseUrl || !serviceRoleKey || !resendApiKey) {
-    console.error("kyc_rejection_email_not_configured");
+    console.error("rejection_email_not_configured");
     return json({ error: "email_provider_not_configured" }, 503);
   }
 
@@ -62,63 +62,82 @@ Deno.serve(async (request) => {
   } catch {
     return json({ error: "invalid_json" }, 400);
   }
-  const documentId = payload.document_id?.trim();
+  const entityType = payload.entity_type ?? "kyc";
+  const entityId = (entityType === "product" ? payload.product_id : payload.document_id)?.trim();
   const reason = payload.reason?.trim();
-  if (!documentId || !reason) return json({ error: "document_id_and_reason_required" }, 400);
+  if (!entityId || !reason) return json({ error: "entity_id_and_reason_required" }, 400);
   if (reason.length > 2000) return json({ error: "reason_too_long" }, 400);
 
-  const { data: document, error: documentError } = await adminClient
-    .from("kyc_documents")
-    .select("id, user_id, requested_role, status")
-    .eq("id", documentId)
-    .maybeSingle();
-  if (documentError) return json({ error: "kyc_lookup_failed" }, 500);
-  if (!document) return json({ error: "kyc_not_found" }, 404);
-  if (document.status !== "pending") return json({ error: "kyc_not_pending" }, 409);
+  let recipientUserId: string;
+  let recipientEmail: string | undefined;
+  let recipientName: string | undefined;
+  let subject: string;
+  let contextLabel: string;
+  let updateQuery;
+
+  if (entityType === "product") {
+    const { data: product, error: productError } = await adminClient
+      .from("products")
+      .select("id, name, status, shop_id, shops(owner_id)")
+      .eq("id", entityId)
+      .maybeSingle();
+    if (productError) return json({ error: "product_lookup_failed" }, 500);
+    if (!product) return json({ error: "product_not_found" }, 404);
+    if (product.status !== "pending") return json({ error: "product_not_pending" }, 409);
+    const ownerId = (product.shops as { owner_id?: string } | null)?.owner_id;
+    if (!ownerId) return json({ error: "product_owner_not_found" }, 422);
+    recipientUserId = ownerId;
+    contextLabel = `produit « ${product.name} »`;
+    updateQuery = adminClient.from("products").update({ status: "rejected", rejection_reason: reason, updated_at: new Date().toISOString() }).eq("id", product.id).eq("status", "pending");
+    subject = `Alliance Colis — votre produit nécessite une correction`;
+  } else {
+    const { data: document, error: documentError } = await adminClient
+      .from("kyc_documents")
+      .select("id, user_id, requested_role, status")
+      .eq("id", entityId)
+      .maybeSingle();
+    if (documentError) return json({ error: "kyc_lookup_failed" }, 500);
+    if (!document) return json({ error: "kyc_not_found" }, 404);
+    if (document.status !== "pending") return json({ error: "kyc_not_pending" }, 409);
+    recipientUserId = document.user_id;
+    const roleLabel = document.requested_role === "seller" ? "vendeur" : "coursier";
+    contextLabel = `demande KYC pour le rôle ${roleLabel}`;
+    updateQuery = adminClient.from("kyc_documents").update({ status: "rejected", rejection_reason: reason, reviewed_by: authData.user.id, reviewed_at: new Date().toISOString() }).eq("id", document.id).eq("status", "pending");
+    subject = `Alliance Colis — votre dossier KYC nécessite une correction`;
+  }
 
   const { data: recipient, error: recipientError } = await adminClient
     .from("profiles")
     .select("email, full_name")
-    .eq("id", document.user_id)
+    .eq("id", recipientUserId)
     .maybeSingle();
   if (recipientError) return json({ error: "recipient_lookup_failed" }, 500);
-  const recipientEmail = recipient?.email?.trim();
+  const { data: authRecipient, error: authRecipientError } = await adminClient.auth.admin.getUserById(recipientUserId);
+  if (authRecipientError) return json({ error: "recipient_auth_lookup_failed" }, 500);
+  recipientEmail = authRecipient.user?.email?.trim() ?? recipient?.email?.trim();
+  recipientName = recipient?.full_name?.trim();
   if (!recipientEmail) return json({ error: "recipient_email_missing" }, 422);
 
-  const roleLabel = document.requested_role === "seller" ? "vendeur" : "coursier";
-  const safeName = recipient?.full_name?.trim() || "Bonjour";
-  const subject = `Alliance Colis — votre dossier KYC ${roleLabel} nécessite une correction`;
-  const text = `${safeName},\n\nVotre demande KYC pour le rôle ${roleLabel} n’a pas été validée.\n\nMotif communiqué par l’administration :\n${reason}\n\nVous pouvez vous reconnecter à Alliance Colis, corriger votre dossier et le soumettre à nouveau pour le même rôle.\n\nCordialement,\nAlliance Colis\ncontact@alliancecolis.com`;
-  const html = `<p>${escapeHtml(safeName)},</p><p>Votre demande KYC pour le rôle <strong>${escapeHtml(roleLabel)}</strong> n’a pas été validée.</p><p><strong>Motif communiqué par l’administration :</strong></p><blockquote>${escapeHtml(reason).replaceAll("\n", "<br>")}</blockquote><p>Vous pouvez vous reconnecter à Alliance Colis, corriger votre dossier et le soumettre à nouveau pour le même rôle.</p><p>Cordialement,<br>Alliance Colis<br><a href="mailto:contact@alliancecolis.com">contact@alliancecolis.com</a></p>`;
+  const safeName = recipientName || "Bonjour";
+  const text = `${safeName},\n\nVotre ${contextLabel} n’a pas été validé(e).\n\nNote de l’administration :\n${reason}\n\nVeuillez vous reconnecter à Alliance Colis, corriger les éléments indiqués et soumettre à nouveau votre dossier ou produit.\n\nCordialement,\nAlliance Colis\ncontact@alliancecolis.com`;
+  const html = `<p>${escapeHtml(safeName)},</p><p>Votre ${escapeHtml(contextLabel)} n’a pas été validé(e).</p><p><strong>Note de l’administration :</strong></p><blockquote>${escapeHtml(reason).replaceAll("\n", "<br>")}</blockquote><p>Veuillez vous reconnecter à Alliance Colis, corriger les éléments indiqués et soumettre à nouveau votre dossier ou produit.</p><p>Cordialement,<br>Alliance Colis<br><a href="mailto:contact@alliancecolis.com">contact@alliancecolis.com</a></p>`;
 
   const emailResponse = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${resendApiKey}`,
-      "Content-Type": "application/json",
-    },
+    headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from: fromEmail, to: [recipientEmail], subject, text, html }),
   });
   const emailBody = await emailResponse.text();
   if (!emailResponse.ok) {
-    console.error("kyc_rejection_email_failed", emailResponse.status, emailBody);
+    console.error("rejection_email_failed", emailResponse.status, emailBody);
     return json({ error: "email_send_failed" }, 502);
   }
 
-  const { error: updateError } = await adminClient
-    .from("kyc_documents")
-    .update({
-      status: "rejected",
-      rejection_reason: reason,
-      reviewed_by: authData.user.id,
-      reviewed_at: new Date().toISOString(),
-    })
-    .eq("id", document.id)
-    .eq("status", "pending");
+  const { error: updateError } = await updateQuery;
   if (updateError) {
-    console.error("kyc_rejection_update_failed", updateError);
-    return json({ error: "kyc_update_failed_after_email" }, 500);
+    console.error("rejection_update_failed_after_email", updateError);
+    return json({ error: "rejection_update_failed_after_email" }, 500);
   }
 
-  return json({ success: true, email_sent: true, document_id: document.id });
+  return json({ success: true, email_sent: true, entity_type: entityType, entity_id: entityId });
 });

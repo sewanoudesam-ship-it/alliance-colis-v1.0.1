@@ -83,3 +83,20 @@ export async function listPendingProducts(): Promise<Product[]> {
 export async function approveProduct(productId: string): Promise<boolean> {
   return updateProductStatus(productId, "approved");
 }
+
+export async function rejectProduct(productId: string, reason: string): Promise<{ success: boolean; error?: string }> {
+  const trimmedReason = reason.trim();
+  if (!trimmedReason) return { success: false, error: "Le motif du rejet est obligatoire pour informer le propriétaire par email." };
+
+  const { data, error } = await supabase.functions.invoke("reject-kyc-and-notify", {
+    body: { entity_type: "product", product_id: productId, reason: trimmedReason },
+  });
+  if (error) {
+    console.error("rejectProduct:", error.message);
+    return { success: false, error: "Le produit n'a pas été rejeté : l'email obligatoire n'a pas pu être envoyé." };
+  }
+  if (!data?.success || data.email_sent !== true) {
+    return { success: false, error: "Le produit n'a pas été rejeté : confirmation d'envoi email absente." };
+  }
+  return { success: true };
+}

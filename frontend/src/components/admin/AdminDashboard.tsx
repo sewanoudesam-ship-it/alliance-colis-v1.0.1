@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { listKyc, approveKyc, rejectKyc } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
-import { listPendingProducts, approveProduct } from "../../services/productService";
+import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listProfiles, adminSetRole } from "../../services/profileService";
 import { listAllOrders } from "../../services/orderService";
 import { listAllActiveDeliveries } from "../../services/deliveryService";
@@ -25,6 +25,8 @@ export default function AdminDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectComment, setRejectComment] = useState("");
+  const [rejectingProductId, setRejectingProductId] = useState<string | null>(null);
+  const [rejectProductComment, setRejectProductComment] = useState("");
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -113,6 +115,21 @@ export default function AdminDashboard() {
     refresh();
   }
 
+  async function handleRejectProduct(product: Product) {
+    if (!rejectProductComment.trim()) {
+      flashError("La note du rejet produit est obligatoire : elle sera envoyée au propriétaire par email.");
+      return;
+    }
+    setBusyId(product.id);
+    const result = await rejectProduct(product.id, rejectProductComment);
+    setBusyId(null);
+    setRejectingProductId(null);
+    setRejectProductComment("");
+    if (!result.success) { flashError(result.error ?? "Échec du rejet produit."); return; }
+    flashSuccess("Produit refusé et note envoyée par email depuis contact@alliancecolis.com.");
+    refresh();
+  }
+
   async function handleSetRole(profile: Profile, role: UserRole) {
     setBusyId(profile.id);
     const ok = await adminSetRole(profile.id, role);
@@ -169,7 +186,7 @@ export default function AdminDashboard() {
 
       {!loading && tab === "shops" && <div className="ac-list">{shops.map((shop) => <div key={shop.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{shop.name}</span><span className="ac-row__meta">{formatDateShort(shop.created_at)}</span></div><select className="ac-select" value={shop.status} disabled={busyId === shop.id} onChange={(e) => handleShopStatus(shop, e.target.value as Shop["status"])}><option value="pending">En attente</option><option value="approved">Approuvée</option><option value="rejected">Rejetée</option><option value="suspended">Suspendue</option></select></div>)}</div>}
 
-      {!loading && tab === "products" && <div className="ac-list">{products.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📦</div><div className="ac-empty__title">Aucun produit en attente</div></div>}{products.map((product) => <div key={product.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {product.shops?.name}</span></div><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === product.id} onClick={() => handleApproveProduct(product)}>Valider</button></div>)}</div>}
+      {!loading && tab === "products" && <div className="ac-list">{products.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📦</div><div className="ac-empty__title">Aucun produit en attente</div></div>}{products.map((product) => <div key={product.id} className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-mb-8"><div><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {product.shops?.name}</span></div>{rejectingProductId !== product.id && <div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === product.id} onClick={() => setRejectingProductId(product.id)}>Refuser</button><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === product.id} onClick={() => handleApproveProduct(product)}>Valider</button></div>}</div>{rejectingProductId === product.id && <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Note obligatoire : elle sera envoyée au propriétaire par email" value={rejectProductComment} onChange={(e) => setRejectProductComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => { setRejectingProductId(null); setRejectProductComment(""); }}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === product.id || !rejectProductComment.trim()} onClick={() => handleRejectProduct(product)}>Refuser et envoyer l'email</button></div></div>}</div>)}</div>}
 
       {!loading && tab === "users" && <div className="ac-list">{profiles.map((profile) => <div key={profile.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{profile.full_name}</span><span className="ac-row__meta">{profile.email} · {profile.phone}</span></div><select className="ac-select" value={profile.roles.find((role) => role !== "customer") ?? "customer"} disabled={busyId === profile.id} onChange={(e) => handleSetRole(profile, e.target.value as UserRole)}><option value="customer">Client</option><option value="seller_pending">Vendeur (en attente)</option><option value="seller">Vendeur</option><option value="courier_pending">Coursier (en attente)</option><option value="courier">Coursier</option><option value="admin">Admin</option></select></div>)}</div>}
 

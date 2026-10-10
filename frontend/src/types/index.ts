@@ -73,6 +73,7 @@ export type Product = {
   stock_quantity: number;
   reserved_quantity: number;
   status: ProductStatus;
+  rejection_reason?: string | null;
   category?: string | null;
   category_id?: string | null;
   image_url?: string | null;
