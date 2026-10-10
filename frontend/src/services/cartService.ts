@@ -3,7 +3,21 @@ import type { CartItem } from "../types";
 
 const CART_SELECT = "*, products(*, shops(name))";
 
-async function getOrCreateCart(userId: string): Promise<string | null> {
+async function resolveAuthenticatedUser(expectedUserId: string): Promise<{ userId?: string; error?: string }> {
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user) {
+    return { error: error?.message ?? "Votre session a expiré. Reconnectez-vous pour utiliser le panier." };
+  }
+  if (data.user.id !== expectedUserId) {
+    return { error: "La session active ne correspond pas à ce compte. Rechargez la page puis réessayez." };
+  }
+  return { userId: data.user.id };
+}
+
+async function getOrCreateCart(userId: string): Promise<{ cartId?: string; error?: string }> {
+  const session = await resolveAuthenticatedUser(userId);
+  if (session.error || !session.userId) return { error: session.error };
+
   const { data: existing, error: readError } = await supabase
     .from("carts")
     .select("id")
@@ -12,9 +26,9 @@ async function getOrCreateCart(userId: string): Promise<string | null> {
 
   if (readError) {
     console.error("getOrCreateCart:read:", readError.message);
-    return null;
+    return { error: readError.message };
   }
-  if (existing?.id) return existing.id;
+  if (existing?.id) return { cartId: existing.id };
 
   const { data: created, error: createError } = await supabase
     .from("carts")
@@ -23,13 +37,24 @@ async function getOrCreateCart(userId: string): Promise<string | null> {
     .single();
 
   if (createError) {
+    // Une autre requête peut avoir créé le panier entre le SELECT et l’INSERT.
+    // La contrainte unique carts.user_id protège alors contre le doublon.
+    if (createError.code === "23505") {
+      const { data: concurrent } = await supabase.from("carts").select("id").eq("user_id", userId).maybeSingle();
+      if (concurrent?.id) return { cartId: concurrent.id };
+    }
     console.error("getOrCreateCart:create:", createError.message);
-    return null;
+    return { error: createError.message };
   }
-  return created?.id ?? null;
+  return created?.id ? { cartId: created.id } : { error: "Le panier n’a pas pu être créé." };
 }
 
 export async function getCart(userId: string): Promise<CartItem[]> {
+  const session = await resolveAuthenticatedUser(userId);
+  if (session.error || !session.userId) {
+    console.error("getCart:session:", session.error);
+    return [];
+  }
   const { data: cart, error: cartError } = await supabase
     .from("carts")
     .select("id")
@@ -57,8 +82,9 @@ export async function getCart(userId: string): Promise<CartItem[]> {
 
 /** Ajoute un produit au panier, ou incrémente la quantité s'il y est déjà. */
 export async function addToCart(userId: string, productId: string): Promise<{ success: boolean; error?: string }> {
-  const cartId = await getOrCreateCart(userId);
-  if (!cartId) return { success: false, error: "Impossible de créer votre panier. Vérifiez votre session puis réessayez." };
+  const cart = await getOrCreateCart(userId);
+  if (cart.error || !cart.cartId) return { success: false, error: cart.error ?? "Impossible de créer votre panier." };
+  const cartId = cart.cartId;
 
   const { data: product, error: productError } = await supabase
     .from("products")
@@ -107,6 +133,11 @@ export async function removeFromCart(cartItemId: string): Promise<boolean> {
 }
 
 export async function clearCart(userId: string): Promise<boolean> {
+  const session = await resolveAuthenticatedUser(userId);
+  if (session.error || !session.userId) {
+    console.error("clearCart:session:", session.error);
+    return false;
+  }
   const { data: cart, error: cartError } = await supabase
     .from("carts")
     .select("id")
