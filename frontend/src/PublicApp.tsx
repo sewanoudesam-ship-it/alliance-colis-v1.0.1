@@ -30,6 +30,8 @@ export default function PublicApp() {
   const userId = user?.id;
 
   const [tab, setTab] = useState<TabType>("home");
+  const [marketSearch, setMarketSearch] = useState("");
+  const [marketShopId, setMarketShopId] = useState<string | undefined>();
   const [workspace, setWorkspace] = useState<"customer" | "professional">("customer");
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
@@ -205,7 +207,20 @@ export default function PublicApp() {
             }}
           />
         ) : profile ? (
-          <RoleRouter profile={profile} tab={tab} onCartChanged={refreshCart} workspace={workspace} />
+          <RoleRouter
+            profile={profile}
+            tab={tab}
+            onCartChanged={refreshCart}
+            workspace={workspace}
+            onOpenMarketplace={(query, shopId) => {
+              setMarketSearch(query ?? "");
+              setMarketShopId(shopId);
+              setWorkspace("customer");
+              setTab("market");
+            }}
+            marketSearch={marketSearch}
+            marketShopId={marketShopId}
+          />
         ) : (
           <div className="ac-empty">
             <div className="ac-empty__icon">⏳</div>

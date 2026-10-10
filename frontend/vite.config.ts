@@ -9,6 +9,7 @@ export default defineConfig({
     // sans "host: true", Vite n'écoute que sur localhost et le port forwarding
     // de Codespaces ne peut rien afficher (page blanche / "connection refused").
     host: true,
+    allowedHosts: true,
     port: 5173,
     strictPort: true,
   },

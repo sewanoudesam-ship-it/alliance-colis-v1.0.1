@@ -56,9 +56,9 @@ export async function getCart(userId: string): Promise<CartItem[]> {
 }
 
 /** Ajoute un produit au panier, ou incrémente la quantité s'il y est déjà. */
-export async function addToCart(userId: string, productId: string): Promise<boolean> {
+export async function addToCart(userId: string, productId: string): Promise<{ success: boolean; error?: string }> {
   const cartId = await getOrCreateCart(userId);
-  if (!cartId) return false;
+  if (!cartId) return { success: false, error: "Impossible de créer votre panier. Vérifiez votre session puis réessayez." };
 
   const { data: product, error: productError } = await supabase
     .from("products")
@@ -67,9 +67,9 @@ export async function addToCart(userId: string, productId: string): Promise<bool
     .eq("status", "approved")
     .maybeSingle();
 
-  if (productError || !product) return false;
+  if (productError || !product) return { success: false, error: productError?.message ?? "Ce produit n’est plus disponible." };
   const availableStock = product.stock_quantity - product.reserved_quantity;
-  if (availableStock <= 0) return false;
+  if (availableStock <= 0) return { success: false, error: "Ce produit est temporairement en rupture de stock." };
 
   const { data: existing, error: existingError } = await supabase
     .from("cart_items")
@@ -78,21 +78,21 @@ export async function addToCart(userId: string, productId: string): Promise<bool
     .eq("product_id", productId)
     .maybeSingle();
 
-  if (existingError) return false;
+  if (existingError) return { success: false, error: existingError.message };
 
   if (existing) {
-    if (existing.quantity >= availableStock) return false;
+    if (existing.quantity >= availableStock) return { success: false, error: "La quantité maximale disponible est déjà dans votre panier." };
     const { error } = await supabase
       .from("cart_items")
       .update({ quantity: existing.quantity + 1, unit_price: product.price })
       .eq("id", existing.id);
-    return !error;
+    return error ? { success: false, error: error.message } : { success: true };
   }
 
   const { error } = await supabase
     .from("cart_items")
     .insert({ cart_id: cartId, product_id: productId, quantity: 1, unit_price: product.price });
-  return !error;
+  return error ? { success: false, error: error.message } : { success: true };
 }
 
 export async function updateCartQuantity(cartItemId: string, quantity: number): Promise<boolean> {

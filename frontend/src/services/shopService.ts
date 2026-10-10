@@ -116,6 +116,22 @@ export async function listShops(status?: ShopStatus): Promise<Shop[]> {
 
 
 
+/** Accueil client : boutiques approuvées à mettre en avant. */
+export async function listFeaturedShops(): Promise<Shop[]> {
+  const { data, error } = await supabase
+    .from("shops")
+    .select("id, owner_id, name, description, logo_url, banner_url, phone, address, status, total_sales, commission_rate, created_at, updated_at")
+    .eq("status", "approved")
+    .order("total_sales", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false })
+    .limit(8);
+  if (error) {
+    console.error("listFeaturedShops:", error.message);
+    return [];
+  }
+  return (data ?? []) as Shop[];
+}
+
 export async function setShopStatus(shopId: string, status: ShopStatus): Promise<boolean> {
   
   const { error } = await supabase.from("shops").update({ status }).eq("id", shopId);
@@ -131,7 +147,6 @@ export async function setShopStatus(shopId: string, status: ShopStatus): Promise
   return true;
   
 }
-
 
 
 

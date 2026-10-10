@@ -1,38 +1,44 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { listMarketplaceProducts } from "../../services/productService";
 import { addToCart } from "../../services/cartService";
 import { formatFCFA } from "../../utils/format";
 import type { Product } from "../../types";
 import { visualKit } from "../../lib/visualKit";
 
-type Props = { userId: string; onAddedToCart?: () => void };
+type Props = { userId: string; onAddedToCart?: () => void; initialSearch?: string; shopId?: string };
 
-export default function Marketplace({ userId, onAddedToCart }: Props) {
+export default function Marketplace({ userId, onAddedToCart, initialSearch = "", shopId }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(initialSearch);
   const [loading, setLoading] = useState(true);
   const [addingId, setAddingId] = useState<string | null>(null);
+  const [cartError, setCartError] = useState<string | null>(null);
 
-  async function load(query?: string) {
+  const load = useCallback(async (query?: string) => {
     setLoading(true);
-    setProducts(await listMarketplaceProducts(query));
+    setProducts(await listMarketplaceProducts(query, shopId));
     setLoading(false);
-  }
+  }, [shopId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     const timeout = setTimeout(() => load(search), 350);
     return () => clearTimeout(timeout);
-  }, [search]);
+  }, [search, load]);
 
   async function handleAdd(productId: string) {
     setAddingId(productId);
-    await addToCart(userId, productId);
+    setCartError(null);
+    const result = await addToCart(userId, productId);
     setAddingId(null);
+    if (!result.success) {
+      setCartError(result.error ?? "Le produit n’a pas pu être ajouté au panier.");
+      return;
+    }
     onAddedToCart?.();
   }
 
@@ -40,6 +46,8 @@ export default function Marketplace({ userId, onAddedToCart }: Props) {
     <div>
       <h1 className="ac-page-title">Marketplace</h1>
       <p className="ac-page-subtitle">Trouvez vos produits près de chez vous.</p>
+
+      {cartError && <div className="ac-alert ac-alert--danger" role="alert">{cartError}</div>}
 
       <div className="ac-field">
         <input

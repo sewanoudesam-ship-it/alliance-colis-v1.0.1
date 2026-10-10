@@ -4,13 +4,14 @@ import type { Product, ProductStatus } from "../types";
 const PRODUCT_SELECT = "*, shops(name)";
 
 /** Marketplace client : produits approuvés et réellement disponibles. */
-export async function listMarketplaceProducts(search?: string): Promise<Product[]> {
+export async function listMarketplaceProducts(search?: string, shopId?: string): Promise<Product[]> {
   let query = supabase
     .from("products")
     .select(PRODUCT_SELECT)
     .eq("status", "approved")
     .order("created_at", { ascending: false });
 
+  if (shopId) query = query.eq("shop_id", shopId);
   if (search && search.trim().length > 0) {
     query = query.ilike("name", `%${search.trim()}%`);
   }

@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { getPrimaryRole } from "../../types";
-import type { Profile, TabType } from "../../types";
+import type { Profile, Shop, TabType } from "../../types";
 import { visualKit } from "../../lib/visualKit";
+import { listFeaturedShops } from "../../services/shopService";
 import KycScreen from "../kyc/KycScreen";
 import Marketplace from "../customer/Marketplace";
 import Cart from "../customer/Cart";
@@ -13,6 +15,9 @@ type Props = {
   tab: TabType;
   onCartChanged: () => void;
   workspace: "customer" | "professional";
+  onOpenMarketplace: (query?: string, shopId?: string) => void;
+  marketSearch: string;
+  marketShopId?: string;
 };
 
 /**
@@ -20,7 +25,7 @@ type Props = {
  * routes existantes restent inchangés; seul l’habillage de l’accueil client
  * est présenté dans un nouveau système visuel.
  */
-export default function RoleRouter({ profile, tab, onCartChanged, workspace }: Props) {
+export default function RoleRouter({ profile, tab, onCartChanged, workspace, onOpenMarketplace, marketSearch, marketShopId }: Props) {
   const role = getPrimaryRole(profile);
   const { id: userId } = profile;
 
@@ -32,19 +37,27 @@ export default function RoleRouter({ profile, tab, onCartChanged, workspace }: P
 
   switch (tab) {
     case "market":
-      return <Marketplace userId={userId} onAddedToCart={onCartChanged} />;
+      return <Marketplace userId={userId} onAddedToCart={onCartChanged} initialSearch={marketSearch} shopId={marketShopId} />;
     case "cart":
       return <Cart userId={userId} onOrderPlaced={onCartChanged} />;
     case "tracking":
       return <OrderTracking userId={userId} />;
     case "home":
     default:
-      return <CustomerHome profile={profile} />;
+      return <CustomerHome profile={profile} onOpenMarketplace={onOpenMarketplace} />;
   }
 }
 
-function CustomerHome({ profile }: { profile: Profile }) {
+function CustomerHome({ profile, onOpenMarketplace }: { profile: Profile; onOpenMarketplace: Props["onOpenMarketplace"] }) {
   const firstName = profile.full_name.trim().split(" ")[0] || "vous";
+  const [search, setSearch] = useState("");
+  const [shops, setShops] = useState<Shop[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    void listFeaturedShops().then((data) => { if (mounted) setShops(data); });
+    return () => { mounted = false; };
+  }, []);
 
   return (
     <div className="ac-home">
@@ -54,10 +67,11 @@ function CustomerHome({ profile }: { profile: Profile }) {
           Achetez dans<br />plusieurs boutiques,<br /><span>un seul colis livré.</span>
         </h1>
         <p className="ac-home__intro">Bonjour {firstName}. Regroupez vos achats de différentes boutiques et recevez tout en une seule livraison.</p>
-        <div className="ac-home__search" aria-label="Recherche de produit ou boutique disponible depuis l’onglet Boutiques">
+        <form className="ac-home__search" role="search" onSubmit={(event) => { event.preventDefault(); onOpenMarketplace(search.trim()); }}>
           <span aria-hidden="true">⌕</span>
-          <span>Rechercher un produit ou boutique…</span>
-        </div>
+          <input aria-label="Rechercher un produit ou une boutique" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un produit ou une boutique…" />
+          <button type="submit">Rechercher</button>
+        </form>
       </section>
 
       <section className="ac-home__benefits" aria-label="Avantages Alliance Colis">
@@ -69,13 +83,9 @@ function CustomerHome({ profile }: { profile: Profile }) {
       <section className="ac-home__section" aria-labelledby="popular-title">
         <div className="ac-home__section-heading">
           <h2 id="popular-title">Boutiques populaires</h2>
-          <span>Voir tout <b aria-hidden="true">→</b></span>
+          <button type="button" onClick={() => onOpenMarketplace()}>Voir tout <b aria-hidden="true">→</b></button>
         </div>
-        <div className="ac-home__empty-shop">
-          <div className="ac-home__empty-icon" aria-hidden="true">⌂</div>
-          <strong>Aucune boutique disponible pour le moment</strong>
-          <p>Revenez bientôt pour découvrir nos boutiques partenaires.</p>
-        </div>
+        {shops.length === 0 ? <div className="ac-home__empty-shop"><div className="ac-home__empty-icon" aria-hidden="true">⌂</div><strong>Aucune boutique disponible pour le moment</strong><p>Revenez bientôt pour découvrir nos boutiques partenaires.</p></div> : <div className="ac-home__shop-rail">{shops.map((shop) => <button type="button" className="ac-home__shop-card" key={shop.id} onClick={() => onOpenMarketplace(undefined, shop.id)}>{shop.logo_url ? <img src={shop.logo_url} alt="" /> : <span className="ac-home__shop-placeholder">⌂</span>}<strong>{shop.name.trim()}</strong><span>Voir les produits →</span></button>)}</div>}
       </section>
 
       <section className="ac-home__visual-story" aria-label="L’expérience Alliance Colis">
