@@ -3,7 +3,7 @@ import type { Product, ProductStatus } from "../types";
 
 const PRODUCT_SELECT = "*, shops(name)";
 
-/** Marketplace client : produits approuvés et réellement disponibles. */
+/** Marketplace public : les produits approuvés restent visibles même si la jointure boutique échoue. */
 export async function listMarketplaceProducts(search?: string, shopId?: string): Promise<Product[]> {
   let query = supabase
     .from("products")
@@ -16,14 +16,31 @@ export async function listMarketplaceProducts(search?: string, shopId?: string):
     query = query.ilike("name", `%${search.trim()}%`);
   }
 
-  const { data, error } = await query;
+  let { data, error } = await query;
+
+  // Une erreur de relation/permission sur shops ne doit jamais masquer les
+  // produits approuvés. Le produit reste lisible selon sa propre politique RLS.
+  if (error) {
+    console.warn("listMarketplaceProducts: jointure boutique indisponible, repli produit seul", error.message);
+    let fallbackQuery = supabase
+      .from("products")
+      .select("*")
+      .eq("status", "approved")
+      .order("created_at", { ascending: false });
+    if (shopId) fallbackQuery = fallbackQuery.eq("shop_id", shopId);
+    if (search && search.trim().length > 0) {
+      fallbackQuery = fallbackQuery.ilike("name", `%${search.trim()}%`);
+    }
+    ({ data, error } = await fallbackQuery);
+  }
+
   if (error) {
     console.error("listMarketplaceProducts:", error.message);
     return [];
   }
 
   return ((data ?? []) as Product[]).filter(
-    (product) => product.stock_quantity - product.reserved_quantity > 0
+    (product) => Number(product.stock_quantity ?? 0) - Number(product.reserved_quantity ?? 0) > 0
   );
 }
 
