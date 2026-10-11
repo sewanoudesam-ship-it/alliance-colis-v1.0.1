@@ -26,6 +26,13 @@ uniquement côté serveur pour une planification Supabase. Le service role ne do
 dans le planificateur Edge Functions/Supabase avec ce secret serveur conservé dans le
 gestionnaire de secrets du projet.
 
+Le job Supabase `alliance-kyc-email-worker` est actif avec la cadence `*/5 * * * *`.
+Il appelle `send-kyc-status-email` via `pg_net`; l'URL et la clé publishable sont conservées
+dans Supabase Vault sous les noms `alliance_cron_project_url` et
+`alliance_cron_publishable_key`. La réservation des lignes est réalisée par la RPC
+`claim_pending_kyc_email_logs`, avec `FOR UPDATE SKIP LOCKED`, afin d'empêcher deux
+exécutions concurrentes de traiter le même email.
+
 ## Refus KYC — email obligatoire
 
 L’administration doit utiliser `reject-kyc-and-notify` pour refuser un dossier KYC ou un
