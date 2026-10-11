@@ -101,12 +101,12 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
             )}
             {kycOverview.seller && (
               <button className="ac-drawer__item" onClick={onBecomeSeller}>
-                🏪 {kycOverview.seller.status === "rejected" ? "Corriger mon dossier vendeur" : "Suivre ma demande vendeur"}
+                🏪 {["rejected", "needs_correction"].includes(kycOverview.seller.status) ? "Corriger mon dossier vendeur" : "Suivre ma demande vendeur"}
               </button>
             )}
             {kycOverview.courier && (
               <button className="ac-drawer__item" onClick={onBecomeCourier}>
-                🛵 {kycOverview.courier.status === "rejected" ? "Corriger mon dossier coursier" : "Suivre ma demande coursier"}
+                🛵 {["rejected", "needs_correction"].includes(kycOverview.courier.status) ? "Corriger mon dossier coursier" : "Suivre ma demande coursier"}
               </button>
             )}
           </>

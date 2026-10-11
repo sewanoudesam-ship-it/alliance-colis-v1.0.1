@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listKyc, approveKyc, rejectKyc } from "../../services/kycService";
+import { getKycSignedUrl, listKycCases, reviewKycCase } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listProfiles, adminSetRole } from "../../services/profileService";
@@ -8,14 +8,14 @@ import { listAllActiveDeliveries } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
-import type { KycDocument, Shop, Product, Profile, Delivery, UserRole, Order } from "../../types";
+import type { KycCase, Shop, Product, Profile, Delivery, UserRole, Order } from "../../types";
 
 type Tab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>("overview");
-  const [kyc, setKyc] = useState<KycDocument[]>([]);
+  const [kyc, setKyc] = useState<KycCase[]>([]);
   const [shops, setShops] = useState<Shop[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -47,7 +47,7 @@ export default function AdminDashboard() {
           const [o, s, p, users] = await Promise.all([listAllOrders(), listShops(), listPendingProducts(), listProfiles()]);
           setOrders(o); setShops(s); setProducts(p); setProfiles(users);
         }
-        if (tab === "kyc") setKyc(await listKyc("pending"));
+        if (tab === "kyc") setKyc(await listKycCases("under_review"));
         if (tab === "shops") setShops(await listShops());
         if (tab === "products") setProducts(await listPendingProducts());
         if (tab === "users") setProfiles(await listProfiles());
@@ -73,27 +73,27 @@ export default function AdminDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  async function handleApproveKyc(doc: KycDocument) {
+  async function handleApproveKyc(doc: KycCase) {
     setBusyId(doc.id);
-    const result = await approveKyc(doc);
+    const result = await reviewKycCase(doc.id, "approved");
     setBusyId(null);
     if (!result.success) { flashError(result.error ?? "Échec de la validation KYC."); return; }
-    flashSuccess(`Demande ${doc.requested_role === "seller" ? "vendeur" : "coursier"} validée avec succès.`);
+    flashSuccess(`Dossier ${doc.requested_role === "seller" ? "vendeur" : "coursier"} validé avec succès.`);
     refresh();
   }
 
-  async function handleRejectKyc(doc: KycDocument) {
+  async function handleRejectKyc(doc: KycCase) {
     if (!rejectComment.trim()) {
       flashError("Le motif du refus est obligatoire : il sera envoyé directement à l'utilisateur par email.");
       return;
     }
     setBusyId(doc.id);
-    const result = await rejectKyc(doc, rejectComment);
+    const result = await reviewKycCase(doc.id, "needs_correction", rejectComment);
     setBusyId(null);
     setRejectingId(null);
     setRejectComment("");
     if (!result.success) { flashError(result.error ?? "Échec du refus."); return; }
-    flashSuccess(`Demande ${doc.requested_role === "seller" ? "vendeur" : "coursier"} refusée et motif envoyé par email depuis contact@alliancecolis.com.`);
+    flashSuccess(`Correction demandée pour le dossier ${doc.requested_role === "seller" ? "vendeur" : "coursier"}.`);
     refresh();
   }
 
@@ -170,14 +170,14 @@ export default function AdminDashboard() {
         <div className="ac-list">
           {kyc.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🪪</div><div className="ac-empty__title">Aucune demande en attente</div></div>}
           {kyc.map((doc) => (
-            <div key={doc.id} className="ac-card ac-card--pad">
-              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Demande #{doc.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span></div>
-              <p className="ac-text-sm ac-mb-8">Justificatif : {doc.document_type}</p>
-              <a className="ac-text-sm" href={doc.document_url} target="_blank" rel="noreferrer">Voir le justificatif ↗</a>
+              <div key={doc.id} className="ac-card ac-card--pad">
+              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span></div>
+              <p className="ac-text-sm ac-mb-8">{doc.documents?.length ?? 0} pièce(s) · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
+              <div className="ac-flex ac-gap-8 ac-flex-wrap">{(doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
               {rejectingId === doc.id ? (
                 <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : il sera envoyé à l'utilisateur par email" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Refuser et envoyer l'email</button></div></div>
               ) : (
-                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Refuser</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider</button></div>
+                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Demander une correction</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
               )}
             </div>
           ))}
@@ -195,4 +195,15 @@ export default function AdminDashboard() {
       {!loading && tab === "orders" && <div className="ac-list">{orders.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande</div></div>}{orders.map((order) => <div key={order.id} className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]}</span></div><p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p></div>)}</div>}
     </div>
   );
+}
+
+function SecureDocumentLink({ label, filePath }: { label: string; filePath: string }) {
+  const [loading, setLoading] = useState(false);
+  async function open() {
+    setLoading(true);
+    const url = await getKycSignedUrl(filePath);
+    setLoading(false);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  }
+  return <button type="button" className="ac-badge ac-badge--neutral" onClick={() => void open()} disabled={loading}>{loading ? "Ouverture…" : `Voir ${label} ↗`}</button>;
 }

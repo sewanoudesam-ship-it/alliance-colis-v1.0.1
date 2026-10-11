@@ -1,131 +1,113 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { getLatestKyc, submitKyc } from "../../services/kycService";
-import type { KycDocument, KycTarget } from "../../types";
-import { brandVisuals } from "../../lib/brandVisuals";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createKycDraft, addKycDocument, getKycSignedUrl, getLatestKycCase, latestDocuments, submitKycCase, updateKycCase } from "../../services/kycService";
+import type { KycCase, KycTarget } from "../../types";
 import FileUploader from "../shared/FileUploader";
 
-type Props = {
-  userId: string;
-  target: KycTarget;
-  onSubmitted?: () => void;
-  onClose?: () => void;
-};
+type Props = { userId: string; target: KycTarget; onSubmitted?: () => void; onClose?: () => void };
+type FormState = Record<string, string | number>;
+
+type Requirement = { type: string; label: string; help: string; required: boolean };
+
+const COURIER_DOCS: Requirement[] = [
+  { type: "identity_front", label: "CNI recto", help: "Document complet, net et bien éclairé.", required: true },
+  { type: "identity_back", label: "CNI verso", help: "Le verso complet doit être visible.", required: true },
+  { type: "selfie", label: "Selfie", help: "Visage dégagé, sans filtre ni lunettes teintées.", required: true },
+  { type: "driver_license", label: "Permis de conduire", help: "Requis si le véhicule utilisé nécessite un permis.", required: false },
+  { type: "vehicle_registration", label: "Carte grise", help: "Requise pour une moto ou un véhicule immatriculé.", required: false },
+];
+const SELLER_DOCS: Requirement[] = [
+  { type: "identity_front", label: "CNI recto", help: "Document complet, net et bien éclairé.", required: true },
+  { type: "identity_back", label: "CNI verso", help: "Le verso complet doit être visible.", required: true },
+  { type: "selfie", label: "Selfie", help: "Visage dégagé, sans filtre ni lunettes teintées.", required: true },
+  { type: "shop_photo", label: "Photo de la boutique", help: "Photo réelle de la boutique ou de l'espace de vente.", required: true },
+  { type: "rccm", label: "RCCM", help: "Facultatif dans le parcours standard V1.", required: false },
+];
 
 export default function KycScreen({ userId, target, onSubmitted, onClose }: Props) {
-  const [existing, setExisting] = useState<KycDocument | null | undefined>(undefined);
-  const [documentType, setDocumentType] = useState(target === "seller" ? "rccm" : "cni");
-  const [documentUrl, setDocumentUrl] = useState("");
+  const [caseData, setCaseData] = useState<KycCase | null>(null);
+  const [form, setForm] = useState<FormState>({ shop_employee_count: 0 });
+  const [step, setStep] = useState(1);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadExisting = useCallback(async () => {
-    setExisting(await getLatestKyc(userId, target));
-  }, [userId, target]);
+  const requirements = target === "seller" ? SELLER_DOCS : COURIER_DOCS;
+  const roleLabel = target === "seller" ? "vendeur" : "coursier";
+  const latest = useMemo(() => latestDocuments(caseData), [caseData]);
+  const docs = useMemo(() => new Map(latest.map((doc) => [doc.document_type, doc])), [latest]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void loadExisting(); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadExisting]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const loaded = await getLatestKycCase(userId, target);
+      const current = loaded ?? await createKycDraft(userId, target);
+      setCaseData(current);
+      setForm({
+        residence_area: current.residence_area ?? "",
+        emergency_contact_name: current.emergency_contact_name ?? "",
+        emergency_contact_relation: current.emergency_contact_relation ?? "",
+        emergency_contact_phone: current.emergency_contact_phone ?? "",
+        vehicle_type: current.vehicle_type ?? "",
+        shop_commune: current.shop_commune ?? "",
+        shop_neighborhood: current.shop_neighborhood ?? "",
+        shop_address: current.shop_address ?? "",
+        shop_employee_count: current.shop_employee_count ?? 0,
+      });
+      const signed = await Promise.all(latestDocuments(current).map(async (doc) => [doc.document_type, await getKycSignedUrl(doc.file_path)] as const));
+      setPreviews(Object.fromEntries(signed.filter((entry): entry is [string, string] => Boolean(entry[1]))));
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Impossible de charger votre dossier KYC."); }
+    finally { setLoading(false); }
+  }, [target, userId]);
 
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
+
+  function setField(name: string, value: string | number) { setForm((current) => ({ ...current, [name]: value })); }
+  async function saveFields() {
+    if (!caseData) return false;
+    const ok = await updateKycCase(caseData.id, form as Parameters<typeof updateKycCase>[1]);
+    if (!ok) { setError("Impossible d'enregistrer les informations du dossier."); return false; }
+    return true;
+  }
+  async function handleUpload(type: string, path: string, url: string) {
+    if (!caseData) return;
+    setUploading(type); setError(null);
+    const ok = await addKycDocument(caseData.id, type, path);
+    if (!ok) { setError("Le fichier est envoyé mais n'a pas pu être associé au dossier."); setUploading(null); return; }
+    setPreviews((current) => ({ ...current, [type]: url }));
+    setCaseData(await getLatestKycCase(userId, target));
+    setUploading(null);
+  }
   async function handleSubmit() {
     setError(null);
-    if (!documentUrl) {
-      setError("Veuillez importer le justificatif requis avant d'envoyer votre demande.");
-      return;
-    }
-
+    if (!caseData) return;
+    const missing = requirements.filter((requirement) => requirement.required && !docs.has(requirement.type));
+    if (missing.length) { setError(`Pièces obligatoires manquantes : ${missing.map((item) => item.label).join(", ")}.`); setStep(2); return; }
+    if (!(await saveFields())) return;
     setSubmitting(true);
-    const result = await submitKyc({ user_id: userId, target, document_type: documentType, document_url: documentUrl });
-    if (!result.success) {
-      setSubmitting(false);
-      setError(result.error ?? "Erreur lors de l'envoi de votre dossier KYC.");
-      return;
-    }
-
-    await loadExisting();
+    const result = await submitKycCase(caseData.id);
     setSubmitting(false);
-    onSubmitted?.();
+    if (!result.success) { setError(result.error ?? "La soumission a échoué."); return; }
+    await load(); onSubmitted?.();
   }
 
-  if (existing === undefined) return <div className="ac-skeleton" style={{ height: 220 }} />;
+  if (loading) return <div className="ac-skeleton" style={{ height: 260 }} />;
+  if (!caseData) return <div className="ac-alert ac-alert--danger">{error ?? "Dossier indisponible."}</div>;
+  if (["under_review", "submitted"].includes(caseData.status)) return <StatusCard title="Dossier en cours de vérification" onClose={onClose}>Votre dossier {roleLabel} est bien reçu. L'activation du rôle dépend d'une validation administrative.</StatusCard>;
+  if (caseData.status === "approved") return <StatusCard title={`Dossier ${roleLabel} approuvé`} onClose={onClose}>Votre dossier a été validé par l'administration. Le rôle est activé côté serveur.</StatusCard>;
 
-  const label = target === "seller" ? "vendeur" : "coursier";
-  const roleTitle = target === "seller" ? "Vendeur" : "Coursier";
-
-  if (existing?.status === "pending") {
-    return (
-      <StatusCard title="Dossier KYC en cours d'examen" onClose={onClose}>
-        Votre demande {label} a bien été enregistrée. L'activation du rôle dépend de la validation administrative. Vous serez notifié après décision.
-      </StatusCard>
-    );
-  }
-
-  if (existing?.status === "approved") {
-    return (
-      <StatusCard title={`Demande ${roleTitle.toLowerCase()} approuvée`} onClose={onClose}>
-        Votre dossier est approuvé. Le rôle est activé par le backend Supabase ; cette interface ne modifie jamais directement les rôles.
-      </StatusCard>
-    );
-  }
-
-  return (
-    <div className="ac-card ac-card--pad">
-      {existing?.status === "rejected" && (
-        <div className="ac-alert ac-alert--danger ac-mb-8">
-          Votre précédente demande a été refusée{existing.rejection_reason ? ` : ${existing.rejection_reason}` : "."} Vous pouvez corriger le justificatif et soumettre une nouvelle demande.
-        </div>
-      )}
-      <h3 className="ac-mb-8">Demande KYC {roleTitle.toLowerCase()}</h3>
-      <p className="ac-text-sm ac-mb-8">
-        Votre compte reste client pendant l'examen. L'approbation administrative et les règles Supabase restent obligatoires avant toute activation.
-      </p>
-      {error && <div className="ac-alert ac-alert--danger ac-mb-8">{error}</div>}
-
-      <div className="ac-field">
-        <label className="ac-label">Type de justificatif</label>
-        <select className="ac-select ac-full-width" value={documentType} onChange={(e) => setDocumentType(e.target.value)}>
-          {target === "seller" ? (
-            <>
-              <option value="rccm">RCCM / registre de commerce</option>
-              <option value="cni">CNI du responsable</option>
-              <option value="photo_boutique">Photo de la boutique</option>
-            </>
-          ) : (
-            <>
-              <option value="cni">CNI</option>
-              <option value="permis">Permis de conduire</option>
-              <option value="photo">Photo du coursier</option>
-            </>
-          )}
-        </select>
-      </div>
-
-      <FileUploader
-        bucket="kyc"
-        userId={userId}
-        label="Justificatif (photo, scan ou PDF)"
-        accept="image/*,application/pdf"
-        currentUrl={documentUrl || undefined}
-        onUploaded={setDocumentUrl}
-      />
-
-      <div className="ac-flex ac-gap-8">
-        {onClose && <button type="button" className="ac-btn ac-btn--outline" onClick={onClose}>Retour</button>}
-        <button type="button" className="ac-btn ac-btn--primary" disabled={submitting || !documentUrl} onClick={handleSubmit}>
-          {submitting ? "Envoi…" : "Envoyer ma demande KYC"}
-        </button>
-      </div>
-    </div>
-  );
+  const correction = caseData.status === "needs_correction";
+  return <div className="ac-card ac-card--pad">
+    <div className="ac-kyc-head"><div><span className="ac-eyebrow">Vérification partenaire</span><h3>{correction ? "Corriger mon dossier" : `Devenir ${roleLabel}`}</h3></div><span className={`ac-badge ${correction ? "ac-badge--danger" : "ac-badge--brand"}`}>{correction ? "Correction demandée" : `Étape ${step}/3`}</span></div>
+    {correction && <div className="ac-alert ac-alert--danger ac-mb-8"><strong>Action requise.</strong> {caseData.decision_reason ?? "L'administration demande une correction de votre dossier."}</div>}
+    {error && <div className="ac-alert ac-alert--danger ac-mb-8">{error}</div>}
+    {step === 1 && <section><h4>1. Vos informations</h4><p className="ac-text-sm">Les informations de votre profil sont réutilisées. Complétez uniquement ce qui manque.</p>{target === "courier" ? <><Field label="Zone de résidence" value={String(form.residence_area ?? "")} onChange={(value) => setField("residence_area", value)} /><Field label="Type de véhicule utilisé" value={String(form.vehicle_type ?? "")} onChange={(value) => setField("vehicle_type", value)} placeholder="Moto, voiture, vélo…" /><div className="ac-form-grid"><Field label="Contact d'urgence" value={String(form.emergency_contact_name ?? "")} onChange={(value) => setField("emergency_contact_name", value)} /><Field label="Lien" value={String(form.emergency_contact_relation ?? "")} onChange={(value) => setField("emergency_contact_relation", value)} /><Field label="Téléphone d'urgence" value={String(form.emergency_contact_phone ?? "")} onChange={(value) => setField("emergency_contact_phone", value)} /></div></> : <><div className="ac-form-grid"><Field label="Commune" value={String(form.shop_commune ?? "")} onChange={(value) => setField("shop_commune", value)} /><Field label="Quartier" value={String(form.shop_neighborhood ?? "")} onChange={(value) => setField("shop_neighborhood", value)} /></div><Field label="Adresse ou repère de la boutique" value={String(form.shop_address ?? "")} onChange={(value) => setField("shop_address", value)} /><Field label="Nombre d'employés" type="number" value={String(form.shop_employee_count ?? 0)} onChange={(value) => setField("shop_employee_count", Math.max(0, Number(value) || 0))} /></>}</section>}
+    {step === 2 && <section><h4>2. Vos documents</h4><p className="ac-text-sm">Les pièces refusées ou à corriger peuvent être remplacées sans reprendre tout le dossier.</p>{requirements.map((requirement) => { const existing = docs.get(requirement.type); return <div className="ac-kyc-document" key={requirement.type}><div><strong>{requirement.label} {requirement.required && <span className="ac-required">Obligatoire</span>}</strong><p className="ac-text-sm">{requirement.help}</p>{existing?.status === "needs_correction" && <p className="ac-text-sm ac-text-danger">Correction : {existing.correction_reason ?? caseData.decision_reason}</p>}</div><FileUploader bucket="kyc" userId={userId} label="" accept="image/*,application/pdf" currentUrl={previews[requirement.type]} onUploaded={() => undefined} onUploadedPath={(path, url) => handleUpload(requirement.type, path, url)} /><span className="ac-badge ac-badge--neutral">{uploading === requirement.type ? "Envoi…" : existing ? "Ajouté" : requirement.required ? "À fournir" : "Facultatif"}</span></div>; })}</section>}
+    {step === 3 && <section><h4>3. Vérification et envoi</h4><div className="ac-summary"><p><strong>Parcours :</strong> {roleLabel}</p><p><strong>Documents :</strong> {latest.length} ajoutés sur {requirements.length}</p><p><strong>Statut :</strong> {correction ? "Correction à resoumettre" : "Brouillon"}</p></div><p className="ac-text-sm">En envoyant ce dossier, vous confirmez que les informations sont exactes. La décision appartient exclusivement à l'administration Alliance Colis.</p></section>}
+    <div className="ac-flex ac-gap-8 ac-mt-16">{onClose && <button type="button" className="ac-btn ac-btn--outline" onClick={onClose}>Retour</button>}{step > 1 && <button type="button" className="ac-btn ac-btn--outline" onClick={() => setStep((value) => value - 1)}>Précédent</button>}{step < 3 ? <button type="button" className="ac-btn ac-btn--primary" onClick={async () => { if (step === 1 && !(await saveFields())) return; setStep((value) => value + 1); }}>{step === 1 ? "Continuer" : "Vérifier mon dossier"}</button> : <button type="button" className="ac-btn ac-btn--primary" disabled={submitting || uploading !== null} onClick={handleSubmit}>{submitting ? "Envoi…" : correction ? "Resoumettre mon KYC" : "Envoyer mon dossier"}</button>}</div>
+  </div>;
 }
 
-function StatusCard({ title, children, onClose }: { title: string; children: ReactNode; onClose?: () => void }) {
-  return (
-    <div className="ac-card ac-card--pad ac-text-center">
-      <img className="ac-visual-kit ac-visual-kit--status" src={brandVisuals.kycVerification} alt="Illustration de vérification d’un dossier KYC" loading="lazy" decoding="async" />
-      <h3 className="ac-mb-8">{title}</h3>
-      <p className="ac-text-sm ac-mb-8">{children}</p>
-      {onClose && <button type="button" className="ac-btn ac-btn--outline" onClick={onClose}>Retour à l'accueil</button>}
-    </div>
-  );
-}
+function Field({ label, value, onChange, placeholder, type = "text" }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string }) { return <label className="ac-field"><span className="ac-label">{label}</span><input className="ac-input" type={type} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /></label>; }
+function StatusCard({ title, children, onClose }: { title: string; children: ReactNode; onClose?: () => void }) { return <div className="ac-card ac-card--pad ac-text-center"><h3>{title}</h3><p className="ac-text-sm ac-mb-8">{children}</p>{onClose && <button type="button" className="ac-btn ac-btn--outline" onClick={onClose}>Retour à l'accueil</button>}</div>; }

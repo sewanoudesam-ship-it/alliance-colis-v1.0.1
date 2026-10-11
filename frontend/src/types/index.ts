@@ -28,6 +28,47 @@ export type TabType = "home" | "market" | "cart" | "tracking";
 
 export type KycTarget = "seller" | "courier";
 export type KycStatus = "not_submitted" | "pending" | "approved" | "rejected";
+export type KycCaseStatus = "draft" | "submitted" | "under_review" | "needs_correction" | "approved" | "rejected";
+export type KycDocumentStatus = "submitted" | "under_review" | "approved" | "needs_correction" | "rejected";
+
+export type KycCaseDocument = {
+  id: string;
+  case_id: string;
+  document_type: string;
+  storage_bucket: string;
+  file_path: string;
+  status: KycDocumentStatus;
+  correction_reason?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type KycCase = {
+  id: string;
+  user_id: string;
+  requested_role: KycTarget;
+  status: KycCaseStatus;
+  vehicle_type?: string | null;
+  residence_area?: string | null;
+  emergency_contact_name?: string | null;
+  emergency_contact_relation?: string | null;
+  emergency_contact_phone?: string | null;
+  shop_commune?: string | null;
+  shop_neighborhood?: string | null;
+  shop_address?: string | null;
+  shop_employee_count?: number | null;
+  revision: number;
+  submitted_at?: string | null;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  decision_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+  documents?: KycCaseDocument[];
+};
 
 /** Contrat réel de public.kyc_documents en production. */
 export type KycDocument = {

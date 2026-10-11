@@ -10,13 +10,14 @@ type Props = {
   accept?: string;
   currentUrl?: string;
   onUploaded: (url: string) => void | Promise<void>;
+  onUploadedPath?: (path: string, url: string) => void | Promise<void>;
 };
 
 const MAX_SIZE_MB = 5;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /** Upload contrôlé dans le bucket Supabase prévu par le contrat V1. */
-export default function FileUploader({ bucket, userId, label, accept = "image/*", currentUrl, onUploaded }: Props) {
+export default function FileUploader({ bucket, userId, label, accept = "image/*", currentUrl, onUploaded, onUploadedPath }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [preview, setPreview] = useState<string | null>(currentUrl ?? null);
@@ -79,7 +80,8 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
     }
 
     try {
-      await onUploaded(url);
+      if (onUploadedPath) await onUploadedPath(path, url);
+      else await onUploaded(url);
       setPreview(url);
     } catch (callbackError) {
       // Évite de laisser un avatar orphelin si l’écriture du profil échoue.
