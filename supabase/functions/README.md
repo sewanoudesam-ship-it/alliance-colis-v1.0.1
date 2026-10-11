@@ -9,6 +9,22 @@ Les secrets de paiement restent exclusivement côté serveur Supabase et ne doiv
 | `automatic-order-fulfillment` | Active | Traitement normal du fulfillment après confirmation serveur |
 | `send-web-push` | Active | Envoi des notifications push natives |
 | `reject-kyc-and-notify` | Active | Refus KYC ou produit avec email obligatoire avant mise à jour du statut |
+| `send-kyc-status-email` | Active | Worker idempotent de la file email KYC via Resend |
+
+## Emails automatiques des nouveaux dossiers KYC
+
+La migration `20261011152000_add_kyc_email_queue.sql` réutilise `notification_logs` avec
+`channel = 'email'`. Un changement de statut de `kyc_cases` crée d'abord la notification
+interne et une ligne email `pending`, dans la même transaction. Le worker
+`send-kyc-status-email` traite ensuite la file par lots de 10, verrouille chaque ligne,
+utilise une clé d'idempotence Resend et réessaie jusqu'à cinq fois avant de marquer l'envoi
+en échec. Un problème Resend ne peut donc pas annuler une décision KYC déjà enregistrée.
+
+Le worker accepte un JWT d'administrateur pour les tests contrôlés et le service role JWT
+uniquement côté serveur pour une planification Supabase. Le service role ne doit jamais
+être placé dans le frontend, Git ou une migration. La planification doit être configurée
+dans le planificateur Edge Functions/Supabase avec ce secret serveur conservé dans le
+gestionnaire de secrets du projet.
 
 ## Refus KYC — email obligatoire
 
