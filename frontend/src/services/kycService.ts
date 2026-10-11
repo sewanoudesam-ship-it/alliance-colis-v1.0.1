@@ -50,7 +50,12 @@ export async function listKycCases(status: KycCaseStatus = "under_review"): Prom
 
 export async function reviewKycCase(caseId: string, decision: "approved" | "needs_correction" | "rejected", reason?: string): Promise<{ success: boolean; error?: string }> {
   const { error } = await supabase.rpc("review_kyc_case", { p_case_id: caseId, p_decision: decision, p_reason: reason?.trim() || null });
-  return error ? { success: false, error: error.message } : { success: true };
+  if (error) return { success: false, error: error.message };
+  // L'enregistrement de la décision reste acquis même si Resend est temporairement indisponible.
+  // Le worker reprend alors les lignes pending lors de sa prochaine exécution.
+  const { error: dispatchError } = await supabase.functions.invoke("send-kyc-status-email", { body: { source: "admin_review" } });
+  if (dispatchError) console.warn("reviewKycCase: email worker deferred", dispatchError.message);
+  return { success: true };
 }
 
 // Compatibilité avec les anciens composants administratifs pendant la migration.
