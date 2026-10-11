@@ -50,7 +50,7 @@ Cette fonction doit :
 6. enregistrer la référence fournisseur sans exposer de secret ;
 7. retourner uniquement l’état, la référence FeexPay et l’identifiant interne nécessaires au frontend.
 
-La confirmation du paiement doit être traitée par un endpoint serveur FeexPay dédié et idempotent. Le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
+La confirmation du paiement est traitée par `feexpay-webhook`, endpoint serveur idempotent. FeexPay envoie un POST JSON contenant notamment `reference`, `amount`, `status`, `callback_info` et `env`. Le webhook relit le statut réel auprès de FeexPay avant toute confirmation ; le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
 
 ## Secrets
 
@@ -70,9 +70,9 @@ Avant tout déploiement d’une fonction FeexPay :
 1. vérifier le schéma réel de `orders`, `payments` et `payment_status_history` ;
 2. vérifier le backup production ;
 3. tester l’idempotence et la validation du montant ;
-4. confirmer dans le compte FeexPay le mécanisme d’authentification du webhook ; tant qu’aucune signature ou clé de webhook n’est documentée/configurée, la fonction doit rester protégée et non déployée ;
+4. confirmer dans la documentation FeexPay le format POST et les champs du webhook ; FeexPay documente une validation serveur par référence, montant et relecture du statut fournisseur, sans header secret obligatoire ;
 5. déployer la fonction avec les secrets déjà configurés ;
 6. vérifier les logs sans afficher de secret ;
 7. réaliser un test sandbox contrôlé avant le live.
 
-Aucun ancien fournisseur de paiement n’est requis par le chemin V1.
+Pour Sandbox, utiliser `FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me`. Aucun ancien fournisseur de paiement n’est requis par le chemin V1.

@@ -10,30 +10,23 @@ function providerStatus(value: unknown): string {
   return typeof value === "string" ? value.trim().toUpperCase() : "UNKNOWN";
 }
 
-async function providerStatusIsConfirmed(reference: string): Promise<boolean> {
+async function getProviderStatus(reference: string): Promise<string | null> {
   const apiKey = Deno.env.get("FEEXPAY_API_KEY");
-  if (!apiKey) return false;
+  if (!apiKey) return null;
   const response = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${apiKey}` },
   });
-  if (!response.ok) return false;
+  if (!response.ok) return null;
   try {
     const body = await response.json() as Record<string, unknown>;
-    return ["SUCCESSFUL", "SUCCESS", "PAID"].includes(providerStatus(body.status));
+    return providerStatus(body.status);
   } catch {
-    return false;
+    return null;
   }
 }
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
-
-  const configuredSecret = Deno.env.get("FEEXPAY_WEBHOOK_SECRET");
-  const suppliedSecret = request.headers.get("x-feexpay-webhook-secret") ??
-    request.headers.get("x-webhook-secret");
-  if (!configuredSecret || !suppliedSecret || suppliedSecret !== configuredSecret) {
-    return json({ error: "unauthorized_webhook" }, 401);
-  }
 
   let payload: Record<string, unknown>;
   try {
@@ -62,6 +55,13 @@ Deno.serve(async (request) => {
   if (!payment) return json({ error: "payment_not_found" }, 404);
   if (Number(payment.amount) !== amount) return json({ error: "amount_mismatch" }, 409);
 
+  const callbackOrderId = typeof payload.callback_info === "string"
+    ? payload.callback_info
+    : typeof payload.order_id === "string" ? payload.order_id : null;
+  if (callbackOrderId && callbackOrderId !== payment.order_id) {
+    return json({ error: "order_mismatch" }, 409);
+  }
+
   const eventType = rawStatus || "UNKNOWN";
   const { data: webhook, error: webhookError } = await supabase
     .from("payment_webhooks")
@@ -82,8 +82,10 @@ Deno.serve(async (request) => {
   }
 
   if (["SUCCESSFUL", "SUCCESS", "PAID"].includes(rawStatus)) {
-    const confirmed = await providerStatusIsConfirmed(reference);
-    if (!confirmed) return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+    const confirmedStatus = await getProviderStatus(reference);
+    if (!confirmedStatus || !["SUCCESSFUL", "SUCCESS", "PAID"].includes(confirmedStatus)) {
+      return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+    }
 
     const { error: updateError } = await supabase
       .from("payments")
@@ -96,9 +98,17 @@ Deno.serve(async (request) => {
       .neq("status", "paid");
     if (updateError) return json({ error: "payment_confirmation_failed" }, 500);
   } else if (["FAILED", "FAILURE"].includes(rawStatus)) {
+    const confirmedStatus = await getProviderStatus(reference);
+    if (!confirmedStatus || !["FAILED", "FAILURE"].includes(confirmedStatus)) {
+      return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+    }
     const { error: updateError } = await supabase.from("payments").update({ status: "failed", provider_response: { provider: "feexpay", reference, status: rawStatus } }).eq("id", payment.id).neq("status", "paid");
     if (updateError) return json({ error: "payment_failure_update_failed" }, 500);
   } else if (["CANCELLED", "CANCELED"].includes(rawStatus)) {
+    const confirmedStatus = await getProviderStatus(reference);
+    if (!confirmedStatus || !["CANCELLED", "CANCELED"].includes(confirmedStatus)) {
+      return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+    }
     const { error: updateError } = await supabase.from("payments").update({ status: "cancelled", provider_response: { provider: "feexpay", reference, status: rawStatus } }).eq("id", payment.id).neq("status", "paid");
     if (updateError) return json({ error: "payment_cancellation_update_failed" }, 500);
   }
