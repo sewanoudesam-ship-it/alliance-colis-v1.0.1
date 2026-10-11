@@ -9,14 +9,23 @@ export type FeexPayPaymentResult = {
   error?: string;
 };
 
+export const FEEXPAY_NETWORKS = [
+  { value: "mtn_ci", label: "MTN Mobile Money", hint: "Numéro MTN Côte d’Ivoire" },
+  { value: "moov_ci", label: "Moov Money", hint: "Numéro Moov Côte d’Ivoire" },
+  { value: "orange_ci", label: "Orange Money", hint: "Numéro Orange Côte d’Ivoire" },
+  { value: "wave_ci", label: "Wave", hint: "Numéro Wave Côte d’Ivoire" },
+] as const;
+
+export type FeexPayNetwork = typeof FEEXPAY_NETWORKS[number]["value"];
+
 /**
  * Demande au serveur de créer ou réutiliser un paiement FeexPay d'une commande
  * en attente. Aucun montant, secret ou token fournisseur n'est envoyé par
  * le navigateur.
  */
-export async function createFeexPayPayment(orderId: string): Promise<FeexPayPaymentResult> {
+export async function createFeexPayPayment(orderId: string, network: FeexPayNetwork): Promise<FeexPayPaymentResult> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-payment", {
-    body: { order_id: orderId },
+    body: { order_id: orderId, network },
   });
 
   if (error) {

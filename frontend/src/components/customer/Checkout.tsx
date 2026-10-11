@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { checkoutCart, type CheckoutOrder } from "../../services/orderService";
-import { createFeexPayPayment } from "../../services/paymentService";
+import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
 
@@ -19,6 +19,7 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +57,7 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
 
     setProcessing(true);
     setError(null);
-    const payment = await createFeexPayPayment(createdOrder.id);
+    const payment = await createFeexPayPayment(createdOrder.id, paymentNetwork);
     setProcessing(false);
     if (!payment.success) {
       setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Vous pouvez réessayer.");
@@ -117,6 +118,23 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
                 <strong>{formatFCFA(createdOrder.total_amount)}</strong>
               </div>
               <p className="ac-text-sm ac-mb-8">Commande #{createdOrder.id.slice(0, 8).toUpperCase()} enregistrée en attente de paiement.</p>
+              <div className="ac-field ac-mb-8">
+                <label className="ac-label" htmlFor="payment-network">Opérateur Mobile Money</label>
+                <select
+                  id="payment-network"
+                  className="ac-input"
+                  value={paymentNetwork}
+                  onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)}
+                  disabled={processing}
+                >
+                  {FEEXPAY_NETWORKS.map((network) => (
+                    <option key={network.value} value={network.value}>{network.label}</option>
+                  ))}
+                </select>
+                <span className="ac-help-text">
+                  {FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à cet opérateur.
+                </span>
+              </div>
               <div className="ac-alert ac-alert--info ac-mb-8">
                 La demande FeexPay est envoyée de façon sécurisée. Le statut final sera confirmé par le serveur via FeexPay.
               </div>
