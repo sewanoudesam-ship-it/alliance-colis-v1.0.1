@@ -40,9 +40,14 @@ export default function OrderTracking({ userId }: Props) {
     setSearchError(null);
     const value = orderId.trim();
     if (!value) return;
-    const order = await getCustomerOrder(userId, value);
+    // L’interface affiche volontairement les 8 premiers caractères de l’UUID
+    // (ex. #EBFD5ACD). Résoudre d’abord cet identifiant dans la liste chargée
+    // évite d’envoyer un UUID tronqué à Supabase.
+    const normalized = value.replace(/^#/, "").replace(/\s/g, "").toLowerCase();
+    const shortMatch = orders.find((candidate) => candidate.id.replace(/-/g, "").toLowerCase().startsWith(normalized));
+    const order = shortMatch ?? (normalized.length >= 32 ? await getCustomerOrder(userId, value.replace(/^#/, "")) : null);
     if (!order) {
-      setSearchError("Aucune commande trouvée pour cet identifiant.");
+      setSearchError("Aucune commande trouvée. Utilisez l’identifiant affiché, par exemple #EBFD5ACD, ou l’UUID complet.");
       return;
     }
     openOrder(order);
@@ -106,11 +111,11 @@ export default function OrderTracking({ userId }: Props) {
   return (
     <div>
       <h1 className="ac-page-title">Suivi commande</h1>
-      <p className="ac-page-subtitle">Retrouvez vos commandes. L'identifiant complet est accepté pour une recherche directe.</p>
+      <p className="ac-page-subtitle">Retrouvez vos commandes. Recherchez avec l’identifiant affiché, par exemple #EBFD5ACD, ou avec l’UUID complet.</p>
 
       <div className="ac-card ac-card--pad ac-mb-8">
         <div className="ac-input-group">
-          <input className="ac-input" placeholder="Identifiant UUID de commande" value={orderId} onChange={(e) => setOrderId(e.target.value)} />
+          <input className="ac-input" placeholder="#EBFD5ACD ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} />
           <button className="ac-btn ac-btn--dark" style={{ width: "auto" }} onClick={handleSearchOrder}>Rechercher</button>
         </div>
         {searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }}>{searchError}</p>}
