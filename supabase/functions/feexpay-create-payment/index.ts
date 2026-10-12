@@ -112,27 +112,50 @@ Deno.serve(async (request) => {
   if (existing?.status === "paid") {
     return json({ success: true, status: "paid", payment_id: existing.id, reference: existing.transaction_reference });
   }
-  if (existing?.status === "pending" && existing.transaction_reference) {
+  if (["pending", "processing"].includes(String(existing?.status)) && existing?.transaction_reference) {
+    if (await providerStatusIsConfirmed(apiKey, existing.transaction_reference)) {
+      const { error: confirmationError } = await supabase
+        .from("payments")
+        .update({
+          status: "paid",
+          paid_at: new Date().toISOString(),
+          provider_response: { provider: "feexpay", reference: existing.transaction_reference, status: "SUCCESSFUL", reconciled_by: "create_payment_retry" },
+        })
+        .eq("id", existing.id)
+        .neq("status", "paid");
+      if (confirmationError) return json({ error: "payment_confirmation_failed" }, 500);
+      return json({ success: true, status: "paid", payment_id: existing.id, reference: existing.transaction_reference });
+    }
     return json({ success: true, status: "pending", payment_id: existing.id, reference: existing.transaction_reference });
   }
 
   const amount = Number(order.total_amount);
   if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: "invalid_order_amount" }, 500);
 
-  const { data: payment, error: paymentError } = await supabase
-    .from("payments")
-    .insert({
-      order_id: orderId,
-      user_id: user.id,
-      provider: "feexpay",
-      amount,
-      status: "pending",
-      payment_method: network,
-      provider_response: { provider: "feexpay", network },
-    })
-    .select("id")
-    .single();
-  if (paymentError || !payment) return json({ error: "payment_create_failed" }, 500);
+  let paymentId = existing?.id ?? null;
+  if (paymentId && ["pending", "processing"].includes(String(existing?.status))) {
+    const { error: resetError } = await supabase
+      .from("payments")
+      .update({ status: "pending", payment_method: network, provider_response: { provider: "feexpay", network } })
+      .eq("id", paymentId);
+    if (resetError) return json({ error: "payment_prepare_failed" }, 500);
+  } else {
+    const { data: payment, error: paymentError } = await supabase
+      .from("payments")
+      .insert({
+        order_id: orderId,
+        user_id: user.id,
+        provider: "feexpay",
+        amount,
+        status: "pending",
+        payment_method: network,
+        provider_response: { provider: "feexpay", network },
+      })
+      .select("id")
+      .single();
+    if (paymentError || !payment) return json({ error: "payment_create_failed" }, 500);
+    paymentId = payment.id;
+  }
 
   const providerResponse = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/requesttopay/${network}`, {
     method: "POST",
@@ -171,12 +194,12 @@ Deno.serve(async (request) => {
       status: finalStatus,
       provider_response: { provider: "feexpay", network, status: providerBody.status ?? null, reference },
     })
-    .eq("id", payment.id);
+    .eq("id", paymentId);
   if (updateError) return json({ error: "payment_update_failed" }, 500);
 
   if (!providerResponse.ok || !reference) {
-    return json({ success: false, error: "feexpay_request_failed", payment_id: payment.id }, 502);
+    return json({ success: false, error: "feexpay_request_failed", payment_id: paymentId }, 502);
   }
 
-  return json({ success: true, status: finalStatus, payment_id: payment.id, reference });
+  return json({ success: true, status: finalStatus, payment_id: paymentId, reference });
 });

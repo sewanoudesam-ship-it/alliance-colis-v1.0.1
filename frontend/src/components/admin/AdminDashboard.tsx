@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getKycSignedUrl, listKycCases, reviewKycCase } from "../../services/kycService";
+import { getKycSignedUrl, listKycCases, reviewAdminKyc, type AdminKycItem } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listProfiles, adminSetRole } from "../../services/profileService";
@@ -8,14 +8,14 @@ import { listAllActiveDeliveries } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
-import type { KycCase, Shop, Product, Profile, Delivery, UserRole, Order } from "../../types";
+import type { Shop, Product, Profile, Delivery, UserRole, Order } from "../../types";
 
 type Tab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 export default function AdminDashboard() {
   const [tab, setTab] = useState<Tab>("overview");
-  const [kyc, setKyc] = useState<KycCase[]>([]);
+  const [kyc, setKyc] = useState<AdminKycItem[]>([]);
   const [shops, setShops] = useState<Shop[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -73,22 +73,22 @@ export default function AdminDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  async function handleApproveKyc(doc: KycCase) {
+  async function handleApproveKyc(doc: AdminKycItem) {
     setBusyId(doc.id);
-    const result = await reviewKycCase(doc.id, "approved");
+    const result = await reviewAdminKyc(doc, "approved");
     setBusyId(null);
     if (!result.success) { flashError(result.error ?? "Échec de la validation KYC."); return; }
     flashSuccess(`Dossier ${doc.requested_role === "seller" ? "vendeur" : "coursier"} validé avec succès.`);
     refresh();
   }
 
-  async function handleRejectKyc(doc: KycCase) {
+  async function handleRejectKyc(doc: AdminKycItem) {
     if (!rejectComment.trim()) {
       flashError("Le motif du refus est obligatoire : il sera envoyé directement à l'utilisateur par email.");
       return;
     }
     setBusyId(doc.id);
-    const result = await reviewKycCase(doc.id, "needs_correction", rejectComment);
+    const result = await reviewAdminKyc(doc, "needs_correction", rejectComment);
     setBusyId(null);
     setRejectingId(null);
     setRejectComment("");
@@ -170,14 +170,14 @@ export default function AdminDashboard() {
         <div className="ac-list">
           {kyc.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🪪</div><div className="ac-empty__title">Aucune demande en attente</div></div>}
           {kyc.map((doc) => (
-              <div key={doc.id} className="ac-card ac-card--pad">
-              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span></div>
-              <p className="ac-text-sm ac-mb-8">{doc.documents?.length ?? 0} pièce(s) · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
-              <div className="ac-flex ac-gap-8 ac-flex-wrap">{(doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
+              <div key={`${doc.source}-${doc.id}`} className="ac-card ac-card--pad">
+              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span>{doc.source === "legacy" && <span className="ac-badge ac-badge--neutral">Dossier historique</span>}</div></div>
+              <p className="ac-text-sm ac-mb-8">{doc.source === "legacy" ? "1 pièce" : `${doc.documents?.length ?? 0} pièce(s)`} · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
+              <div className="ac-flex ac-gap-8 ac-flex-wrap">{doc.source === "legacy" ? <a className="ac-badge ac-badge--neutral" href={doc.legacyDocument.document_url} target="_blank" rel="noreferrer">Voir {doc.legacyDocument.document_type} ↗</a> : (doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
               {rejectingId === doc.id ? (
                 <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : il sera envoyé à l'utilisateur par email" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Refuser et envoyer l'email</button></div></div>
               ) : (
-                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Demander une correction</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
+                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>{doc.source === "legacy" ? "Refuser" : "Demander une correction"}</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
               )}
             </div>
           ))}

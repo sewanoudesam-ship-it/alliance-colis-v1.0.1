@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listCustomerOrders, getCustomerOrder } from "../../services/orderService";
+import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -22,6 +23,9 @@ export default function OrderTracking({ userId }: Props) {
   const [delivery, setDelivery] = useState<Delivery | null | undefined>(undefined);
   const [orderId, setOrderId] = useState("");
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
 
   useEffect(() => {
     listCustomerOrders(userId).then((data) => {
@@ -32,8 +36,32 @@ export default function OrderTracking({ userId }: Props) {
 
   async function openOrder(order: Order) {
     setSelected(order);
+    setPaymentError(null);
     setDelivery(undefined);
     setDelivery(await getDeliveryByOrder(order.id));
+  }
+
+  async function resumePayment() {
+    if (!selected) return;
+    setPaymentBusy(true);
+    setPaymentError(null);
+    const result = await createFeexPayPayment(selected.id, paymentNetwork);
+    if (!result.success) {
+      setPaymentError(result.error ?? "Impossible d'initier le paiement. Vous pouvez réessayer.");
+      setPaymentBusy(false);
+      return;
+    }
+    let refreshed = await getCustomerOrder(userId, selected.id);
+    for (let attempt = 0; attempt < 6 && refreshed?.status === "payment_pending"; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+      refreshed = await getCustomerOrder(userId, selected.id);
+    }
+    if (refreshed) {
+      setSelected(refreshed);
+      setOrders((current) => current.map((order) => order.id === refreshed!.id ? refreshed! : order));
+      if (refreshed.status === "payment_pending") setPaymentError("Demande envoyée. Validez le paiement sur votre téléphone, puis relancez la vérification si nécessaire.");
+    }
+    setPaymentBusy(false);
   }
 
   async function handleSearchOrder() {
@@ -84,6 +112,23 @@ export default function OrderTracking({ userId }: Props) {
             <span>{formatDateShort(selected.created_at)}</span>
           </div>
         </div>
+
+        {["payment_pending", "pending"].includes(selected.status) && (
+          <div className="ac-card ac-card--pad ac-mb-8">
+            <h3 className="ac-mb-8">Finaliser le paiement</h3>
+            <p className="ac-text-sm ac-mb-8">Cette commande est bien enregistrée. Choisissez votre opérateur pour reprendre le paiement sans recréer la commande.</p>
+            <div className="ac-field ac-mb-8">
+              <label className="ac-label" htmlFor="tracking-payment-network">Opérateur Mobile Money</label>
+              <select id="tracking-payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={paymentBusy}>
+                {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
+              </select>
+            </div>
+            {paymentError && <div className="ac-alert ac-alert--danger ac-mb-8">{paymentError}</div>}
+            <button className="ac-btn ac-btn--primary" disabled={paymentBusy} onClick={() => void resumePayment()}>
+              {paymentBusy ? "Initialisation sécurisée…" : `Payer ${formatFCFA(selected.total_amount)}`}
+            </button>
+          </div>
+        )}
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && (

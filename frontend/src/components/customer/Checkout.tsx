@@ -37,27 +37,22 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
     setStep("payment");
   }
 
-  async function confirmServerOrder() {
-    setProcessing(true);
-    setError(null);
-    const result = await checkoutCart(address, phone, notes);
-    setProcessing(false);
-    if (!result.success || !result.order) {
-      setError(result.error ?? "Impossible de créer la commande.");
-      return;
-    }
-    setCreatedOrder(result.order);
-  }
-
   async function handlePay() {
-    if (!createdOrder) {
-      await confirmServerOrder();
-      return;
-    }
-
     setProcessing(true);
     setError(null);
-    const payment = await createFeexPayPayment(createdOrder.id, paymentNetwork);
+    let order = createdOrder;
+    if (!order) {
+      const result = await checkoutCart(address, phone, notes);
+      if (!result.success || !result.order) {
+        setProcessing(false);
+        setError(result.error ?? "Impossible de créer la commande.");
+        return;
+      }
+      order = result.order;
+      setCreatedOrder(order);
+    }
+
+    const payment = await createFeexPayPayment(order.id, paymentNetwork);
     setProcessing(false);
     if (!payment.success) {
       setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Vous pouvez réessayer.");
@@ -100,7 +95,7 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
             <>
               <p className="ac-text-sm ac-mb-8">Validez d’abord votre panier. Le serveur vérifiera le stock et retournera le montant exact de la commande.</p>
               <button className="ac-btn ac-btn--primary" disabled={processing} onClick={handlePay}>
-                {processing ? "Validation sécurisée…" : "Vérifier la commande"}
+                {processing ? "Création et paiement sécurisés…" : "Créer la commande et payer"}
               </button>
             </>
           ) : (
