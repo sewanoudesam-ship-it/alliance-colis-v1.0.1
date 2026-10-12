@@ -1,15 +1,88 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const corsHeaders = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
-function json(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } }); }
-function escapeHtml(value: string) { return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character] ?? character)); }
-function roleLabel(value: string | undefined) { return value === "seller" ? "vendeur" : "coursier"; }
-function isAnonJwt(token: string) { try { const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))); return payload?.role === "anon"; } catch { return false; } }
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[character] ?? character));
+}
+
+function roleLabel(value: string | undefined) {
+  return value === "seller" ? "Vendeur" : "Coursier";
+}
+
+function isAnonJwt(token: string) {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return payload?.role === "anon";
+  } catch {
+    return false;
+  }
+}
 
 type QueueItem = { id: string; user_id: string; notification_id: string; attempt_count: number };
-
 type Notification = { title?: string; message?: string; reference_id?: string };
+type KycCase = { requested_role?: string; status?: string };
+type EmailContent = { subject: string; text: string; html: string };
+
+function buildEmailContent(
+  name: string,
+  role: string,
+  status: string | undefined,
+  adminMessage: string,
+): EmailContent {
+  const safeName = name || "Bonjour";
+  const roleText = roleLabel(role);
+  const signoffText = "Cordialement,\nL’équipe Alliance Colis\ncontact@alliancecolis.com";
+  const signoffHtml = "Cordialement,<br><strong>L’équipe Alliance Colis</strong><br><a href=\"mailto:contact@alliancecolis.com\">contact@alliancecolis.com</a>";
+  const portalText = "🌐 https://www.alliancecolis.com";
+  const portalHtml = "<p>🌐 <a href=\"https://www.alliancecolis.com\">www.alliancecolis.com</a></p>";
+
+  if (status === "approved") {
+    const subject = `🎉 Bienvenue chez Alliance Colis — votre dossier KYC est approuvé`;
+    const text = `${safeName},\n\n🎉 Félicitations et bienvenue dans la communauté des collaborateurs Alliance Colis !\n\nVotre dossier KYC a été officiellement approuvé par notre administration.\n\n👤 Rôle activé : ${roleText}\n\nVous pouvez maintenant accéder à votre espace professionnel pour gérer votre activité, tout en conservant vos fonctionnalités habituelles de client : accueil, marketplace, panier et suivi des commandes.\n\n🚀 Nous sommes heureux de vous compter parmi nos collaborateurs.\n\nConnectez-vous à Alliance Colis pour commencer votre activité :\n${portalText}\n\n${signoffText}`;
+    const html = `<p>${escapeHtml(safeName)},</p><p>🎉 <strong>Félicitations et bienvenue dans la communauté des collaborateurs Alliance Colis !</strong></p><p>Votre dossier KYC a été <strong>officiellement approuvé</strong> par notre administration.</p><p>👤 <strong>Rôle activé :</strong> ${escapeHtml(roleText)}</p><p>Vous pouvez maintenant accéder à votre espace professionnel pour gérer votre activité, tout en conservant vos fonctionnalités habituelles de client : accueil, marketplace, panier et suivi des commandes.</p><p>🚀 Nous sommes heureux de vous compter parmi nos collaborateurs.</p>${portalHtml}<p>${signoffHtml}</p>`;
+    return { subject, text, html };
+  }
+
+  if (status === "needs_correction" || status === "rejected") {
+    const subject = `😔 Action nécessaire — votre dossier KYC doit être corrigé`;
+    const reason = adminMessage || "L’administration demande une correction de votre dossier KYC.";
+    const text = `${safeName},\n\n😔 Nous sommes désolés, mais votre dossier KYC n’a pas pu être approuvé lors de cette vérification.\n\n👤 Rôle concerné : ${roleText}\n\n📝 Motif communiqué par l’administration :\n${reason}\n\n✅ Vous pouvez corriger les éléments indiqués et soumettre à nouveau votre dossier pour le même rôle.\n\n🔒 Cette décision ne supprime pas vos droits de client.\n\nConnectez-vous à Alliance Colis pour corriger votre dossier :\n${portalText}\n\n${signoffText}`;
+    const html = `<p>${escapeHtml(safeName)},</p><p>😔 Nous sommes désolés, mais votre dossier KYC n’a pas pu être approuvé lors de cette vérification.</p><p>👤 <strong>Rôle concerné :</strong> ${escapeHtml(roleText)}</p><p>📝 <strong>Motif communiqué par l’administration :</strong></p><blockquote>${escapeHtml(reason).replaceAll("\n", "<br>")}</blockquote><p>✅ Vous pouvez corriger les éléments indiqués et soumettre à nouveau votre dossier pour le même rôle.</p><p>🔒 Cette décision ne supprime pas vos droits de client.</p>${portalHtml}<p>${signoffHtml}</p>`;
+    return { subject, text, html };
+  }
+
+  if (status === "submitted" || status === "under_review") {
+    const subject = `⏳ Votre dossier KYC est en cours d’examen`;
+    const text = `${safeName},\n\n📥 Nous avons bien reçu votre dossier KYC.\n\n⏳ Votre demande pour le rôle « ${roleText} » est actuellement en cours d’examen par l’administration Alliance Colis.\n\nNotre équipe vous informera dès qu’une décision aura été prise.\n\nMerci pour votre confiance.\n\n${signoffText}`;
+    const html = `<p>${escapeHtml(safeName)},</p><p>📥 Nous avons bien reçu votre dossier KYC.</p><p>⏳ Votre demande pour le rôle « <strong>${escapeHtml(roleText)}</strong> » est actuellement en cours d’examen par l’administration Alliance Colis.</p><p>Notre équipe vous informera dès qu’une décision aura été prise.</p><p>Merci pour votre confiance.</p><p>${signoffHtml}</p>`;
+    return { subject, text, html };
+  }
+
+  const subject = `📩 Mise à jour de votre dossier KYC Alliance Colis`;
+  const message = adminMessage || "Votre dossier KYC a été mis à jour.";
+  const text = `${safeName},\n\n📩 ${message}\n\n👤 Rôle concerné : ${roleText}\n\nConnectez-vous à Alliance Colis pour consulter l’état de votre dossier.\n${portalText}\n\n${signoffText}`;
+  const html = `<p>${escapeHtml(safeName)},</p><p>📩 ${escapeHtml(message)}</p><p>👤 <strong>Rôle concerné :</strong> ${escapeHtml(roleText)}</p>${portalHtml}<p>${signoffHtml}</p>`;
+  return { subject, text, html };
+}
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -37,27 +110,41 @@ Deno.serve(async (request) => {
   const { data: pending, error: pendingError } = await adminClient.rpc("claim_pending_kyc_email_logs", { p_limit: 10 });
   if (pendingError) return json({ error: "queue_read_failed" }, 500);
 
-  let sent = 0; let failed = 0;
+  let sent = 0;
+  let failed = 0;
   for (const item of (pending ?? []) as QueueItem[]) {
     const attempt = item.attempt_count ?? 1;
     const { data: notification } = await adminClient.from("notifications").select("title, message, reference_id").eq("id", item.notification_id).maybeSingle() as { data: Notification | null };
     const { data: recipient } = await adminClient.from("profiles").select("email, full_name").eq("id", item.user_id).maybeSingle();
-    const { data: kycCase } = notification?.reference_id ? await adminClient.from("kyc_cases").select("requested_role").eq("id", notification.reference_id).maybeSingle() : { data: null };
+    const { data: kycCase } = notification?.reference_id
+      ? await adminClient.from("kyc_cases").select("requested_role, status").eq("id", notification.reference_id).maybeSingle() as { data: KycCase | null }
+      : { data: null as KycCase | null };
     const email = recipient?.email?.trim();
     if (!email) {
       await adminClient.from("notification_logs").update({ status: "failed", error_message: "recipient_email_missing", locked_at: null }).eq("id", item.id);
-      failed += 1; continue;
+      failed += 1;
+      continue;
     }
 
-    const subject = `Alliance Colis — ${notification?.title ?? "Mise à jour de votre dossier KYC"}`;
-    const message = notification?.message ?? "Votre dossier KYC a été mis à jour.";
-    const greeting = recipient?.full_name?.trim() || "Bonjour";
-    const text = `${greeting},\n\n${message}\n\nRôle concerné : ${roleLabel(kycCase?.requested_role)}.\n\nConnectez-vous à Alliance Colis pour consulter votre dossier et, si nécessaire, le resoumettre.\n\nCordialement,\nAlliance Colis\ncontact@alliancecolis.com`;
-    const html = `<p>${escapeHtml(greeting)},</p><p>${escapeHtml(message)}</p><p><strong>Rôle concerné :</strong> ${escapeHtml(roleLabel(kycCase?.requested_role))}</p><p>Connectez-vous à Alliance Colis pour consulter votre dossier et, si nécessaire, le resoumettre.</p><p>Cordialement,<br>Alliance Colis<br><a href="mailto:contact@alliancecolis.com">contact@alliancecolis.com</a></p>`;
-    const response = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${resendApiKey}`, "Content-Type": "application/json", "Idempotency-Key": `alliance-kyc-${item.notification_id}` }, body: JSON.stringify({ from: fromEmail, to: [email], subject, text, html }) });
+    const content = buildEmailContent(
+      recipient?.full_name?.trim() || "Bonjour",
+      kycCase?.requested_role ?? "courier",
+      kycCase?.status,
+      notification?.message?.trim() ?? "",
+    );
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendApiKey}`,
+        "Content-Type": "application/json",
+        "Idempotency-Key": `alliance-kyc-${item.notification_id}`,
+      },
+      body: JSON.stringify({ from: fromEmail, to: [email], subject: content.subject, text: content.text, html: content.html }),
+    });
     const body = await response.text();
     if (response.ok) {
-      let providerReference: string | null = null; try { providerReference = JSON.parse(body)?.id ?? null; } catch { /* provider response */ }
+      let providerReference: string | null = null;
+      try { providerReference = JSON.parse(body)?.id ?? null; } catch { /* provider response */ }
       await adminClient.from("notification_logs").update({ status: "sent", provider_reference: providerReference, sent_at: new Date().toISOString(), error_message: null, locked_at: null }).eq("id", item.id);
       sent += 1;
     } else {
@@ -66,5 +153,6 @@ Deno.serve(async (request) => {
       failed += 1;
     }
   }
+
   return json({ success: true, processed: (pending ?? []).length, sent, failed });
 });
