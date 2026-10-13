@@ -29,14 +29,17 @@ export async function listCourierHistory(courierId: string): Promise<Delivery[]>
   return (data ?? []) as Delivery[];
 }
 
-/** Mise à jour opérationnelle, sans possibilité de modifier un paiement. */
+/** Mise à jour opérationnelle via un RPC qui impose le propriétaire et la transition. */
 export async function updateDeliveryStatus(deliveryId: string, status: DeliveryStatus): Promise<boolean> {
-  const patch: { status: DeliveryStatus; picked_up_at?: string; delivered_at?: string } = { status };
-  if (status === "picked_up") patch.picked_up_at = new Date().toISOString();
-  if (status === "delivered") patch.delivered_at = new Date().toISOString();
-
-  const { error } = await supabase.from("deliveries").update(patch).eq("id", deliveryId);
-  return !error;
+  const { data, error } = await supabase.rpc("courier_update_delivery_status", {
+    p_delivery_id: deliveryId,
+    p_status: status,
+  });
+  if (error) {
+    console.error("updateDeliveryStatus:", error.message);
+    return false;
+  }
+  return data === true;
 }
 
 /** Suivi client : une livraison est rattachée directement à une commande. */
