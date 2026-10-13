@@ -70,3 +70,15 @@ export async function listAllActiveDeliveries(): Promise<Delivery[]> {
   }
   return (data ?? []) as Delivery[];
 }
+
+export async function assignDeliveryCourier(deliveryId: string, courierId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc("admin_assign_delivery_courier", {
+    p_delivery_id: deliveryId,
+    p_courier_id: courierId,
+  });
+  if (error) {
+    console.error("assignDeliveryCourier:", error.message);
+    return false;
+  }
+  return data === true;
+}

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { getShopByOwner } from "../../services/shopService";
 import { listShopProducts, updateProductStatus, submitProductForReview, deleteProduct } from "../../services/productService";
-import { listShopOrders, updateOrderStatus } from "../../services/orderService";
+import { listShopOrders, listShopPreparations, markPreparationReady, updateOrderStatus } from "../../services/orderService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
 import Toast from "../shared/Toast";
-import type { Shop, Product, Order, Wallet } from "../../types";
+import type { Shop, Product, Order, ShopPreparation, Wallet } from "../../types";
 import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
 
@@ -27,6 +27,7 @@ export default function SellerDashboard({ userId }: Props) {
   const [tab, setTab] = useState<Tab>("products");
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [preparations, setPreparations] = useState<ShopPreparation[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
   const [addingProduct, setAddingProduct] = useState(false);
@@ -70,7 +71,12 @@ export default function SellerDashboard({ userId }: Props) {
   useEffect(() => {
     if (!shop) return;
     if (tab === "products") listShopProducts(shop.id).then(setProducts);
-    if (tab === "orders") listShopOrders(shop.id).then(setOrders);
+    if (tab === "orders") {
+      Promise.all([listShopOrders(shop.id), listShopPreparations(shop.id)]).then(([shopOrders, shopPreparations]) => {
+        setOrders(shopOrders);
+        setPreparations(shopPreparations);
+      });
+    }
     if (tab === "wallet") {
       getWallet(userId).then((w) => {
         setWallet(w);
@@ -129,6 +135,19 @@ export default function SellerDashboard({ userId }: Props) {
     }
     flashSuccess(`Commande #${order.id.slice(0, 8).toUpperCase()} mise à jour.`);
     listShopOrders(shop.id).then(setOrders);
+  }
+
+  async function handlePreparationReady(preparation: ShopPreparation) {
+    if (!shop) return;
+    setBusyId(preparation.id);
+    const ok = await markPreparationReady(preparation.id);
+    setBusyId(null);
+    if (!ok) {
+      flashError("Impossible de confirmer la préparation. Actualisez puis réessayez.");
+      return;
+    }
+    flashSuccess("Préparation déclarée prête au dépôt. Le fulfillment va poursuivre le traitement.");
+    listShopPreparations(shop.id).then(setPreparations);
   }
 
   if (shop === undefined) return <div className="ac-skeleton" style={{ height: 200 }} />;
@@ -227,16 +246,28 @@ export default function SellerDashboard({ userId }: Props) {
                   {ORDER_STATUS_LABELS[o.status]}
                 </span>
               ) : (
-                <select
-                  className="ac-select"
-                  value={o.status}
-                  disabled={busyId === o.id}
-                  onChange={(e) => handleOrderStatus(o, e.target.value as Order["status"])}
-                >
-                  {SELLER_EDITABLE_STATUSES.map((value) => (
-                    <option key={value} value={value}>{ORDER_STATUS_LABELS[value]}</option>
+                <>
+                  <select
+                    className="ac-select"
+                    value={o.status}
+                    disabled={busyId === o.id}
+                    onChange={(e) => handleOrderStatus(o, e.target.value as Order["status"])}
+                  >
+                    {SELLER_EDITABLE_STATUSES.map((value) => (
+                      <option key={value} value={value}>{ORDER_STATUS_LABELS[value]}</option>
+                    ))}
+                  </select>
+                  {preparations.filter((preparation) => preparation.order_id === o.id).map((preparation) => (
+                    <button
+                      key={preparation.id}
+                      className="ac-btn ac-btn--primary ac-btn--sm"
+                      disabled={busyId === preparation.id || !["pending", "preparing"].includes(preparation.status)}
+                      onClick={() => void handlePreparationReady(preparation)}
+                    >
+                      {preparation.status === "ready" ? "Prêt au dépôt" : "Marquer prêt au dépôt"}
+                    </button>
                   ))}
-                </select>
+                </>
               )}
             </div>
           ))}
