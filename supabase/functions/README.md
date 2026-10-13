@@ -56,6 +56,20 @@ vérifiés dans Resend avant tout test réel. Les deux secrets ont été configu
 Supabase production le 10 octobre 2026 ; leurs valeurs restent confidentielles et ne
 figurent ni dans Git ni dans le frontend.
 
+## Déclencheurs Web Push et fulfillment
+
+Les appels internes déclenchés par la base n'utilisent pas `service_role` dans les
+définitions de triggers. Les fonctions `send-web-push` et
+`automatic-order-fulfillment` vérifient respectivement les secrets Edge Functions
+`ALLIANCE_WEB_PUSH_TRIGGER_TOKEN` et `ALLIANCE_FULFILLMENT_TRIGGER_TOKEN` via l'en-tête
+`x-trigger-token`.
+
+Les mêmes valeurs sont conservées dans Vault sous les noms
+`alliance_web_push_trigger_token` et `alliance_fulfillment_trigger_token`. Les wrappers
+SQL `trigger_send_web_push` et `trigger_automatic_order_fulfillment` lisent Vault au
+runtime et envoient le payload via `net.http_post`. Les valeurs ne doivent apparaître
+ni dans Git, ni dans une migration, ni dans la définition d'un trigger.
+
 ## Paiement V1 — FeexPay
 
 Le frontend appelle la fonction suivante pour créer ou réutiliser une facture :

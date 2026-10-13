@@ -7,9 +7,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 });
 
 function isAuthorized(request: Request): boolean {
-  const expected = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const authorization = request.headers.get("authorization") ?? "";
-  return Boolean(expected && authorization === `Bearer ${expected}`);
+  const expected = Deno.env.get("ALLIANCE_WEB_PUSH_TRIGGER_TOKEN")?.trim();
+  const supplied = request.headers.get("x-trigger-token")?.trim() ?? "";
+  return Boolean(expected && supplied && supplied === expected);
 }
 
 function safePath(value: unknown): string {
