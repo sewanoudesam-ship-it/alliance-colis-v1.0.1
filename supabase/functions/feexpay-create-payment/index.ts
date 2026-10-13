@@ -157,19 +157,29 @@ Deno.serve(async (request) => {
     paymentId = payment.id;
   }
 
-  const providerResponse = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/requesttopay/${network}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      shop: shopId,
-      amount,
-      phoneNumber: Number(phoneNumber),
-      callback_info: orderId,
-    }),
-  });
+  let providerResponse: Response;
+  try {
+    providerResponse = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/requesttopay/${network}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        shop: shopId,
+        amount,
+        phoneNumber: Number(phoneNumber),
+        callback_info: orderId,
+      }),
+    });
+  } catch (error) {
+    console.error("feexpay_network_error", error);
+    await supabase
+      .from("payments")
+      .update({ status: "failed", provider_response: { provider: "feexpay", network, error: "provider_unreachable" } })
+      .eq("id", paymentId);
+    return json({ error: "feexpay_unreachable", payment_id: paymentId }, 502);
+  }
 
   let providerBody: Record<string, unknown> = {};
   try {
@@ -181,7 +191,7 @@ Deno.serve(async (request) => {
 
   const reference = typeof providerBody.reference === "string" ? providerBody.reference : null;
   const status = providerStatus(providerBody.status);
-  const mappedStatus = status === "FAILED" ? "failed" : "pending";
+  const mappedStatus = ["FAILED", "FAILURE"].includes(status) ? "failed" : "pending";
   const confirmed = reference && ["SUCCESSFUL", "SUCCESS", "PAID"].includes(status)
     ? await providerStatusIsConfirmed(apiKey, reference)
     : false;
@@ -192,13 +202,14 @@ Deno.serve(async (request) => {
     .update({
       transaction_reference: reference,
       status: finalStatus,
-      provider_response: { provider: "feexpay", network, status: providerBody.status ?? null, reference },
+      paid_at: finalStatus === "paid" ? new Date().toISOString() : null,
+      provider_response: { provider: "feexpay", network, status: providerBody.status ?? null, reference, http_status: providerResponse.status },
     })
     .eq("id", paymentId);
   if (updateError) return json({ error: "payment_update_failed" }, 500);
 
   if (!providerResponse.ok || !reference) {
-    return json({ success: false, error: "feexpay_request_failed", payment_id: paymentId }, 502);
+    return json({ success: false, error: "feexpay_request_failed", payment_id: paymentId, provider_status: providerResponse.status }, 502);
   }
 
   return json({ success: true, status: finalStatus, payment_id: paymentId, reference });
