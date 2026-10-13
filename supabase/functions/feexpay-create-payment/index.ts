@@ -62,9 +62,9 @@ Deno.serve(async (request) => {
   const user = await authenticatedUser(request);
   if (!user) return json({ error: "unauthorized" }, 401);
 
-  const apiKey = Deno.env.get("FEEXPAY_API_KEY");
-  const shopId = Deno.env.get("FEEXPAY_SHOP_ID");
-  const defaultNetwork = Deno.env.get("FEEXPAY_NETWORK") ?? "mtn_ci";
+  const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
+  const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
+  const defaultNetwork = Deno.env.get("FEEXPAY_NETWORK")?.trim() ?? "mtn_ci";
   if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(defaultNetwork)) {
     return json({ error: "feexpay_not_configured" }, 503);
   }
@@ -191,7 +191,7 @@ Deno.serve(async (request) => {
 
   const reference = typeof providerBody.reference === "string" ? providerBody.reference : null;
   const status = providerStatus(providerBody.status);
-  const mappedStatus = ["FAILED", "FAILURE"].includes(status) ? "failed" : "pending";
+  const mappedStatus = !providerResponse.ok || ["FAILED", "FAILURE"].includes(status) ? "failed" : "pending";
   const confirmed = reference && ["SUCCESSFUL", "SUCCESS", "PAID"].includes(status)
     ? await providerStatusIsConfirmed(apiKey, reference)
     : false;
@@ -203,7 +203,14 @@ Deno.serve(async (request) => {
       transaction_reference: reference,
       status: finalStatus,
       paid_at: finalStatus === "paid" ? new Date().toISOString() : null,
-      provider_response: { provider: "feexpay", network, status: providerBody.status ?? null, reference, http_status: providerResponse.status },
+      provider_response: {
+        provider: "feexpay",
+        network,
+        status: providerBody.status ?? null,
+        message: typeof providerBody.message === "string" ? providerBody.message : null,
+        reference,
+        http_status: providerResponse.status,
+      },
     })
     .eq("id", paymentId);
   if (updateError) return json({ error: "payment_update_failed" }, 500);
