@@ -1,6 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
-const FEEXPAY_BASE_URL = Deno.env.get("FEEXPAY_BASE_URL") ?? "https://api-v2.feexpay.me";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
   headers: { "Content-Type": "application/json" },
@@ -10,10 +9,10 @@ function providerStatus(value: unknown): string {
   return typeof value === "string" ? value.trim().toUpperCase() : "UNKNOWN";
 }
 
-async function getProviderStatus(reference: string): Promise<string | null> {
+async function getProviderStatus(reference: string, baseUrl: string): Promise<string | null> {
   const apiKey = Deno.env.get("FEEXPAY_API_KEY");
   if (!apiKey) return null;
-  const response = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
+  const response = await fetch(`${baseUrl}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${apiKey}` },
   });
   if (!response.ok) return null;
@@ -39,6 +38,12 @@ Deno.serve(async (request) => {
   const amount = Number(payload.amount);
   const rawStatus = providerStatus(payload.status);
   if (!reference || !Number.isFinite(amount)) return json({ error: "invalid_payload" }, 400);
+  const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
+  if (!apiKey) return json({ error: "feexpay_not_configured" }, 503);
+  const configuredBaseUrl = Deno.env.get("FEEXPAY_BASE_URL")?.trim();
+  const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_")
+    ? "https://sandbox-api.feexpay.me"
+    : "https://api-v2.feexpay.me");
 
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -82,7 +87,7 @@ Deno.serve(async (request) => {
   }
 
   if (["SUCCESSFUL", "SUCCESS", "PAID"].includes(rawStatus)) {
-    const confirmedStatus = await getProviderStatus(reference);
+    const confirmedStatus = await getProviderStatus(reference, baseUrl);
     if (!confirmedStatus || !["SUCCESSFUL", "SUCCESS", "PAID"].includes(confirmedStatus)) {
       return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
     }
@@ -98,14 +103,14 @@ Deno.serve(async (request) => {
       .neq("status", "paid");
     if (updateError) return json({ error: "payment_confirmation_failed" }, 500);
   } else if (["FAILED", "FAILURE"].includes(rawStatus)) {
-    const confirmedStatus = await getProviderStatus(reference);
+    const confirmedStatus = await getProviderStatus(reference, baseUrl);
     if (!confirmedStatus || !["FAILED", "FAILURE"].includes(confirmedStatus)) {
       return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
     }
     const { error: updateError } = await supabase.from("payments").update({ status: "failed", provider_response: { provider: "feexpay", reference, status: rawStatus } }).eq("id", payment.id).neq("status", "paid");
     if (updateError) return json({ error: "payment_failure_update_failed" }, 500);
   } else if (["CANCELLED", "CANCELED"].includes(rawStatus)) {
-    const confirmedStatus = await getProviderStatus(reference);
+    const confirmedStatus = await getProviderStatus(reference, baseUrl);
     if (!confirmedStatus || !["CANCELLED", "CANCELED"].includes(confirmedStatus)) {
       return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
     }

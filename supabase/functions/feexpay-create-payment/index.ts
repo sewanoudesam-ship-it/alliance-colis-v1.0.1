@@ -21,8 +21,10 @@ function normalizeIvoryCoastPhone(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const digits = value.replace(/\D/g, "");
   if (digits.startsWith("225") && digits.length === 13) return digits;
-  if (digits.length === 10 && digits.startsWith("0")) return `225${digits.slice(1)}`;
-  if (digits.length === 9) return `225${digits}`;
+  // FeexPay attend le format ivoirien international avec les 10 chiffres
+  // nationaux conservés : 0500000000 devient 2250500000000.
+  if (digits.length === 10 && digits.startsWith("0")) return `225${digits}`;
+  if (digits.length === 9) return `2250${digits}`;
   return null;
 }
 
@@ -219,7 +221,17 @@ Deno.serve(async (request) => {
       },
     })
     .eq("id", paymentId);
-  if (updateError) return json({ error: "payment_update_failed" }, 500);
+  if (updateError) {
+    console.error("feexpay_payment_update_failed", {
+      paymentId,
+      providerStatus: providerResponse.status,
+      providerState: status,
+      finalStatus,
+      reference,
+      error: updateError.message,
+    });
+    return json({ error: "payment_update_failed" }, 500);
+  }
 
   if (!providerResponse.ok || !reference) {
     return json({
