@@ -4,7 +4,7 @@ import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listProfiles, adminSetRole } from "../../services/profileService";
 import { listAllOrders } from "../../services/orderService";
-import { listAllActiveDeliveries } from "../../services/deliveryService";
+import { assignDeliveryCourier, listAllActiveDeliveries } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
@@ -21,6 +21,7 @@ export default function AdminDashboard() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [couriers, setCouriers] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -51,7 +52,11 @@ export default function AdminDashboard() {
         if (tab === "shops") setShops(await listShops());
         if (tab === "products") setProducts(await listPendingProducts());
         if (tab === "users") setProfiles(await listProfiles());
-        if (tab === "deliveries") setDeliveries(await listAllActiveDeliveries());
+        if (tab === "deliveries") {
+          const [activeDeliveries, eligibleCouriers] = await Promise.all([listAllActiveDeliveries(), listProfiles("courier")]);
+          setDeliveries(activeDeliveries);
+          setCouriers(eligibleCouriers.filter((profile) => profile.is_active));
+        }
         if (tab === "orders") setOrders(await listAllOrders());
       })();
       await Promise.race([
@@ -139,6 +144,19 @@ export default function AdminDashboard() {
     refresh();
   }
 
+  async function handleAssignCourier(delivery: Delivery, courierId: string) {
+    if (!courierId) return;
+    setBusyId(delivery.id);
+    const ok = await assignDeliveryCourier(delivery.id, courierId);
+    setBusyId(null);
+    if (!ok) {
+      flashError("Échec de l'assignation. La livraison a peut-être déjà été attribuée.");
+      return;
+    }
+    flashSuccess("Coursier assigné. La mission est maintenant visible dans son espace.");
+    refresh();
+  }
+
   return (
     <div>
       <h1 className="ac-page-title">Administration</h1>
@@ -190,7 +208,7 @@ export default function AdminDashboard() {
 
       {!loading && tab === "users" && <div className="ac-list">{profiles.map((profile) => <div key={profile.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{profile.full_name}</span><span className="ac-row__meta">{profile.email} · {profile.phone}</span></div><select className="ac-select" value={profile.roles.find((role) => role !== "customer") ?? "customer"} disabled={busyId === profile.id} onChange={(e) => handleSetRole(profile, e.target.value as UserRole)}><option value="customer">Client</option><option value="seller_pending">Vendeur (en attente)</option><option value="seller">Vendeur</option><option value="courier_pending">Coursier (en attente)</option><option value="courier">Coursier</option><option value="admin">Admin</option></select></div>)}</div>}
 
-      {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">Commande #{delivery.order_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span></div>)}</div>}
+      {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">Commande #{delivery.order_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner un coursier</option>{couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.full_name}</option>)}</select>}</div></div>)}</div>}
 
       {!loading && tab === "orders" && <div className="ac-list">{orders.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande</div></div>}{orders.map((order) => <div key={order.id} className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]}</span></div><p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p></div>)}</div>}
     </div>

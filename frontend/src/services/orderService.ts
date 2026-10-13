@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Order, OrderStatus } from "../types";
+import type { Order, OrderStatus, ShopPreparation } from "../types";
 
 export type CheckoutOrder = Pick<Order, "id" | "status" | "subtotal" | "delivery_fee" | "total_amount">;
 
@@ -123,6 +123,30 @@ export async function updateOrderStatus(orderId: string, status: OrderStatus): P
   });
   if (error) {
     console.error("updateOrderStatus:", error.message);
+    return false;
+  }
+  return data === true;
+}
+
+export async function listShopPreparations(shopId: string): Promise<ShopPreparation[]> {
+  const { data, error } = await supabase
+    .from("shop_preparations")
+    .select("*")
+    .eq("shop_id", shopId)
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.error("listShopPreparations:", error.message);
+    return [];
+  }
+  return (data ?? []) as ShopPreparation[];
+}
+
+export async function markPreparationReady(preparationId: string): Promise<boolean> {
+  const { data, error } = await supabase.rpc("seller_mark_preparation_ready", {
+    p_preparation_id: preparationId,
+  });
+  if (error) {
+    console.error("markPreparationReady:", error.message);
     return false;
   }
   return data === true;

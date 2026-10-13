@@ -182,6 +182,19 @@ export type OrderItem = {
   created_at: string;
 };
 
+export type PreparationStatus = "pending" | "preparing" | "ready" | "cancelled";
+
+export type ShopPreparation = {
+  id: string;
+  order_id: string;
+  shop_id: string;
+  warehouse_id: string;
+  status: PreparationStatus;
+  prepared_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type NotificationType = "system" | "order" | "payment" | "delivery" | "wallet" | "withdrawal" | "kyc" | "shop" | "product";
 
 export type PaymentProvider = "feexpay";
