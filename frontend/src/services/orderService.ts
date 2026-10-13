@@ -114,11 +114,18 @@ export async function listShopOrders(shopId: string): Promise<Order[]> {
   return (data ?? []) as Order[];
 }
 
-/** Le vendeur peut uniquement signaler la préparation ou l'annulation autorisée. */
+/** Le vendeur passe uniquement le statut autorisé via un RPC serveur restreint. */
 export async function updateOrderStatus(orderId: string, status: OrderStatus): Promise<boolean> {
   if (!["preparing", "cancelled"].includes(status)) return false;
-  const { error } = await supabase.from("orders").update({ status }).eq("id", orderId);
-  return !error;
+  const { data, error } = await supabase.rpc("seller_update_order_status", {
+    p_order_id: orderId,
+    p_status: status,
+  });
+  if (error) {
+    console.error("updateOrderStatus:", error.message);
+    return false;
+  }
+  return data === true;
 }
 
 /** Vue admin en lecture seule des commandes réelles. */
