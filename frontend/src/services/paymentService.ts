@@ -7,6 +7,7 @@ export type FeexPayPaymentResult = {
   reference?: string;
   status?: string;
   error?: string;
+  providerStatus?: number;
 };
 
 export const FEEXPAY_NETWORKS = [
@@ -30,7 +31,35 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
 
   if (error) {
     console.error("createFeexPayPayment:", error.message);
-    return { success: false, error: error.message };
+    let details: { error?: unknown; payment_id?: unknown; provider_status?: unknown } = {};
+    const response = (error as { context?: Response }).context;
+    if (response instanceof Response) {
+      try {
+        const body = await response.clone().json();
+        if (body && typeof body === "object") details = body as typeof details;
+      } catch {
+        // Le proxy Edge peut ne pas retourner de JSON lorsque l'exécution échoue.
+      }
+    }
+    const code = typeof details.error === "string" ? details.error : "";
+    const messages: Record<string, string> = {
+      unauthorized: "Votre session a expiré. Reconnectez-vous avant de reprendre le paiement.",
+      order_lookup_failed: "La commande n'a pas pu être vérifiée. Réessayez dans quelques instants.",
+      order_not_found: "Cette commande n'est pas accessible avec votre compte client.",
+      order_not_payable: "Cette commande n'est plus éligible au paiement.",
+      valid_ivory_coast_phone_required: "Le numéro Mobile Money ivoirien associé à la commande est invalide.",
+      feexpay_not_configured: "Le paiement Mobile Money est temporairement indisponible. Aucun débit n'a été confirmé.",
+      feexpay_unreachable: "Le service Mobile Money est momentanément injoignable. Réessayez sans recréer la commande.",
+      feexpay_request_failed: "FeexPay n'a pas accepté la demande de paiement. Vérifiez l'opérateur sélectionné et réessayez.",
+      payment_create_failed: "La tentative de paiement n'a pas pu être préparée. Réessayez depuis cette même commande.",
+      payment_update_failed: "La demande a été préparée mais son suivi n'a pas pu être enregistré. Actualisez le suivi avant de réessayer.",
+    };
+    return {
+      success: false,
+      paymentId: typeof details.payment_id === "string" ? details.payment_id : undefined,
+      error: messages[code] ?? "Le paiement n'a pas pu être lancé. Votre commande reste disponible dans Suivi.",
+      providerStatus: typeof details.provider_status === "number" ? details.provider_status : undefined,
+    };
   }
 
   return {
@@ -39,6 +68,7 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
     reference: typeof data?.reference === "string" ? data.reference : undefined,
     status: typeof data?.status === "string" ? data.status : undefined,
     error: typeof data?.error === "string" ? data.error : undefined,
+    providerStatus: typeof data?.provider_status === "number" ? data.provider_status : undefined,
   };
 }
 
