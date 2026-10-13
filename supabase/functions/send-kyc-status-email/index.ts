@@ -28,15 +28,6 @@ function roleLabel(value: string | undefined) {
   return value === "seller" ? "Vendeur" : "Coursier";
 }
 
-function isAnonJwt(token: string) {
-  try {
-    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-    return payload?.role === "anon";
-  } catch {
-    return false;
-  }
-}
-
 type QueueItem = { id: string; user_id: string; notification_id: string; attempt_count: number };
 type Notification = { title?: string; message?: string; reference_id?: string };
 type KycCase = { requested_role?: string; status?: string };
@@ -91,16 +82,15 @@ Deno.serve(async (request) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const resendApiKey = Deno.env.get("RESEND_API_KEY");
+  const workerToken = Deno.env.get("KYC_EMAIL_WORKER_TOKEN")?.trim();
   const fromEmail = Deno.env.get("RESEND_FROM_EMAIL") ?? "contact@alliancecolis.com";
-  if (!supabaseUrl || !serviceRoleKey || !resendApiKey) return json({ error: "email_provider_not_configured" }, 503);
+  if (!supabaseUrl || !serviceRoleKey || !resendApiKey || !workerToken) return json({ error: "email_provider_not_configured" }, 503);
 
   const authorization = request.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) return json({ error: "missing_authorization" }, 401);
   const token = authorization.slice("Bearer ".length);
   const adminClient = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
-  const isCronPublishableKey = token.startsWith("sb_publishable_");
-  if (token !== serviceRoleKey && token !== anonKey && !isAnonJwt(token) && !isCronPublishableKey) {
+  if (token !== workerToken) {
     const { data: authData, error: authError } = await adminClient.auth.getUser(token);
     if (authError || !authData.user) return json({ error: "invalid_authorization" }, 401);
     const { data: profile } = await adminClient.from("profiles").select("roles").eq("id", authData.user.id).maybeSingle();
