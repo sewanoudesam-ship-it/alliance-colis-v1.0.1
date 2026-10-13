@@ -98,4 +98,4 @@ Avant tout déploiement d’une fonction FeexPay :
 6. vérifier les logs sans afficher de secret ;
 7. réaliser un test sandbox contrôlé avant le live.
 
-Pour Sandbox, utiliser `FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me`. Aucun ancien fournisseur de paiement n’est requis par le chemin V1.
+Pour Sandbox, utiliser `FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me` et la clé privée commençant par `test_key_`. Le worker sélectionne automatiquement cette URL si `FEEXPAY_BASE_URL` est absent et que la clé commence par `test_key_`; sinon il utilise l’API live `https://api-v2.feexpay.me`. `FEEXPAY_SHOP_ID` doit être le shop public ID du même tableau de bord sandbox que la clé. Aucun ancien fournisseur de paiement n’est requis par le chemin V1.

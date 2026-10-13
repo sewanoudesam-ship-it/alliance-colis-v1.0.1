@@ -1,6 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
-const FEEXPAY_BASE_URL = Deno.env.get("FEEXPAY_BASE_URL") ?? "https://api-v2.feexpay.me";
 const ALLOWED_NETWORKS = new Set(["mtn_ci", "moov_ci", "orange_ci", "wave_ci"]);
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -31,8 +30,8 @@ function providerStatus(value: unknown): string {
   return typeof value === "string" ? value.trim().toUpperCase() : "UNKNOWN";
 }
 
-async function providerStatusIsConfirmed(apiKey: string, reference: string): Promise<boolean> {
-  const response = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
+async function providerStatusIsConfirmed(apiKey: string, baseUrl: string, reference: string): Promise<boolean> {
+  const response = await fetch(`${baseUrl}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
     headers: { Authorization: `Bearer ${apiKey}` },
   });
   if (!response.ok) return false;
@@ -68,6 +67,13 @@ Deno.serve(async (request) => {
   if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(defaultNetwork)) {
     return json({ error: "feexpay_not_configured" }, 503);
   }
+  // Une clé sandbox FeexPay commence par test_key_. Si aucune URL n’est
+  // explicitement configurée, sélectionner l’API sandbox évite un 401 dû à
+  // l’envoi d’une clé test vers l’API live.
+  const configuredBaseUrl = Deno.env.get("FEEXPAY_BASE_URL")?.trim();
+  const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_")
+    ? "https://sandbox-api.feexpay.me"
+    : "https://api-v2.feexpay.me");
 
   let body: { order_id?: unknown; network?: unknown };
   try {
@@ -113,7 +119,7 @@ Deno.serve(async (request) => {
     return json({ success: true, status: "paid", payment_id: existing.id, reference: existing.transaction_reference });
   }
   if (["pending", "processing"].includes(String(existing?.status)) && existing?.transaction_reference) {
-    if (await providerStatusIsConfirmed(apiKey, existing.transaction_reference)) {
+    if (await providerStatusIsConfirmed(apiKey, baseUrl, existing.transaction_reference)) {
       const { error: confirmationError } = await supabase
         .from("payments")
         .update({
@@ -168,7 +174,7 @@ Deno.serve(async (request) => {
       body: JSON.stringify({
         shop: shopId,
         amount,
-        phoneNumber: Number(phoneNumber),
+        phoneNumber,
         callback_info: orderId,
       }),
     });
@@ -193,7 +199,7 @@ Deno.serve(async (request) => {
   const status = providerStatus(providerBody.status);
   const mappedStatus = !providerResponse.ok || ["FAILED", "FAILURE"].includes(status) ? "failed" : "pending";
   const confirmed = reference && ["SUCCESSFUL", "SUCCESS", "PAID"].includes(status)
-    ? await providerStatusIsConfirmed(apiKey, reference)
+    ? await providerStatusIsConfirmed(apiKey, baseUrl, reference)
     : false;
   const finalStatus = confirmed ? "paid" : mappedStatus;
 
@@ -216,7 +222,12 @@ Deno.serve(async (request) => {
   if (updateError) return json({ error: "payment_update_failed" }, 500);
 
   if (!providerResponse.ok || !reference) {
-    return json({ success: false, error: "feexpay_request_failed", payment_id: paymentId, provider_status: providerResponse.status }, 502);
+    return json({
+      success: false,
+      error: providerResponse.status === 401 ? "feexpay_unauthorized" : "feexpay_request_failed",
+      payment_id: paymentId,
+      provider_status: providerResponse.status,
+    }, 502);
   }
 
   return json({ success: true, status: finalStatus, payment_id: paymentId, reference });
