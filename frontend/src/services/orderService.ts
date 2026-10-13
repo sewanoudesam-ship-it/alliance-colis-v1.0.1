@@ -9,6 +9,11 @@ export type CheckoutResult = {
   error?: string;
 };
 
+export type CancelOrderResult = {
+  success: boolean;
+  error?: string;
+};
+
 /**
  * Seul point d'entrée frontend pour transformer le panier en commande.
  * Le RPC vérifie le stock, calcule les montants côté serveur, réserve le stock
@@ -45,6 +50,27 @@ export async function checkoutCart(
       total_amount: Number(row.total_amount),
     },
   };
+}
+
+/**
+ * L'annulation est entièrement décidée par le backend : le RPC vérifie la
+ * propriété, le statut, l'absence de paiement et restitue stock + panier.
+ */
+export async function cancelUnpaidOrder(orderId: string): Promise<CancelOrderResult> {
+  const { data, error } = await supabase.rpc("cancel_unpaid_order", { p_order_id: orderId });
+  if (error) {
+    console.error("cancelUnpaidOrder:", error.message);
+    const messages: Record<string, string> = {
+      authentication_required: "Votre session a expiré. Reconnectez-vous avant d'annuler la commande.",
+      order_not_found: "Cette commande n'est pas accessible avec votre compte client.",
+      order_not_cancellable: "Cette commande n'est plus annulable dans son état actuel.",
+      payment_already_started: "Cette commande ne peut plus être annulée car une tentative de paiement existe déjà.",
+      order_fulfillment_started: "Cette commande ne peut plus être annulée car sa préparation a commencé.",
+    };
+    const code = Object.keys(messages).find((key) => error.message.toLowerCase().includes(key));
+    return { success: false, error: code ? messages[code] : "Le serveur a refusé l'annulation. Actualisez la commande avant de réessayer." };
+  }
+  return { success: data === true || (Array.isArray(data) && data[0] === true) };
 }
 
 export async function listCustomerOrders(userId: string): Promise<Order[]> {
