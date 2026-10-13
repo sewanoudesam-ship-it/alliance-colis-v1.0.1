@@ -32,6 +32,16 @@ type RecoveryState = "idle" | "checking" | "valid" | "invalid";
 const RESET_PASSWORD_PATH = "/reset-password";
 const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
 
+function passwordStrengthError(value: string): string | null {
+  if (value.length < 10) return "Le mot de passe doit contenir au moins 10 caractères.";
+  if (/\s/.test(value)) return "Le mot de passe ne doit pas contenir d'espace.";
+  if (!/[a-z]/.test(value)) return "Ajoutez au moins une lettre minuscule au mot de passe.";
+  if (!/[A-Z]/.test(value)) return "Ajoutez au moins une lettre majuscule au mot de passe.";
+  if (!/[0-9]/.test(value)) return "Ajoutez au moins un chiffre au mot de passe.";
+  if (!/[^A-Za-z0-9]/.test(value)) return "Ajoutez au moins un caractère spécial au mot de passe.";
+  return null;
+}
+
 export default function AuthGate() {
   const isResetRoute = window.location.pathname === RESET_PASSWORD_PATH;
   const [view, setView] = useState<View>(() => isResetRoute ? "reset" : "login");
@@ -41,6 +51,8 @@ export default function AuthGate() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showSignupConfirmation, setShowSignupConfirmation] = useState(false);
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -49,6 +61,8 @@ export default function AuthGate() {
 
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showResetConfirmation, setShowResetConfirmation] = useState(false);
   const [recoveryState, setRecoveryState] = useState<RecoveryState>(() => isResetRoute ? "checking" : "idle");
 
   useEffect(() => {
@@ -89,12 +103,17 @@ export default function AuthGate() {
 
   async function handleSignup() {
     resetMessage();
-    if (!fullName || !phone || !email || !password) {
+    if (!fullName || !phone || !email || !password || !confirmPassword) {
       setMessage({ type: "danger", text: "Veuillez remplir tous les champs." });
       return;
     }
-    if (password.length < 6) {
-      setMessage({ type: "danger", text: "Le mot de passe doit contenir au moins 6 caractères." });
+    const passwordError = passwordStrengthError(password);
+    if (passwordError) {
+      setMessage({ type: "danger", text: passwordError });
+      return;
+    }
+    if (password !== confirmPassword) {
+      setMessage({ type: "danger", text: "Les deux mots de passe ne correspondent pas." });
       return;
     }
     if (!termsAccepted) {
@@ -160,8 +179,9 @@ export default function AuthGate() {
       setMessage({ type: "danger", text: "Les deux mots de passe ne correspondent pas." });
       return;
     }
-    if (newPassword.length < 6) {
-      setMessage({ type: "danger", text: "Le mot de passe doit contenir au moins 6 caractères." });
+    const passwordError = passwordStrengthError(newPassword);
+    if (passwordError) {
+      setMessage({ type: "danger", text: passwordError });
       return;
     }
     setLoading(true);
@@ -239,8 +259,26 @@ export default function AuthGate() {
               </div>
               <div className="ac-field">
                 <label className="ac-label">Mot de passe</label>
-                <input className="ac-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+                <div className="ac-password-field">
+                  <input className="ac-input" type={showPassword ? "text" : "password"} autoComplete={view === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
+                  <button type="button" className="ac-password-toggle" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Masquer le mot de passe" : "Afficher le mot de passe"} aria-pressed={showPassword}>
+                    {showPassword ? "Masquer" : "Afficher"}
+                  </button>
+                </div>
+                {view === "signup" && <span className="ac-help-text">10 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial.</span>}
               </div>
+
+              {view === "signup" && (
+                <div className="ac-field">
+                  <label className="ac-label">Confirmer le mot de passe</label>
+                  <div className="ac-password-field">
+                    <input className="ac-input" type={showSignupConfirmation ? "text" : "password"} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" />
+                    <button type="button" className="ac-password-toggle" onClick={() => setShowSignupConfirmation((visible) => !visible)} aria-label={showSignupConfirmation ? "Masquer la confirmation du mot de passe" : "Afficher la confirmation du mot de passe"} aria-pressed={showSignupConfirmation}>
+                      {showSignupConfirmation ? "Masquer" : "Afficher"}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {view === "signup" && (
                 <div className="ac-checkbox-row">
@@ -322,11 +360,22 @@ export default function AuthGate() {
               <p className="ac-text-sm ac-mb-8">Choisissez votre nouveau mot de passe.</p>
               <div className="ac-field">
                 <label className="ac-label">Nouveau mot de passe</label>
-                <input className="ac-input" type="password" autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="••••••••" />
+                <div className="ac-password-field">
+                  <input className="ac-input" type={showNewPassword ? "text" : "password"} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="••••••••" />
+                  <button type="button" className="ac-password-toggle" onClick={() => setShowNewPassword((visible) => !visible)} aria-label={showNewPassword ? "Masquer le nouveau mot de passe" : "Afficher le nouveau mot de passe"} aria-pressed={showNewPassword}>
+                    {showNewPassword ? "Masquer" : "Afficher"}
+                  </button>
+                </div>
+                <span className="ac-help-text">10 caractères minimum, avec majuscule, minuscule, chiffre et caractère spécial.</span>
               </div>
               <div className="ac-field">
                 <label className="ac-label">Confirmer le nouveau mot de passe</label>
-                <input className="ac-input" type="password" autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" />
+                <div className="ac-password-field">
+                  <input className="ac-input" type={showResetConfirmation ? "text" : "password"} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="••••••••" />
+                  <button type="button" className="ac-password-toggle" onClick={() => setShowResetConfirmation((visible) => !visible)} aria-label={showResetConfirmation ? "Masquer la confirmation du mot de passe" : "Afficher la confirmation du mot de passe"} aria-pressed={showResetConfirmation}>
+                    {showResetConfirmation ? "Masquer" : "Afficher"}
+                  </button>
+                </div>
               </div>
               <button className="ac-btn ac-btn--primary" disabled={loading} onClick={handleResetPassword}>
                 {loading ? "Mise à jour…" : "Modifier mon mot de passe"}
