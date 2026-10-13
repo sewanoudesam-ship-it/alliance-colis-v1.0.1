@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { checkoutCart, type CheckoutOrder } from "../../services/orderService";
+import { useRef, useState } from "react";
+import { cancelUnpaidOrder, checkoutCart, type CheckoutOrder } from "../../services/orderService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
@@ -11,7 +11,7 @@ type Props = {
   onSuccess: () => void;
 };
 
-type Step = "address" | "payment";
+type Step = "address" | "order";
 
 /** Le serveur est l'unique autorité pour la commande, le stock et les montants. */
 export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
@@ -23,9 +23,12 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const busyRef = useRef(false);
 
-  function continueToPayment() {
+  function continueToOrder() {
     setError(null);
+    setNotice(null);
     if (cartItems.length === 0) {
       setError("Le panier est vide.");
       return;
@@ -34,108 +37,132 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
       setError("Veuillez saisir votre adresse, quartier ou point de repère.");
       return;
     }
-    setStep("payment");
+    setStep("order");
   }
 
-  async function handlePay() {
+  async function handleCreateOrder() {
+    if (busyRef.current || createdOrder) return;
+    busyRef.current = true;
     setProcessing(true);
     setError(null);
-    let order = createdOrder;
-    if (!order) {
+    setNotice(null);
+    try {
       const result = await checkoutCart(address, phone, notes);
       if (!result.success || !result.order) {
-        setProcessing(false);
         setError(result.error ?? "Impossible de créer la commande.");
         return;
       }
-      order = result.order;
-      setCreatedOrder(order);
+      setCreatedOrder(result.order);
+      setNotice("Commande créée. Vous pouvez maintenant payer ou l’annuler si nécessaire.");
+    } finally {
+      setProcessing(false);
+      busyRef.current = false;
     }
-
-    const payment = await createFeexPayPayment(order.id, paymentNetwork);
-    setProcessing(false);
-    if (!payment.success) {
-      setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Vous pouvez réessayer.");
-      return;
-    }
-    onSuccess();
   }
+
+  async function handlePay() {
+    if (busyRef.current || !createdOrder) return;
+    busyRef.current = true;
+    setProcessing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const payment = await createFeexPayPayment(createdOrder.id, paymentNetwork);
+      if (!payment.success) {
+        setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Actualisez le suivi avant de réessayer.");
+        return;
+      }
+      setNotice(payment.status === "paid"
+        ? "Le serveur a confirmé le paiement de cette commande."
+        : "La demande de paiement est en cours de vérification par le serveur. Consultez le suivi de commande.");
+    } finally {
+      setProcessing(false);
+      busyRef.current = false;
+    }
+  }
+
+  async function handleCancel() {
+    if (busyRef.current || !createdOrder) return;
+    if (!window.confirm("Voulez-vous vraiment annuler cette commande ? Les articles seront remis dans votre panier.")) return;
+    busyRef.current = true;
+    setProcessing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await cancelUnpaidOrder(createdOrder.id);
+      if (!result.success) {
+        setError(result.error ?? "La commande ne peut plus être annulée.");
+        return;
+      }
+      setNotice("Commande annulée. Les articles ont été remis dans votre panier.");
+      setCreatedOrder((current) => current ? { ...current, status: "cancelled" } : current);
+    } finally {
+      setProcessing(false);
+      busyRef.current = false;
+    }
+  }
+
+  const isCancelled = createdOrder?.status === "cancelled";
 
   return (
     <div>
-      <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={onBack}>← Retour au panier</button>
-      <h1 className="ac-page-title">{step === "address" ? "Adresse de livraison" : "Paiement"}</h1>
+      <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={onBack} disabled={processing}>← Retour au panier</button>
+      <h1 className="ac-page-title">{step === "address" ? "Adresse de livraison" : "Votre commande"}</h1>
 
-      {error && <div className="ac-alert ac-alert--danger">{error}</div>}
+      {error && <div className="ac-alert ac-alert--danger" role="alert">{error}</div>}
+      {notice && <div className="ac-alert ac-alert--success" role="status">{notice}</div>}
 
       {step === "address" && (
         <div className="ac-card ac-card--pad">
           <div className="ac-field">
-            <label className="ac-label">Adresse / quartier / point de repère</label>
-            <input className="ac-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex : Cocody Angré, non loin de la pharmacie" />
+            <label className="ac-label" htmlFor="checkout-address">Adresse / quartier / point de repère</label>
+            <input id="checkout-address" className="ac-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex : Cocody Angré, non loin de la pharmacie" disabled={processing} />
           </div>
           <div className="ac-field">
-            <label className="ac-label">Téléphone de livraison</label>
-            <input className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" />
+            <label className="ac-label" htmlFor="checkout-phone">Téléphone de livraison</label>
+            <input id="checkout-phone" className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} />
           </div>
           <div className="ac-field">
-            <label className="ac-label">Note pour la livraison (optionnel)</label>
-            <textarea className="ac-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Point de repère ou instruction utile" />
+            <label className="ac-label" htmlFor="checkout-notes">Note pour la livraison (optionnel)</label>
+            <textarea id="checkout-notes" className="ac-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Point de repère ou instruction utile" disabled={processing} />
           </div>
-          <div className="ac-alert ac-alert--info">
-            Les frais et le total final seront calculés et vérifiés par le serveur au moment de la validation.
-          </div>
-          <button className="ac-btn ac-btn--primary" onClick={continueToPayment}>Continuer</button>
+          <div className="ac-alert ac-alert--info">Les frais et le total final seront calculés et vérifiés par le serveur lors de la création.</div>
+          <button className="ac-btn ac-btn--primary" disabled={processing} onClick={continueToOrder}>Continuer</button>
         </div>
       )}
 
-      {step === "payment" && (
+      {step === "order" && (
         <div className="ac-card ac-card--pad">
           {!createdOrder ? (
             <>
-              <p className="ac-text-sm ac-mb-8">Validez d’abord votre panier. Le serveur vérifiera le stock et retournera le montant exact de la commande.</p>
-              <button className="ac-btn ac-btn--primary" disabled={processing} onClick={handlePay}>
-                {processing ? "Création et paiement sécurisés…" : "Créer la commande et payer"}
+              <p className="ac-text-sm ac-mb-8">Confirmez votre commande. Le serveur vérifiera le stock, réservera les articles et retournera le montant exact. Aucun paiement ne sera lancé à cette étape.</p>
+              <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handleCreateOrder()}>
+                {processing ? "Création sécurisée…" : "Confirmer ma commande"}
               </button>
             </>
           ) : (
             <>
-              <div className="ac-flex ac-justify-between ac-mb-8">
-                <span className="ac-text-sm">Total produits</span>
-                <strong>{formatFCFA(createdOrder.subtotal)}</strong>
-              </div>
-              <div className="ac-flex ac-justify-between ac-mb-8">
-                <span className="ac-text-sm">Livraison</span>
-                <strong>{formatFCFA(createdOrder.delivery_fee)}</strong>
-              </div>
-              <div className="ac-flex ac-justify-between ac-mb-8">
-                <span>Total à payer</span>
-                <strong>{formatFCFA(createdOrder.total_amount)}</strong>
-              </div>
-              <p className="ac-text-sm ac-mb-8">Commande #{createdOrder.id.slice(0, 8).toUpperCase()} enregistrée en attente de paiement.</p>
-              <div className="ac-field ac-mb-8">
-                <label className="ac-label" htmlFor="payment-network">Opérateur Mobile Money</label>
-                <select
-                  id="payment-network"
-                  className="ac-input"
-                  value={paymentNetwork}
-                  onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)}
-                  disabled={processing}
-                >
-                  {FEEXPAY_NETWORKS.map((network) => (
-                    <option key={network.value} value={network.value}>{network.label}</option>
-                  ))}
-                </select>
-                <span className="ac-help-text">
-                  {FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à cet opérateur.
-                </span>
-              </div>
-              <div className="ac-alert ac-alert--info ac-mb-8">
-                La demande FeexPay est envoyée de façon sécurisée. Le statut final sera confirmé par le serveur via FeexPay.
-              </div>
-              <button className="ac-btn ac-btn--primary" disabled={processing} onClick={handlePay}>
-                {processing ? "Initialisation sécurisée…" : `Initier le paiement FeexPay — ${formatFCFA(createdOrder.total_amount)}`}
-              </button>
+              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Total produits</span><strong>{formatFCFA(createdOrder.subtotal)}</strong></div>
+              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Livraison</span><strong>{formatFCFA(createdOrder.delivery_fee)}</strong></div>
+              <div className="ac-flex ac-justify-between ac-mb-8"><span>Total</span><strong>{formatFCFA(createdOrder.total_amount)}</strong></div>
+              <p className="ac-text-sm ac-mb-8">Référence : <strong>#{createdOrder.id.slice(0, 8).toUpperCase()}</strong> · État : <strong>{isCancelled ? "Annulée" : "En attente de paiement"}</strong></p>
+
+              {!isCancelled && (
+                <>
+                  <div className="ac-field ac-mb-8">
+                    <label className="ac-label" htmlFor="payment-network">Opérateur Mobile Money</label>
+                    <select id="payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={processing}>
+                      {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
+                    </select>
+                    <span className="ac-help-text">{FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à cet opérateur.</span>
+                  </div>
+                  <div className="ac-alert ac-alert--info ac-mb-8">Choisissez une action. Le statut final du paiement sera confirmé par le serveur.</div>
+                  <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>
+                    <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Traitement sécurisé…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>
+                    <button className="ac-btn ac-btn--danger" disabled={processing} onClick={() => void handleCancel()}>Annuler ma commande</button>
+                  </div>
+                </>
+              )}
               <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={onSuccess}>Voir mes commandes</button>
             </>
           )}
