@@ -165,7 +165,7 @@ Deno.serve(async (request) => {
 
   let providerResponse: Response;
   try {
-    providerResponse = await fetch(`${FEEXPAY_BASE_URL}/api/transactions/public/requesttopay/${network}`, {
+    providerResponse = await fetch(`${baseUrl}/api/transactions/public/requesttopay/${network}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
