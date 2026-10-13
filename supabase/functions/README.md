@@ -20,16 +20,17 @@ interne et une ligne email `pending`, dans la même transaction. Le worker
 utilise une clé d'idempotence Resend et réessaie jusqu'à cinq fois avant de marquer l'envoi
 en échec. Un problème Resend ne peut donc pas annuler une décision KYC déjà enregistrée.
 
-Le worker accepte un JWT d'administrateur pour les tests contrôlés et le service role JWT
-uniquement côté serveur pour une planification Supabase. Le service role ne doit jamais
-être placé dans le frontend, Git ou une migration. La planification doit être configurée
-dans le planificateur Edge Functions/Supabase avec ce secret serveur conservé dans le
-gestionnaire de secrets du projet.
+Le worker accepte un secret serveur dédié `KYC_EMAIL_WORKER_TOKEN` pour la planification
+et un JWT d'administrateur pour les tests contrôlés. Les clés anon, publishable et
+`service_role` ne sont pas des autorisations valides pour appeler l'endpoint. Le secret
+du worker ne doit jamais être placé dans le frontend, Git ou une migration. La
+planification doit être configurée avec ce secret conservé dans le gestionnaire de
+secrets du projet.
 
 Le job Supabase `alliance-kyc-email-worker` est actif avec la cadence `*/5 * * * *`.
-Il appelle `send-kyc-status-email` via `pg_net`; l'URL et la clé publishable sont conservées
-dans Supabase Vault sous les noms `alliance_cron_project_url` et
-`alliance_cron_publishable_key`. La réservation des lignes est réalisée par la RPC
+Il appelle `send-kyc-status-email` via `pg_net`; l'URL et le secret serveur du worker
+doivent être conservés dans Supabase Vault sous des noms dédiés, par exemple
+`alliance_cron_project_url` et `alliance_kyc_email_worker_token`. La réservation des lignes est réalisée par la RPC
 `claim_pending_kyc_email_logs`, avec `FOR UPDATE SKIP LOCKED`, afin d'empêcher deux
 exécutions concurrentes de traiter le même email.
 

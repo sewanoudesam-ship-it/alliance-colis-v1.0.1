@@ -1,7 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { Resend } from "npm:resend";
 
-const FORWARD_TOKEN = "12vOEsuqhdhfLZTflKu4tcMVvii_2GUj4j8BMeXjrFM";
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "content-type, x-forward-token",
@@ -19,8 +18,10 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
 
+  const forwardToken = Deno.env.get("FORWARD_TOKEN")?.trim();
+  if (!forwardToken) return json({ error: "forward_not_configured" }, 503);
   const suppliedToken = new URL(request.url).searchParams.get("token") ?? request.headers.get("x-forward-token");
-  if (suppliedToken !== FORWARD_TOKEN) return json({ error: "unauthorized" }, 401);
+  if (!suppliedToken || suppliedToken !== forwardToken) return json({ error: "unauthorized" }, 401);
 
   const apiKey = Deno.env.get("RESEND_API_KEY");
   if (!apiKey) return json({ error: "resend_not_configured" }, 503);
