@@ -5,9 +5,9 @@ import type { CartItem } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import Checkout from "./Checkout";
 
-type Props = { userId: string; onOrderPlaced?: () => void };
+type Props = { userId: string; onOrderPlaced?: () => void; onPaymentConfirmed?: (orderId: string) => void };
 
-export default function Cart({ userId, onOrderPlaced }: Props) {
+export default function Cart({ userId, onOrderPlaced, onPaymentConfirmed }: Props) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [checkingOut, setCheckingOut] = useState(false);
@@ -42,7 +42,7 @@ export default function Cart({ userId, onOrderPlaced }: Props) {
         userId={userId}
         cartItems={items}
         onBack={() => setCheckingOut(false)}
-        onPaymentConfirmed={onOrderPlaced}
+        onPaymentConfirmed={onPaymentConfirmed}
         onSuccess={() => {
           setCheckingOut(false);
           load();

@@ -11,7 +11,7 @@ type Props = {
   cartItems: CartItem[];
   onBack: () => void;
   onSuccess: () => void;
-  onPaymentConfirmed?: () => void;
+  onPaymentConfirmed?: (orderId: string) => void;
 };
 
 type Step = "address" | "order";
@@ -83,7 +83,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
       if (payment.status === "paid") {
         setCreatedOrder((current) => current ? { ...current, status: "paid" } : current);
         await clearCart(userId);
-        onPaymentConfirmed?.();
+        onPaymentConfirmed?.(createdOrder.id);
         setPaymentSuccess(true);
       } else {
         setNotice("La demande de paiement est en cours de vérification. Pour éviter un double paiement, cette commande est temporairement verrouillée. Consultez le suivi pour connaître son statut.");

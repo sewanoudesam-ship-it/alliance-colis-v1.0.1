@@ -36,6 +36,7 @@ export default function PublicApp() {
   const userId = user?.id;
 
   const [tab, setTab] = useState<TabType>("home");
+  const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>();
   const [marketSearch, setMarketSearch] = useState("");
   const [marketShopId, setMarketShopId] = useState<string | undefined>();
   const [workspace, setWorkspace] = useState<"customer" | "professional">("customer");
@@ -223,6 +224,13 @@ export default function PublicApp() {
             profile={profile}
             tab={tab}
             onCartChanged={refreshCart}
+            onPaymentConfirmed={(orderId) => {
+              refreshCart();
+              setWorkspace("customer");
+              setTrackingOrderId(orderId);
+              setTab("tracking");
+            }}
+            trackingOrderId={trackingOrderId}
             workspace={workspace}
             onOpenMarketplace={(query, shopId) => {
               setMarketSearch(query ?? "");
@@ -252,7 +260,11 @@ export default function PublicApp() {
             <button
               key={t.id}
               className={`ac-tabbar__item ${tab === t.id ? "active" : ""}`}
-              onClick={() => { setWorkspace("customer"); setTab(t.id); }}
+              onClick={() => {
+                setWorkspace("customer");
+                if (t.id !== "tracking") setTrackingOrderId(undefined);
+                setTab(t.id);
+              }}
             >
               <span className="ac-tabbar__icon">{t.icon}</span>
               {t.label}

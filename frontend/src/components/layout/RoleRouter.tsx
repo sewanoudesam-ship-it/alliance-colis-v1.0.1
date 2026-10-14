@@ -19,6 +19,8 @@ type Props = {
   profile: Profile;
   tab: TabType;
   onCartChanged: () => void;
+  onPaymentConfirmed: (orderId: string) => void;
+  trackingOrderId?: string;
   workspace: "customer" | "professional";
   onOpenMarketplace: (query?: string, shopId?: string) => void;
   marketSearch: string;
@@ -30,7 +32,7 @@ type Props = {
  * routes existantes restent inchangés; seul l’habillage de l’accueil client
  * est présenté dans un nouveau système visuel.
  */
-export default function RoleRouter({ profile, tab, onCartChanged, workspace, onOpenMarketplace, marketSearch, marketShopId }: Props) {
+export default function RoleRouter({ profile, tab, onCartChanged, onPaymentConfirmed, trackingOrderId, workspace, onOpenMarketplace, marketSearch, marketShopId }: Props) {
   const role = getPrimaryRole(profile);
   const { id: userId } = profile;
 
@@ -44,9 +46,9 @@ export default function RoleRouter({ profile, tab, onCartChanged, workspace, onO
     case "market":
       return <Suspense fallback={<DeferredRoleScreen />}><Marketplace userId={userId} onAddedToCart={onCartChanged} initialSearch={marketSearch} shopId={marketShopId} /></Suspense>;
     case "cart":
-      return <Suspense fallback={<DeferredRoleScreen />}><Cart userId={userId} onOrderPlaced={onCartChanged} /></Suspense>;
+      return <Suspense fallback={<DeferredRoleScreen />}><Cart userId={userId} onOrderPlaced={onCartChanged} onPaymentConfirmed={onPaymentConfirmed} /></Suspense>;
     case "tracking":
-      return <Suspense fallback={<DeferredRoleScreen />}><OrderTracking userId={userId} /></Suspense>;
+      return <Suspense fallback={<DeferredRoleScreen />}><OrderTracking userId={userId} initialOrderId={trackingOrderId} /></Suspense>;
     case "home":
     default:
       return <CustomerHome profile={profile} onOpenMarketplace={onOpenMarketplace} />;

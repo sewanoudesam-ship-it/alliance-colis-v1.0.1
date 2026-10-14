@@ -10,7 +10,7 @@ import PaymentSuccessCard from "../shared/PaymentSuccessCard";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
-type Props = { userId: string };
+type Props = { userId: string; initialOrderId?: string };
 
 function getDeliveryVisual(status: string) {
   if (status === "delivered") return brandVisuals.deliveryCompleted;
@@ -18,7 +18,7 @@ function getDeliveryVisual(status: string) {
   return brandVisuals.orderProcessing;
 }
 
-export default function OrderTracking({ userId }: Props) {
+export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Order | null>(null);
@@ -33,13 +33,6 @@ export default function OrderTracking({ userId }: Props) {
   const [paymentSuccessVisible, setPaymentSuccessVisible] = useState(false);
   const actionBusyRef = useRef(false);
 
-  useEffect(() => {
-    listCustomerOrders(userId).then((data) => {
-      setOrders(data);
-      setLoading(false);
-    });
-  }, [userId]);
-
   async function openOrder(order: Order) {
     setSelected(order);
     setSelectedPayment(null);
@@ -50,7 +43,24 @@ export default function OrderTracking({ userId }: Props) {
     const [currentPayment, currentDelivery] = await Promise.all([getPaymentForOrder(order.id), getDeliveryByOrder(order.id)]);
     setSelectedPayment(currentPayment);
     setDelivery(currentDelivery);
+    if (currentPayment?.status === "paid") setPaymentSuccessVisible(true);
   }
+
+  useEffect(() => {
+    let mounted = true;
+    async function loadOrders() {
+      const data = await listCustomerOrders(userId);
+      if (!mounted) return;
+      setOrders(data);
+      setLoading(false);
+      if (!initialOrderId) return;
+      const initialOrder = data.find((order) => order.id === initialOrderId)
+        ?? await getCustomerOrder(userId, initialOrderId);
+      if (mounted && initialOrder) await openOrder(initialOrder);
+    }
+    void loadOrders();
+    return () => { mounted = false; };
+  }, [userId, initialOrderId]);
 
   async function refreshSelected() {
     if (!selected) return;
