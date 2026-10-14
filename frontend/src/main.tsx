@@ -3,6 +3,7 @@ import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import ErrorBoundary from "./ErrorBoundary";
 import { isSupabaseConfigured } from "./lib/supabase";
+import NotFoundScreen from "./components/shared/NotFoundScreen";
 import "./index.css";
 
 const PublicApp = lazy(() => import("./PublicApp"));
@@ -61,12 +62,15 @@ function AppLoadingScreen() {
   );
 }
 
-const isAdminRoute = window.location.pathname.startsWith("/admin");
+const ADMIN_PATH = "/gestion-dash-services-respo-principe";
+const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
+const isLegacyAdminPath = /^\/admin(?:\/|$)/i.test(window.location.pathname);
+const isAdminRoute = normalizedPath === ADMIN_PATH;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {isSupabaseConfigured ? (
+      {isLegacyAdminPath ? <NotFoundScreen /> : isSupabaseConfigured ? (
         <Suspense fallback={<AppLoadingScreen />}>
           {isAdminRoute ? <AdminApp /> : <PublicApp />}
         </Suspense>

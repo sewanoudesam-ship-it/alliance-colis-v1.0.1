@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /gestion-dash-services-respo-principe
 
 Sitemap: https://www.alliancecolis.com/sitemap.xml

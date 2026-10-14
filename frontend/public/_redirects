@@ -1,3 +1,10 @@
-# Netlify + Cloudflare Pages/Workers : toute route sert index.html (SPA côté client).
-# main.tsx choisit ensuite PublicApp ou AdminApp selon window.location.pathname.
-/*    /index.html   200
+# L'ancien environnement admin est définitivement désactivé.
+/admin /404.html 404
+/admin/ /404.html 404
+/admin/* /404.html 404
+/ADMIN /404.html 404
+/ADMIN/ /404.html 404
+/ADMIN/* /404.html 404
+
+# Les autres routes de la SPA sont servies par l'application React.
+/* /index.html 200
