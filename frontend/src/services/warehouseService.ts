@@ -27,6 +27,22 @@ export async function listWarehouses(): Promise<Warehouse[]> {
   return data ?? [];
 }
 
+/** Admin : crée un entrepôt avec une position GPS explicitement validée. */
+export async function createWarehouse(input: {
+  name: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  active: boolean;
+}): Promise<boolean> {
+  const { error } = await supabase.from("warehouses").insert(input);
+  if (error) {
+    console.error("createWarehouse:", error.message);
+    return false;
+  }
+  return true;
+}
+
 /** Admin : corrige les coordonnées/adresse de l'entrepôt. */
 export async function updateWarehouse(
   id: string,
