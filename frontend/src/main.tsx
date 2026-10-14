@@ -1,11 +1,12 @@
-import React from "react";
+/* eslint-disable react-refresh/only-export-components */
+import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
-import PublicApp from "./PublicApp";
-import AdminApp from "./AdminApp";
 import ErrorBoundary from "./ErrorBoundary";
 import { isSupabaseConfigured } from "./lib/supabase";
 import "./index.css";
-import "leaflet/dist/leaflet.css";
+
+const PublicApp = lazy(() => import("./PublicApp"));
+const AdminApp = lazy(() => import("./AdminApp"));
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
@@ -15,8 +16,7 @@ if ("serviceWorker" in navigator && import.meta.env.PROD) {
   });
 }
 
-// Écran local non exporté : le bootstrap applicatif est centralisé dans ce fichier.
-// eslint-disable-next-line react-refresh/only-export-components
+  // Écran local non exporté : le bootstrap applicatif est centralisé dans ce fichier.
 function MissingEnvScreen() {
   return (
     <div style={{
@@ -48,12 +48,29 @@ cp .env.example .env
   );
 }
 
+function AppLoadingScreen() {
+  return (
+    <div className="ac-app">
+      <main className="ac-main">
+        <div className="ac-card ac-card--pad ac-text-center" role="status" aria-live="polite">
+          <div className="ac-skeleton" style={{ height: 120 }} />
+          <p className="ac-text-sm ac-mt-8">Chargement de votre espace…</p>
+        </div>
+      </main>
+    </div>
+  );
+}
+
 const isAdminRoute = window.location.pathname.startsWith("/admin");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {isSupabaseConfigured ? (isAdminRoute ? <AdminApp /> : <PublicApp />) : <MissingEnvScreen />}
+      {isSupabaseConfigured ? (
+        <Suspense fallback={<AppLoadingScreen />}>
+          {isAdminRoute ? <AdminApp /> : <PublicApp />}
+        </Suspense>
+      ) : <MissingEnvScreen />}
     </ErrorBoundary>
   </React.StrictMode>
 );

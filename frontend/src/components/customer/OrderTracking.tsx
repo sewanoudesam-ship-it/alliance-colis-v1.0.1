@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder } from "../../services/orderService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
@@ -6,8 +6,9 @@ import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
-import LiveTracking from "../tracking/LiveTracking";
 import PaymentSuccessCard from "../shared/PaymentSuccessCard";
+
+const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
 type Props = { userId: string };
 
@@ -171,7 +172,7 @@ export default function OrderTracking({ userId }: Props) {
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}
-        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p><LiveTracking delivery={delivery} /></>}
+        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
       </div>
     );
   }
