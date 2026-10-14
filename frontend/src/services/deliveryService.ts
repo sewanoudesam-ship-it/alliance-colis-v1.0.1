@@ -1,5 +1,69 @@
 import { supabase } from "../lib/supabase";
-import type { Delivery, DeliveryStatus } from "../types";
+import type { Delivery, DeliveryStatus, DispatchOffer, LogisticsQueueItem } from "../types";
+
+export async function updateCourierPresence(input: {
+  isOnline: boolean;
+  isAvailable: boolean;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracyMeters?: number | null;
+}): Promise<boolean> {
+  const { data, error } = await supabase.rpc("courier_update_presence", {
+    p_is_online: input.isOnline,
+    p_is_available: input.isAvailable,
+    p_latitude: input.latitude ?? null,
+    p_longitude: input.longitude ?? null,
+    p_accuracy_meters: input.accuracyMeters ?? null,
+  });
+  if (error) {
+    console.error("updateCourierPresence:", error.message);
+    return false;
+  }
+  return data === true;
+}
+
+export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
+  const { data, error } = await supabase.rpc("courier_list_dispatch_offers");
+  if (error) {
+    console.error("listCourierDispatchOffers:", error.message);
+    return [];
+  }
+  return (data ?? []) as DispatchOffer[];
+}
+
+export async function respondToDispatchOffer(offerId: string, accept: boolean): Promise<boolean> {
+  const { data, error } = await supabase.rpc("courier_respond_dispatch_offer", {
+    p_offer_id: offerId,
+    p_accept: accept,
+  });
+  if (error) {
+    console.error("respondToDispatchOffer:", error.message);
+    return false;
+  }
+  return data === true;
+}
+
+export async function listLogisticsQueue(): Promise<LogisticsQueueItem[]> {
+  const { data, error } = await supabase.rpc("admin_logistics_queue");
+  if (error) {
+    console.error("listLogisticsQueue:", error.message);
+    throw new Error(error.message);
+  }
+  return (data ?? []) as LogisticsQueueItem[];
+}
+
+export async function autoDispatchDelivery(deliveryId: string): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase.rpc("admin_auto_dispatch_delivery", {
+    p_delivery_id: deliveryId,
+    p_max_distance_km: 25,
+    p_offer_seconds: 45,
+  });
+  if (error) {
+    console.error("autoDispatchDelivery:", error.message);
+    return { success: false, error: error.message };
+  }
+  return { success: true };
+}
 
 export async function listCourierMissions(courierId: string): Promise<Delivery[]> {
   const { data, error } = await supabase

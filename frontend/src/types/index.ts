@@ -245,6 +245,42 @@ export type Delivery = {
   updated_at: string;
 };
 
+export type CourierPresence = {
+  courier_id: string;
+  is_online: boolean;
+  is_available: boolean;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracy_meters?: number | null;
+  last_seen_at?: string | null;
+  current_delivery_id?: string | null;
+  updated_at: string;
+};
+
+export type DispatchOffer = {
+  id: string;
+  delivery_id: string;
+  distance_km?: number | null;
+  offered_at: string;
+  expires_at: string;
+  delivery_address: string;
+};
+
+export type LogisticsQueueItem = {
+  order_id: string;
+  order_status: OrderStatus;
+  created_at: string;
+  total_amount: number;
+  preparation_count: number;
+  ready_preparation_count: number;
+  package_status?: string | null;
+  delivery_id?: string | null;
+  delivery_status?: DeliveryStatus | null;
+  courier_id?: string | null;
+  stage: string;
+  blocker_code?: string | null;
+};
+
 export type Warehouse = {
   id: string;
   name: string;

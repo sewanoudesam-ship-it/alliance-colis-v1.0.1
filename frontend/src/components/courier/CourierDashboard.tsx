@@ -2,13 +2,16 @@ import { useEffect, useState } from "react";
 import {
   listCourierMissions,
   listCourierHistory,
+  listCourierDispatchOffers,
+  respondToDispatchOffer,
+  updateCourierPresence,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
-import type { Delivery, DeliveryStatus, Wallet } from "../../types";
+import type { Delivery, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
@@ -40,10 +43,35 @@ export default function CourierDashboard({ userId }: Props) {
   const [history, setHistory] = useState<Delivery[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
+  const [offers, setOffers] = useState<DispatchOffer[]>([]);
+  const [online, setOnline] = useState(false);
+  const [available, setAvailable] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  async function syncPresence(nextOnline = online, nextAvailable = available) {
+    if (!nextOnline) {
+      await updateCourierPresence({ isOnline: false, isAvailable: false });
+      return;
+    }
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        void updateCourierPresence({
+          isOnline: true,
+          isAvailable: nextAvailable,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracyMeters: position.coords.accuracy,
+        });
+      },
+      () => { void updateCourierPresence({ isOnline: true, isAvailable: false }); },
+      { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 },
+    );
+  }
 
   async function refresh() {
     setLoading(true);
+    setOffers(await listCourierDispatchOffers());
     if (tab === "active") setActive(await listCourierMissions(userId));
     if (tab === "history") setHistory(await listCourierHistory(userId));
     if (tab === "wallet") {
@@ -60,6 +88,14 @@ export default function CourierDashboard({ userId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
+  useEffect(() => {
+    if (!online) return;
+    void syncPresence(true, available);
+    const timer = window.setInterval(() => void syncPresence(true, available), 30000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online, available]);
+
   async function handleAdvance(delivery: Delivery) {
     const next = NEXT_STATUS[delivery.status];
     if (!next) return;
@@ -73,6 +109,18 @@ export default function CourierDashboard({ userId }: Props) {
     <div>
       <h1 className="ac-page-title">Espace coursier</h1>
       <p className="ac-page-subtitle">Vos missions assignées par Alliance Colis.</p>
+
+      <div className="ac-card ac-card--pad ac-mb-8">
+        <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+          <div><strong>Disponibilité coursier</strong><p className="ac-text-sm">La position est actualisée toutes les 30 secondes lorsque vous êtes en ligne.</p></div>
+          <div className="ac-flex ac-gap-8">
+            <button className={`ac-btn ac-btn--sm ${online ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => { const next = !online; setOnline(next); if (!next) void syncPresence(false, false); }}>{online ? "En ligne" : "Hors ligne"}</button>
+            {online && <button className={`ac-btn ac-btn--sm ${available ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setAvailable((value) => !value)}>{available ? "Disponible" : "Indisponible"}</button>}
+          </div>
+        </div>
+      </div>
+
+      {offers.length > 0 && <div className="ac-card ac-card--pad ac-mb-8"><strong>Nouvelle proposition de course</strong>{offers.map((offer) => <div key={offer.id} className="ac-row ac-mt-8"><div className="ac-row__main"><span className="ac-row__title">À environ {offer.distance_km ?? "?"} km</span><span className="ac-row__meta">{offer.delivery_address} · expire à {new Date(offer.expires_at).toLocaleTimeString("fr-FR")}</span></div><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, false); void refresh(); }}>Refuser</button><button className="ac-btn ac-btn--primary ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, true); void refresh(); }}>Accepter</button></div></div>)}</div>}
 
       <div className="ac-tabs">
         <button className={`ac-tab ${tab === "active" ? "active" : ""}`} onClick={() => setTab("active")}>Mes missions</button>
