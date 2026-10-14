@@ -163,6 +163,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
         {actionError && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">{actionError}</div>}
         {actionNotice && <div className="ac-alert ac-alert--success ac-mb-8" role="status">{actionNotice}</div>}
+        {selectedPayment?.status === "failed" && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">Échec du paiement. Vous pouvez réessayer depuis cette commande.</div>}
 
         {(canShowPayment || canShowCancel) && (
           <div className="ac-card ac-card--pad ac-mb-8">

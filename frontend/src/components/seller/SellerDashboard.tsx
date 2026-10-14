@@ -10,6 +10,7 @@ import Toast from "../shared/Toast";
 import type { Shop, Product, Order, ShopPreparation, Wallet } from "../../types";
 import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
+import EditProduct from "./EditProduct";
 
 type Props = { userId: string };
 type Tab = "shop" | "products" | "orders" | "wallet";
@@ -31,6 +32,7 @@ export default function SellerDashboard({ userId }: Props) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
   const [addingProduct, setAddingProduct] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -179,7 +181,14 @@ export default function SellerDashboard({ userId }: Props) {
 
       {tab === "products" && (
         <>
-          {addingProduct ? (
+          {editingProduct ? (
+            <EditProduct
+              product={editingProduct}
+              userId={userId}
+              onCancel={() => setEditingProduct(null)}
+              onSaved={() => { setEditingProduct(null); flashSuccess("Produit modifié. Il sera de nouveau visible après validation."); listShopProducts(shop.id).then(setProducts); }}
+            />
+          ) : addingProduct ? (
             <AddProduct
               shopId={shop.id}
               userId={userId}
@@ -213,6 +222,7 @@ export default function SellerDashboard({ userId }: Props) {
                       </span>
                     </div>
                     <div className="ac-flex ac-gap-8">
+                      {p.status !== "deleted" && <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => setEditingProduct(p)}>Modifier</button>}
                       {p.status === "pending" ? (
                         <span className="ac-badge ac-badge--warning">En validation admin</span>
                       ) : (

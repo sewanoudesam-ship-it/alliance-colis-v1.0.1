@@ -74,6 +74,27 @@ export async function createProduct(payload: {
   return { success: true };
 }
 
+export async function updateProduct(productId: string, payload: {
+  name: string;
+  description?: string;
+  price: number;
+  image_url?: string;
+}): Promise<{ success: boolean; error?: string }> {
+  const { data: current, error: currentError } = await supabase
+    .from("products")
+    .select("status")
+    .eq("id", productId)
+    .maybeSingle();
+  if (currentError || !current) return { success: false, error: "Ce produit n'est plus accessible." };
+
+  const nextStatus = current.status === "approved" ? "pending" : current.status;
+  const { error } = await supabase
+    .from("products")
+    .update({ ...payload, status: nextStatus })
+    .eq("id", productId);
+  return error ? { success: false, error: "Impossible d’enregistrer les modifications." } : { success: true };
+}
+
 export async function updateProductStatus(productId: string, status: ProductStatus): Promise<boolean> {
   const { error } = await supabase.from("products").update({ status }).eq("id", productId);
   return !error;

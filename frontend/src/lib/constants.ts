@@ -50,7 +50,7 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   pending: "En attente",
   processing: "En cours",
   paid: "Payé",
-  failed: "Non abouti",
+  failed: "Échec du paiement",
   cancelled: "Annulé",
   refunded: "Remboursé",
   expired: "Expiré",
