@@ -30,7 +30,7 @@ export async function listWarehouses(): Promise<Warehouse[]> {
 /** Admin : corrige les coordonnées/adresse de l'entrepôt. */
 export async function updateWarehouse(
   id: string,
-  patch: { name?: string; address?: string; warehouse_lat?: number; warehouse_lng?: number }
+  patch: { name?: string; address?: string; latitude?: number; longitude?: number }
 ): Promise<boolean> {
   const { error } = await supabase.from("warehouses").update(patch).eq("id", id);
   return !error;
