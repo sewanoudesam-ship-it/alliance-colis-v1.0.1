@@ -84,7 +84,7 @@ export function startCourierPresenceTracking(options: PresenceOptions) {
       ? "geolocation_unavailable"
       : "geolocation_timeout";
     const message = error.code === error.PERMISSION_DENIED
-      ? "L'autorisation de géolocalisation est nécessaire pour passer en ligne."
+      ? "L'autorisation de géolocalisation est nécessaire. Autorisez la position dans les paramètres du site/navigateur, puis réessayez."
       : error.code === error.POSITION_UNAVAILABLE
       ? "La position GPS est momentanément indisponible."
       : "La récupération de la position GPS a expiré. Réessayez.";

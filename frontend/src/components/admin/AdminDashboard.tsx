@@ -8,9 +8,10 @@ import { assignDeliveryCourier, autoDispatchDelivery, listAllActiveDeliveries, l
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
+import WarehouseSettings from "./WarehouseSettings";
 import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem } from "../../types";
 
-type Tab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders";
+type Tab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 export default function AdminDashboard() {
@@ -178,9 +179,9 @@ export default function AdminDashboard() {
       <Toast toast={toast} />
 
       <div className="ac-tabs">
-        {(["overview", "kyc", "shops", "products", "users", "deliveries", "orders"] as Tab[]).map((value) => (
+        {(["overview", "kyc", "shops", "products", "users", "deliveries", "orders", "warehouse"] as Tab[]).map((value) => (
           <button key={value} className={`ac-tab ${tab === value ? "active" : ""}`} onClick={() => setTab(value)}>
-            {value === "overview" ? "Vue d'ensemble" : value === "kyc" ? "KYC" : value === "shops" ? "Boutiques" : value === "products" ? "Produits" : value === "users" ? "Utilisateurs" : value === "deliveries" ? "Livraisons" : "Commandes"}
+            {value === "overview" ? "Vue d'ensemble" : value === "kyc" ? "KYC" : value === "shops" ? "Boutiques" : value === "products" ? "Produits" : value === "users" ? "Utilisateurs" : value === "deliveries" ? "Livraisons" : value === "orders" ? "Commandes" : "Entrepôt"}
           </button>
         ))}
       </div>
@@ -231,6 +232,8 @@ export default function AdminDashboard() {
       {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">Commande #{delivery.order_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleAutoDispatch(delivery)}>Proposer au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.full_name}</option>)}</select></>}</div></div>)}</div>}
 
       {!loading && tab === "orders" && <div className="ac-list">{orders.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande</div></div>}{orders.map((order) => <div key={order.id} className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]}</span></div><p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p></div>)}</div>}
+
+      {!loading && tab === "warehouse" && <WarehouseSettings />}
     </div>
   );
 }

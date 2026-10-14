@@ -230,6 +230,11 @@ export type Delivery = {
   order_id: string;
   package_id?: string | null;
   courier_id?: string | null;
+  delivery_mode?: "L1" | "L2" | "L3" | null;
+  origin_warehouse_id?: string | null;
+  origin_shop_id?: string | null;
+  pickup_latitude?: number | null;
+  pickup_longitude?: number | null;
   status: DeliveryStatus;
   pickup_address: string;
   delivery_address: string;
@@ -251,9 +256,8 @@ export type CourierPresence = {
   is_available: boolean;
   latitude?: number | null;
   longitude?: number | null;
-  accuracy_meters?: number | null;
+  accuracy_m?: number | null;
   last_seen_at?: string | null;
-  current_delivery_id?: string | null;
   updated_at: string;
 };
 
@@ -285,8 +289,8 @@ export type Warehouse = {
   id: string;
   name: string;
   address: string;
-  warehouse_lat: number;
-  warehouse_lng: number;
+  latitude: number | null;
+  longitude: number | null;
   active: boolean;
   created_at: string;
 };

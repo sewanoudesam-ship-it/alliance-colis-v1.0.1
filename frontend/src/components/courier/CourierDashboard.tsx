@@ -103,6 +103,10 @@ export default function CourierDashboard({ userId }: Props) {
     setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
   }
 
+  function openGoogleMaps() {
+    window.open("https://www.google.com/maps", "_blank", "noopener,noreferrer");
+  }
+
   async function handleAdvance(delivery: Delivery) {
     const next = NEXT_STATUS[delivery.status];
     if (!next) return;
@@ -137,6 +141,15 @@ export default function CourierDashboard({ userId }: Props) {
           </div>
         </div>
         {presenceMessage && <p className="ac-text-sm ac-mt-8" role="status">{presenceMessage}</p>}
+        {!isOnline && (
+          <div className="ac-alert ac-alert--info ac-mt-8">
+            <strong>Autorisation de position :</strong> appuyez sur « En ligne », puis choisissez « Autoriser » dans la demande du navigateur. Si la permission a été refusée, ouvrez les paramètres du site dans Chrome et autorisez la localisation, puis vérifiez Google Maps.
+            <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8">
+              <button className="ac-btn ac-btn--primary ac-btn--sm" type="button" onClick={toggleOnline}>Autoriser ma position</button>
+              <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={openGoogleMaps}>Ouvrir Google Maps ↗</button>
+            </div>
+          </div>
+        )}
       </div>
 
       {offers.length > 0 && (

@@ -7,19 +7,21 @@ export async function updateCourierPresence(input: {
   latitude?: number | null;
   longitude?: number | null;
   accuracyMeters?: number | null;
+  deliveryId?: string | null;
 }): Promise<boolean> {
   const { data, error } = await supabase.rpc("courier_update_presence", {
     p_is_online: input.isOnline,
     p_is_available: input.isAvailable,
     p_latitude: input.latitude ?? null,
     p_longitude: input.longitude ?? null,
-    p_accuracy_meters: input.accuracyMeters ?? null,
+    p_accuracy_m: input.accuracyMeters ?? null,
+    p_delivery_id: input.deliveryId ?? null,
   });
   if (error) {
     console.error("updateCourierPresence:", error.message);
     return false;
   }
-  return data === true;
+  return data != null;
 }
 
 export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
