@@ -1,5 +1,6 @@
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
+import AdminAuthGate from "./components/admin/AdminAuthGate";
 import AdminDashboard from "./components/admin/AdminDashboard";
 import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.png";
@@ -18,7 +19,7 @@ export default function AdminApp() {
     );
   }
 
-  if (!user) return <NotFoundScreen />;
+  if (!user) return <AdminAuthGate />;
 
   if (profileError) {
     return (
