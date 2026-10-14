@@ -6,5 +6,9 @@
 /ADMIN/ /404.html 404
 /ADMIN/* /404.html 404
 
+# Le chemin admin autorisé doit rester rechargeable directement dans la SPA.
+/gestion-dash-services-respo-principe /index.html 200
+/gestion-dash-services-respo-principe/ /index.html 200
+
 # Les autres routes de la SPA sont servies par l'application React.
 /* /index.html 200
