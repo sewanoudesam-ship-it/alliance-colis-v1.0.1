@@ -4,9 +4,9 @@ import {
   listCourierHistory,
   listCourierDispatchOffers,
   respondToDispatchOffer,
-  updateCourierPresence,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
+import { startCourierPresenceTracking } from "../../services/courierPresenceService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -33,9 +33,8 @@ const NEXT_LABEL: Record<string, string> = {
 
 /**
  * Le coursier ne choisit plus ses missions : l'administrateur les lui
- * assigne directement (voir AdminDashboard, onglet "Dispatch"). Ce tableau
- * de bord n'affiche donc que "Mes missions" (déjà assignées), l'historique
- * et le portefeuille — plus d'onglet "Disponibles" en libre-service.
+ * assigne directement. Les propositions de dispatch restent accessibles
+ * lorsque le serveur en crée, avec le suivi de présence GPS.
  */
 export default function CourierDashboard({ userId }: Props) {
   const [tab, setTab] = useState<Tab>("active");
@@ -44,30 +43,10 @@ export default function CourierDashboard({ userId }: Props) {
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
-  const [online, setOnline] = useState(false);
-  const [available, setAvailable] = useState(false);
   const [loading, setLoading] = useState(true);
-
-  async function syncPresence(nextOnline = online, nextAvailable = available) {
-    if (!nextOnline) {
-      await updateCourierPresence({ isOnline: false, isAvailable: false });
-      return;
-    }
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        void updateCourierPresence({
-          isOnline: true,
-          isAvailable: nextAvailable,
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          accuracyMeters: position.coords.accuracy,
-        });
-      },
-      () => { void updateCourierPresence({ isOnline: true, isAvailable: false }); },
-      { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 },
-    );
-  }
+  const [isOnline, setIsOnline] = useState(false);
+  const [isAvailable, setIsAvailable] = useState(false);
+  const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
 
   async function refresh() {
     setLoading(true);
@@ -88,21 +67,47 @@ export default function CourierDashboard({ userId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
+  const activeDelivery = active.find((delivery) =>
+    ["accepted", "picked_up", "in_progress"].includes(delivery.status),
+  );
+
   useEffect(() => {
-    if (!online) return;
-    void syncPresence(true, available);
-    const timer = window.setInterval(() => void syncPresence(true, available), 30000);
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online, available]);
+    if (!isOnline) return undefined;
+
+    const tracker = startCourierPresenceTracking({
+      isAvailable,
+      deliveryId: activeDelivery?.id ?? null,
+      onPosition: () => setPresenceMessage("Position GPS synchronisée."),
+      onError: (error) => {
+        setPresenceMessage(error.message);
+        if (error.code?.startsWith("geolocation_")) {
+          setIsOnline(false);
+          setIsAvailable(false);
+        }
+      },
+    });
+
+    return () => tracker.stop();
+  }, [isOnline, isAvailable, activeDelivery?.id]);
+
+  function toggleOnline() {
+    setPresenceMessage(null);
+    if (isOnline) {
+      setIsOnline(false);
+      setIsAvailable(false);
+      setPresenceMessage("Vous êtes hors ligne. Votre position n'est plus transmise.");
+      return;
+    }
+    setIsOnline(true);
+    setIsAvailable(true);
+    setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
+  }
 
   async function handleAdvance(delivery: Delivery) {
     const next = NEXT_STATUS[delivery.status];
     if (!next) return;
-
-
     await updateDeliveryStatus(delivery.id, next);
-    refresh();
+    await refresh();
   }
 
   return (
@@ -112,15 +117,45 @@ export default function CourierDashboard({ userId }: Props) {
 
       <div className="ac-card ac-card--pad ac-mb-8">
         <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
-          <div><strong>Disponibilité coursier</strong><p className="ac-text-sm">La position est actualisée toutes les 30 secondes lorsque vous êtes en ligne.</p></div>
+          <div>
+            <strong>{isOnline ? "Vous êtes en ligne" : "Vous êtes hors ligne"}</strong>
+            <p className="ac-text-sm">
+              {isOnline
+                ? "Votre position est transmise pendant votre disponibilité ou mission."
+                : "Passez en ligne pour signaler votre présence et partager votre position."}
+            </p>
+          </div>
           <div className="ac-flex ac-gap-8">
-            <button className={`ac-btn ac-btn--sm ${online ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => { const next = !online; setOnline(next); if (!next) void syncPresence(false, false); }}>{online ? "En ligne" : "Hors ligne"}</button>
-            {online && <button className={`ac-btn ac-btn--sm ${available ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setAvailable((value) => !value)}>{available ? "Disponible" : "Indisponible"}</button>}
+            <button className={`ac-btn ac-btn--sm ${isOnline ? "ac-btn--primary" : "ac-btn--outline"}`} type="button" onClick={toggleOnline}>
+              {isOnline ? "En ligne" : "Hors ligne"}
+            </button>
+            {isOnline && (
+              <button className={`ac-btn ac-btn--sm ${isAvailable ? "ac-btn--dark" : "ac-btn--outline"}`} type="button" onClick={() => setIsAvailable((value) => !value)}>
+                {isAvailable ? "Disponible" : "Indisponible"}
+              </button>
+            )}
           </div>
         </div>
+        {presenceMessage && <p className="ac-text-sm ac-mt-8" role="status">{presenceMessage}</p>}
       </div>
 
-      {offers.length > 0 && <div className="ac-card ac-card--pad ac-mb-8"><strong>Nouvelle proposition de course</strong>{offers.map((offer) => <div key={offer.id} className="ac-row ac-mt-8"><div className="ac-row__main"><span className="ac-row__title">À environ {offer.distance_km ?? "?"} km</span><span className="ac-row__meta">{offer.delivery_address} · expire à {new Date(offer.expires_at).toLocaleTimeString("fr-FR")}</span></div><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, false); void refresh(); }}>Refuser</button><button className="ac-btn ac-btn--primary ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, true); void refresh(); }}>Accepter</button></div></div>)}</div>}
+      {offers.length > 0 && (
+        <div className="ac-card ac-card--pad ac-mb-8">
+          <strong>Nouvelle proposition de course</strong>
+          {offers.map((offer) => (
+            <div key={offer.id} className="ac-row ac-mt-8">
+              <div className="ac-row__main">
+                <span className="ac-row__title">À environ {offer.distance_km ?? "?"} km</span>
+                <span className="ac-row__meta">{offer.delivery_address} · expire à {new Date(offer.expires_at).toLocaleTimeString("fr-FR")}</span>
+              </div>
+              <div className="ac-flex ac-gap-8">
+                <button className="ac-btn ac-btn--outline ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, false); void refresh(); }}>Refuser</button>
+                <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, true); void refresh(); }}>Accepter</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="ac-tabs">
         <button className={`ac-tab ${tab === "active" ? "active" : ""}`} onClick={() => setTab("active")}>Mes missions</button>
@@ -148,7 +183,7 @@ export default function CourierDashboard({ userId }: Props) {
               <p className="ac-text-sm ac-mb-8">{d.delivery_address}</p>
               <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.delivery_fee)}</p>
               {NEXT_STATUS[d.status] && (
-                <button className="ac-btn ac-btn--dark" onClick={() => handleAdvance(d)}>{NEXT_LABEL[d.status]}</button>
+                <button className="ac-btn ac-btn--dark" onClick={() => void handleAdvance(d)}>{NEXT_LABEL[d.status]}</button>
               )}
             </div>
           ))}
@@ -177,12 +212,11 @@ export default function CourierDashboard({ userId }: Props) {
               <div className="ac-stat-card__value">{formatFCFA(wallet.balance)}</div>
               <div className="ac-stat-card__label">Solde disponible</div>
             </div>
-              <div className="ac-stat-card">
-                <div className="ac-stat-card__value">Serveur</div>
-                <div className="ac-stat-card__label">Montants calculés selon les règles V1</div>
-              </div>
+            <div className="ac-stat-card">
+              <div className="ac-stat-card__value">Serveur</div>
+              <div className="ac-stat-card__label">Montants calculés selon les règles V1</div>
+            </div>
           </div>
-
           <p className="ac-section-title">Mouvements wallet</p>
           <div className="ac-list">
             {transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}

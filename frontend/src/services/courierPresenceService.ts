@@ -1,0 +1,109 @@
+import { supabase } from "../lib/supabase";
+
+type PresenceOptions = {
+  isAvailable: boolean;
+  deliveryId: string | null;
+  onPosition?: () => void;
+  onError?: (error: Error & { code?: string }) => void;
+};
+
+type GeoPosition = {
+  coords: {
+    latitude: number;
+    longitude: number;
+    accuracy: number;
+  };
+};
+
+const GEO_OPTIONS: PositionOptions = {
+  enableHighAccuracy: true,
+  maximumAge: 15_000,
+  timeout: 20_000,
+};
+
+function presenceError(message: string, code?: string) {
+  const error = new Error(message) as Error & { code?: string };
+  error.code = code;
+  return error;
+}
+
+async function savePresence(
+  position: GeoPosition,
+  options: PresenceOptions,
+): Promise<void> {
+  const { error } = await supabase.rpc("courier_update_presence", {
+    p_is_online: true,
+    p_is_available: options.isAvailable,
+    p_latitude: position.coords.latitude,
+    p_longitude: position.coords.longitude,
+    p_accuracy_m: position.coords.accuracy,
+    p_delivery_id: options.deliveryId,
+  });
+
+  if (error) throw presenceError(error.message, "presence_rpc");
+  options.onPosition?.();
+}
+
+async function setOffline(): Promise<void> {
+  const { error } = await supabase.rpc("courier_update_presence", {
+    p_is_online: false,
+    p_is_available: false,
+    p_latitude: null,
+    p_longitude: null,
+    p_accuracy_m: null,
+    p_delivery_id: null,
+  });
+
+  if (error) console.error("courier_update_presence offline:", error.message);
+}
+
+export function startCourierPresenceTracking(options: PresenceOptions) {
+  let watchId: number | null = null;
+  let stopped = false;
+  let lastSentAt = 0;
+
+  const reportError = (error: Error & { code?: string }) => {
+    if (!stopped) options.onError?.(error);
+  };
+
+  const handlePosition = (position: GeolocationPosition) => {
+    if (stopped) return;
+    const now = Date.now();
+    if (now - lastSentAt < 15_000) return;
+    lastSentAt = now;
+
+    void savePresence(position, options).catch((error: Error & { code?: string }) => {
+      reportError(error);
+    });
+  };
+
+  const handleGeolocationError = (error: GeolocationPositionError) => {
+    const code = error.code === error.PERMISSION_DENIED
+      ? "geolocation_permission"
+      : error.code === error.POSITION_UNAVAILABLE
+      ? "geolocation_unavailable"
+      : "geolocation_timeout";
+    const message = error.code === error.PERMISSION_DENIED
+      ? "L'autorisation de géolocalisation est nécessaire pour passer en ligne."
+      : error.code === error.POSITION_UNAVAILABLE
+      ? "La position GPS est momentanément indisponible."
+      : "La récupération de la position GPS a expiré. Réessayez.";
+    reportError(presenceError(message, code));
+  };
+
+  if (!navigator.geolocation) {
+    reportError(presenceError("La géolocalisation n'est pas disponible sur cet appareil.", "geolocation_unavailable"));
+  } else {
+    navigator.geolocation.getCurrentPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
+    watchId = navigator.geolocation.watchPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
+  }
+
+  return {
+    stop() {
+      if (stopped) return;
+      stopped = true;
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      void setOffline();
+    },
+  };
+}
