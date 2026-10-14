@@ -3,7 +3,6 @@ import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import ErrorBoundary from "./ErrorBoundary";
 import { isSupabaseConfigured } from "./lib/supabase";
-import NotFoundScreen from "./components/shared/NotFoundScreen";
 import "./index.css";
 
 const PublicApp = lazy(() => import("./PublicApp"));
@@ -11,7 +10,7 @@ const AdminApp = lazy(() => import("./AdminApp"));
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js?v=2", { updateViaCache: "none" }).catch((err) => {
+    navigator.serviceWorker.register("/sw.js").catch((err) => {
       console.error("Échec d'enregistrement du service worker :", err);
     });
   });
@@ -62,15 +61,12 @@ function AppLoadingScreen() {
   );
 }
 
-const ADMIN_PATH = "/gestion-dash-services-respo-principe";
-const normalizedPath = window.location.pathname.replace(/\/+$/, "") || "/";
-const isLegacyAdminPath = /^\/admin(?:\/|$)/i.test(window.location.pathname);
-const isAdminRoute = normalizedPath === ADMIN_PATH;
+const isAdminRoute = window.location.pathname.startsWith("/admin");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {isLegacyAdminPath ? <NotFoundScreen /> : isSupabaseConfigured ? (
+      {isSupabaseConfigured ? (
         <Suspense fallback={<AppLoadingScreen />}>
           {isAdminRoute ? <AdminApp /> : <PublicApp />}
         </Suspense>

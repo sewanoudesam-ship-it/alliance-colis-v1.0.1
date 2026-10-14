@@ -1,1 +1,1 @@
-{"routes":[{"path":"/","title":"Marketplace"},{"path":"/reset-password","title":"Réinitialisation du mot de passe"},{"path":"/gestion-dash-services-respo-principe","title":"Espace autorisé"}]}
+{"routes":[{"path":"/","title":"Marketplace"},{"path":"/reset-password","title":"Réinitialisation du mot de passe"},{"path":"/admin","title":"Administration"}]}

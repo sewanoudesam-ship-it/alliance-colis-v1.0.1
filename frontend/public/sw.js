@@ -1,4 +1,4 @@
-const CACHE_NAME = "alliance-colis-v2";
+const CACHE_NAME = "alliance-colis-v1";
 const CORE_ASSETS = ["/", "/manifest.webmanifest", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
