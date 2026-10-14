@@ -6,6 +6,7 @@ import { requestRoleUpgrade } from "./services/profileService";
 import { getKycOverview, type KycOverview } from "./services/kycService";
 import AuthGate from "./components/auth/AuthGate";
 import HamburgerMenu from "./components/layout/HamburgerMenu";
+import NotFoundScreen from "./components/shared/NotFoundScreen";
 import NotificationBell from "./components/layout/NotificationBell";
 import RoleRouter from "./components/layout/RoleRouter";
 import InstallBanner from "./components/layout/InstallBanner";
@@ -74,14 +75,6 @@ export default function PublicApp() {
     return () => window.clearTimeout(timer);
   }, [refreshKycOverview]);
 
-  // Un compte admin n'a rien à faire sur le site public : on le renvoie
-  // directement vers l'espace d'administration, isolé sur sa propre route.
-  useEffect(() => {
-    if (profile?.roles.includes("admin")) {
-      window.location.href = "/admin";
-    }
-  }, [profile]);
-
   function refreshCart() {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
   }
@@ -136,16 +129,7 @@ export default function PublicApp() {
   }
 
   if (profile?.roles.includes("admin")) {
-    return (
-      <div className="ac-app">
-        <div className="ac-main">
-          <div className="ac-empty">
-            <div className="ac-empty__icon">🔀</div>
-            <div className="ac-empty__title">Redirection vers l'espace administrateur…</div>
-          </div>
-        </div>
-      </div>
-    );
+    return <NotFoundScreen onLogout={logout} />;
   }
 
   if (legalView === "terms") {
