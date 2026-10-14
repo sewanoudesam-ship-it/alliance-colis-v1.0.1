@@ -2,6 +2,7 @@ import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
 import AdminAuthGate from "./components/admin/AdminAuthGate";
 import AdminDashboard from "./components/admin/AdminDashboard";
+import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.png";
 
 export default function AdminApp() {
@@ -34,24 +35,10 @@ export default function AdminApp() {
     );
   }
 
-  // Un compte authentifié mais non-admin (client, vendeur, coursier) ne doit
-  // jamais accéder au tableau de bord — refus explicite, pas de fuite d'info.
+  // Un compte authentifié mais non-admin n'est pas valide dans l'environnement
+  // administrateur : réponse 404 neutre, sans divulguer le rôle ou l'email.
   if (profile && !profile.roles.includes("admin")) {
-    return (
-      <div className="ac-auth" style={{ background: "#0F0B1C" }}>
-        <div className="ac-auth__card ac-text-center">
-          <div style={{ fontSize: 34, marginBottom: 10 }}>⛔</div>
-          <h1 className="ac-auth__title">Accès refusé</h1>
-          <p className="ac-text-sm ac-mb-8">
-            Ce compte ({profile.email}) n'a pas de droits administrateur.
-          </p>
-          <button className="ac-btn ac-btn--outline" onClick={logout}>Se déconnecter</button>
-          <p className="ac-auth__link" onClick={() => (window.location.href = "/")}>
-            Retour au site principal
-          </p>
-        </div>
-      </div>
-    );
+    return <NotFoundScreen onLogout={logout} />;
   }
 
   return (
