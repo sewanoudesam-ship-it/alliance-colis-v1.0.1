@@ -42,6 +42,7 @@ export default function Cart({ userId, onOrderPlaced }: Props) {
         userId={userId}
         cartItems={items}
         onBack={() => setCheckingOut(false)}
+        onPaymentConfirmed={onOrderPlaced}
         onSuccess={() => {
           setCheckingOut(false);
           load();

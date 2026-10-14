@@ -262,6 +262,8 @@ a { color: inherit; }
 
 @keyframes ac-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ac-slide-in { from { transform: translateX(-24px); opacity: 0.6; } to { transform: translateX(0); opacity: 1; } }
+@keyframes ac-payment-pop { 0% { transform: scale(.35) rotate(-12deg); opacity: 0; } 65% { transform: scale(1.08) rotate(3deg); opacity: 1; } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+@keyframes ac-payment-ring { 0%, 100% { transform: scale(1); opacity: .28; } 50% { transform: scale(1.18); opacity: .06; } }
 
 .ac-drawer__profile {
   display: flex;
@@ -641,6 +643,47 @@ a { color: inherit; }
 .ac-alert--danger { background: var(--danger-tint); color: var(--danger); }
 .ac-alert--success { background: var(--success-tint); color: var(--success); }
 .ac-alert--info { background: var(--accent-tint); color: var(--accent-dark); }
+
+.ac-payment-success {
+  position: relative;
+  overflow: hidden;
+  text-align: center;
+  padding: 28px 20px 22px;
+  margin: 8px 0 18px;
+  border: 1px solid rgba(30, 158, 99, .2);
+  border-radius: var(--radius-md);
+  background: linear-gradient(145deg, #f4fff8 0%, #e4f6ec 100%);
+  box-shadow: 0 14px 34px rgba(30, 158, 99, .14);
+  animation: ac-fade-in .24s ease;
+}
+.ac-payment-success__seal {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+  animation: ac-payment-pop .58s cubic-bezier(.22, 1, .36, 1) both;
+}
+.ac-payment-success__ring {
+  position: absolute;
+  inset: -10px;
+  border: 2px solid var(--success);
+  border-radius: 50%;
+  animation: ac-payment-ring 1.8s ease-in-out infinite;
+}
+.ac-payment-success__check { font-size: 42px; line-height: 1; font-weight: 800; }
+.ac-payment-success h2 { color: var(--success); font-size: 25px; margin: 0 0 8px; }
+.ac-payment-success__lead { max-width: 440px; margin: 0 auto 18px; color: var(--ink-soft); font-size: 14px; line-height: 1.55; }
+.ac-payment-success__summary { max-width: 460px; margin: 0 auto 18px; padding: 12px 14px; border-radius: var(--radius-sm); background: rgba(255,255,255,.74); text-align: left; }
+.ac-payment-success__summary div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgba(30, 158, 99, .12); }
+.ac-payment-success__summary div:last-child { border-bottom: 0; }
+.ac-payment-success__summary span { color: var(--ink-soft); font-size: 12px; }
+.ac-payment-success__summary strong { color: var(--ink); font-size: 13px; text-align: right; }
+.ac-eyebrow--success { color: var(--success); }
 
 /* ============================================================================
    PAIEMENT

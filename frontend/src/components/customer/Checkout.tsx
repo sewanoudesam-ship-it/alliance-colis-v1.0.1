@@ -1,20 +1,23 @@
 import { useRef, useState } from "react";
 import { cancelUnpaidOrder, checkoutCart, type CheckoutOrder } from "../../services/orderService";
+import { clearCart } from "../../services/cartService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
+import PaymentSuccessCard from "../shared/PaymentSuccessCard";
 
 type Props = {
   userId: string;
   cartItems: CartItem[];
   onBack: () => void;
   onSuccess: () => void;
+  onPaymentConfirmed?: () => void;
 };
 
 type Step = "address" | "order";
 
 /** Le serveur est l'unique autorité pour la commande, le stock et les montants. */
-export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
+export default function Checkout({ userId, cartItems, onBack, onSuccess, onPaymentConfirmed }: Props) {
   const [step, setStep] = useState<Step>("address");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
@@ -24,6 +27,9 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [paymentLocked, setPaymentLocked] = useState(false);
+  const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [paymentReference, setPaymentReference] = useState<string | undefined>();
   const busyRef = useRef(false);
 
   function continueToOrder() {
@@ -72,9 +78,16 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
         setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Actualisez le suivi avant de réessayer.");
         return;
       }
-      setNotice(payment.status === "paid"
-        ? "Le serveur a confirmé le paiement de cette commande."
-        : "La demande de paiement est en cours de vérification par le serveur. Consultez le suivi de commande.");
+      setPaymentReference(payment.reference);
+      setPaymentLocked(true);
+      if (payment.status === "paid") {
+        setCreatedOrder((current) => current ? { ...current, status: "paid" } : current);
+        await clearCart(userId);
+        onPaymentConfirmed?.();
+        setPaymentSuccess(true);
+      } else {
+        setNotice("La demande de paiement est en cours de vérification. Pour éviter un double paiement, cette commande est temporairement verrouillée. Consultez le suivi pour connaître son statut.");
+      }
     } finally {
       setProcessing(false);
       busyRef.current = false;
@@ -103,6 +116,20 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
   }
 
   const isCancelled = createdOrder?.status === "cancelled";
+
+  if (paymentSuccess && createdOrder) {
+    return (
+      <div>
+        <h1 className="ac-page-title">Commande confirmée</h1>
+        <PaymentSuccessCard
+          amount={createdOrder.total_amount}
+          orderId={createdOrder.id}
+          paymentReference={paymentReference}
+          onContinue={onSuccess}
+        />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -158,10 +185,11 @@ export default function Checkout({ cartItems, onBack, onSuccess }: Props) {
                   </div>
                   <div className="ac-alert ac-alert--info ac-mb-8">Choisissez une action. Le statut final du paiement sera confirmé par le serveur.</div>
                   <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>
-                    <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Traitement sécurisé…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>
-                    <button className="ac-btn ac-btn--danger" disabled={processing} onClick={() => void handleCancel()}>Annuler ma commande</button>
-                  </div>
-                </>
+                  {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Traitement sécurisé…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}
+                  {!paymentLocked && <button className="ac-btn ac-btn--danger" disabled={processing} onClick={() => void handleCancel()}>Annuler ma commande</button>}
+                </div>
+                {paymentLocked && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Cette commande est verrouillée pendant la confirmation du paiement. Aucun nouveau paiement ne sera lancé.</div>}
+              </>
               )}
               <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={onSuccess}>Voir mes commandes</button>
             </>

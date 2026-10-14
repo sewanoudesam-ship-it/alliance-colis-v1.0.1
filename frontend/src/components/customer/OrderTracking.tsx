@@ -7,6 +7,7 @@ import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants
 import type { Order, Delivery, Payment } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import LiveTracking from "../tracking/LiveTracking";
+import PaymentSuccessCard from "../shared/PaymentSuccessCard";
 
 type Props = { userId: string };
 
@@ -28,6 +29,7 @@ export default function OrderTracking({ userId }: Props) {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [paymentSuccessVisible, setPaymentSuccessVisible] = useState(false);
   const actionBusyRef = useRef(false);
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export default function OrderTracking({ userId }: Props) {
     setSelectedPayment(null);
     setActionError(null);
     setActionNotice(null);
+    setPaymentSuccessVisible(false);
     setDelivery(undefined);
     const [currentPayment, currentDelivery] = await Promise.all([getPaymentForOrder(order.id), getDeliveryByOrder(order.id)]);
     setSelectedPayment(currentPayment);
@@ -59,6 +62,7 @@ export default function OrderTracking({ userId }: Props) {
       setSelected(refreshed);
       setOrders((current) => current.map((order) => order.id === refreshed.id ? refreshed : order));
     }
+    if (payment?.status === "paid" && selectedPayment?.status !== "paid") setPaymentSuccessVisible(true);
     setSelectedPayment(payment);
     setDelivery(currentDelivery);
     return refreshed;
@@ -78,6 +82,7 @@ export default function OrderTracking({ userId }: Props) {
         return;
       }
       await refreshSelected();
+      if (result.status === "paid") setPaymentSuccessVisible(true);
       setActionNotice(result.status === "paid"
         ? "Le serveur a confirmé le paiement."
         : "Demande envoyée. Validez le paiement sur votre téléphone, puis actualisez le suivi.");
@@ -124,7 +129,8 @@ export default function OrderTracking({ userId }: Props) {
   }
 
   if (selected) {
-    const canShowPayment = ["payment_pending", "pending"].includes(selected.status) && selectedPayment?.status !== "paid";
+    const paymentInProgress = ["pending", "processing"].includes(selectedPayment?.status ?? "");
+    const canShowPayment = ["payment_pending", "pending"].includes(selected.status) && selectedPayment?.status !== "paid" && !paymentInProgress;
     // L’annulation est volontairement masquée dès qu’un enregistrement de paiement
     // existe. Le RPC reste l’autorité finale en cas d’état obsolète ou ambigu.
     const canShowCancel = ["payment_pending", "pending"].includes(selected.status) && !selectedPayment;
@@ -133,6 +139,7 @@ export default function OrderTracking({ userId }: Props) {
       <div>
         <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={() => setSelected(null)} disabled={actionBusy}>← Retour</button>
         <h1 className="ac-page-title">Commande #{selected.id.slice(0, 8).toUpperCase()}</h1>
+        {paymentSuccessVisible && <PaymentSuccessCard amount={selected.total_amount} orderId={selected.id} paymentReference={selectedPayment?.transaction_reference ?? undefined} onContinue={() => setPaymentSuccessVisible(false)} continueLabel="Continuer vers le suivi" />}
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[selected.status]}</span></div>
           {selectedPayment && <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">{selectedPayment.status}</span></div>}
@@ -159,6 +166,8 @@ export default function OrderTracking({ userId }: Props) {
             {canShowCancel && <button className="ac-btn ac-btn--danger ac-mt-8" disabled={actionBusy} onClick={() => void cancelSelectedOrder()}>Annuler ma commande</button>}
           </div>
         )}
+
+        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">Le paiement est en cours de confirmation. Pour votre sécurité, aucun nouveau paiement ne peut être lancé pour cette commande.</div>}
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}
