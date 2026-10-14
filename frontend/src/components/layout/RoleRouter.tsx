@@ -1,14 +1,19 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { getPrimaryRole } from "../../types";
 import type { Profile, Shop, TabType } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import { listFeaturedShops } from "../../services/shopService";
-import KycScreen from "../kyc/KycScreen";
-import Marketplace from "../customer/Marketplace";
-import Cart from "../customer/Cart";
-import OrderTracking from "../customer/OrderTracking";
-import SellerDashboard from "../seller/SellerDashboard";
-import CourierDashboard from "../courier/CourierDashboard";
+
+const KycScreen = lazy(() => import("../kyc/KycScreen"));
+const Marketplace = lazy(() => import("../customer/Marketplace"));
+const Cart = lazy(() => import("../customer/Cart"));
+const OrderTracking = lazy(() => import("../customer/OrderTracking"));
+const SellerDashboard = lazy(() => import("../seller/SellerDashboard"));
+const CourierDashboard = lazy(() => import("../courier/CourierDashboard"));
+
+function DeferredRoleScreen() {
+  return <div className="ac-card ac-card--pad ac-text-center" role="status" aria-live="polite"><div className="ac-skeleton" style={{ height: 160 }} /><p className="ac-text-sm ac-mt-8">Chargement de votre espace…</p></div>;
+}
 
 type Props = {
   profile: Profile;
@@ -29,19 +34,19 @@ export default function RoleRouter({ profile, tab, onCartChanged, workspace, onO
   const role = getPrimaryRole(profile);
   const { id: userId } = profile;
 
-  if (workspace === "professional" && role === "seller") return <SellerDashboard userId={userId} />;
-  if (workspace === "professional" && role === "courier") return <CourierDashboard userId={userId} />;
+  if (workspace === "professional" && role === "seller") return <Suspense fallback={<DeferredRoleScreen />}><SellerDashboard userId={userId} /></Suspense>;
+  if (workspace === "professional" && role === "courier") return <Suspense fallback={<DeferredRoleScreen />}><CourierDashboard userId={userId} /></Suspense>;
 
-  if (role === "seller_pending") return <KycScreen userId={userId} target="seller" />;
-  if (role === "courier_pending") return <KycScreen userId={userId} target="courier" />;
+  if (role === "seller_pending") return <Suspense fallback={<DeferredRoleScreen />}><KycScreen userId={userId} target="seller" /></Suspense>;
+  if (role === "courier_pending") return <Suspense fallback={<DeferredRoleScreen />}><KycScreen userId={userId} target="courier" /></Suspense>;
 
   switch (tab) {
     case "market":
-      return <Marketplace userId={userId} onAddedToCart={onCartChanged} initialSearch={marketSearch} shopId={marketShopId} />;
+      return <Suspense fallback={<DeferredRoleScreen />}><Marketplace userId={userId} onAddedToCart={onCartChanged} initialSearch={marketSearch} shopId={marketShopId} /></Suspense>;
     case "cart":
-      return <Cart userId={userId} onOrderPlaced={onCartChanged} />;
+      return <Suspense fallback={<DeferredRoleScreen />}><Cart userId={userId} onOrderPlaced={onCartChanged} /></Suspense>;
     case "tracking":
-      return <OrderTracking userId={userId} />;
+      return <Suspense fallback={<DeferredRoleScreen />}><OrderTracking userId={userId} /></Suspense>;
     case "home":
     default:
       return <CustomerHome profile={profile} onOpenMarketplace={onOpenMarketplace} />;

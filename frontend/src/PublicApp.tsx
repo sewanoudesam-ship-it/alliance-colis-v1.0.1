@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
 import { getCart } from "./services/cartService";
@@ -10,13 +10,18 @@ import NotificationBell from "./components/layout/NotificationBell";
 import RoleRouter from "./components/layout/RoleRouter";
 import InstallBanner from "./components/layout/InstallBanner";
 import PaymentReturn from "./components/customer/PaymentReturn";
-import KycScreen from "./components/kyc/KycScreen";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
-import Marketplace from "./components/customer/Marketplace";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import type { TabType } from "./types";
 import logo from "./assets/logo.png";
+
+const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
+const Marketplace = lazy(() => import("./components/customer/Marketplace"));
+
+function DeferredScreen({ label = "Chargement…" }: { label?: string }) {
+  return <div className="ac-card ac-card--pad ac-text-center" role="status" aria-live="polite"><div className="ac-skeleton" style={{ height: 120 }} /><p className="ac-text-sm ac-mt-8">{label}</p></div>;
+}
 
 const TABS: { id: TabType; label: string; icon: string }[] = [
   { id: "home", label: "Accueil", icon: "🏠" },
@@ -203,14 +208,16 @@ export default function PublicApp() {
             }}
           />
         ) : kycTarget ? (
-          <KycScreen
-            userId={user.id}
-            target={kycTarget}
-            onClose={() => setKycTarget(null)}
-            onSubmitted={async () => {
-              await Promise.all([refreshProfile(), refreshKycOverview()]);
-            }}
-          />
+          <Suspense fallback={<DeferredScreen label="Chargement de la vérification…" />}>
+            <KycScreen
+              userId={user.id}
+              target={kycTarget}
+              onClose={() => setKycTarget(null)}
+              onSubmitted={async () => {
+                await Promise.all([refreshProfile(), refreshKycOverview()]);
+              }}
+            />
+          </Suspense>
         ) : profile ? (
           <RoleRouter
             profile={profile}
@@ -285,7 +292,9 @@ function PublicMarketplace({ onRequestAuth }: { onRequestAuth: () => void }) {
           </div>
           <div className="ac-public-hero__mark" aria-hidden="true">AC<span>+</span></div>
         </section>
-        <Marketplace onRequestAuth={onRequestAuth} />
+        <Suspense fallback={<DeferredScreen label="Chargement de la marketplace…" />}>
+          <Marketplace onRequestAuth={onRequestAuth} />
+        </Suspense>
         <section className="ac-public-cta" aria-labelledby="public-cta-title">
           <span className="ac-eyebrow">Votre prochaine livraison commence ici</span>
           <h2 id="public-cta-title">Prêt à faire partie de l’aventure ?</h2>
