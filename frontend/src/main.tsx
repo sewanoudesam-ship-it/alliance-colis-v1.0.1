@@ -11,7 +11,7 @@ const AdminApp = lazy(() => import("./AdminApp"));
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch((err) => {
+    navigator.serviceWorker.register("/sw.js?v=2", { updateViaCache: "none" }).catch((err) => {
       console.error("Échec d'enregistrement du service worker :", err);
     });
   });
