@@ -17,7 +17,7 @@ export default function PaymentSuccessCard({ amount, orderId, paymentReference, 
       </div>
       <span className="ac-eyebrow ac-eyebrow--success">Confirmation sécurisée</span>
       <h2 id="payment-success-title">Paiement effectué</h2>
-      <p className="ac-payment-success__lead">Votre paiement a été confirmé par le serveur. Votre commande est maintenant prise en compte.</p>
+      <p className="ac-payment-success__lead">Alliance Colis a confirmé votre paiement. Votre commande est maintenant prise en compte.</p>
       <div className="ac-payment-success__summary">
         <div><span>Montant confirmé</span><strong>{formatFCFA(amount)}</strong></div>
         <div><span>Commande</span><strong>#{orderId.slice(0, 8).toUpperCase()}</strong></div>

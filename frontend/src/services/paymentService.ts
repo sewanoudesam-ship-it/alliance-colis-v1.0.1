@@ -52,7 +52,7 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
       feexpay_unreachable: "Le service Mobile Money est momentanément injoignable. Réessayez sans recréer la commande.",
       feexpay_request_failed: "FeexPay n'a pas accepté la demande de paiement. Vérifiez l'opérateur sélectionné et réessayez.",
       payment_create_failed: "La tentative de paiement n'a pas pu être préparée. Réessayez depuis cette même commande.",
-      payment_update_failed: "La demande a été préparée mais son suivi n'a pas pu être enregistré. Actualisez le suivi avant de réessayer.",
+      payment_update_failed: "Votre demande a bien été prise en compte, mais sa confirmation prend plus de temps que prévu. Consultez le suivi avant de réessayer.",
     };
     return {
       success: false,

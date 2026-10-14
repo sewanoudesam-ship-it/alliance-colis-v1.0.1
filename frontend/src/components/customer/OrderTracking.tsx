@@ -3,7 +3,7 @@ import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder } from "../../s
 import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
-import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
+import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import PaymentSuccessCard from "../shared/PaymentSuccessCard";
@@ -95,8 +95,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       await refreshSelected();
       if (result.status === "paid") setPaymentSuccessVisible(true);
       setActionNotice(result.status === "paid"
-        ? "Le serveur a confirmé le paiement."
-        : "Demande envoyée. Validez le paiement sur votre téléphone, puis actualisez le suivi.");
+        ? "Alliance Colis a confirmé votre paiement."
+        : "Votre demande de paiement est prête. Validez-la sur votre téléphone, puis consultez votre suivi.");
     } finally {
       setActionBusy(false);
       actionBusyRef.current = false;
@@ -153,7 +153,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         {paymentSuccessVisible && <PaymentSuccessCard amount={selected.total_amount} orderId={selected.id} paymentReference={selectedPayment?.transaction_reference ?? undefined} onContinue={() => setPaymentSuccessVisible(false)} continueLabel="Continuer vers le suivi" />}
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[selected.status]}</span></div>
-          {selectedPayment && <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">{selectedPayment.status}</span></div>}
+          {selectedPayment && <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">{PAYMENT_STATUS_LABELS[selectedPayment.status] ?? "En cours"}</span></div>}
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Adresse</span><span>{selected.delivery_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Sous-total</span><span>{formatFCFA(selected.subtotal)}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Livraison</span><span>{formatFCFA(selected.delivery_fee)}</span></div>
@@ -167,18 +167,18 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         {(canShowPayment || canShowCancel) && (
           <div className="ac-card ac-card--pad ac-mb-8">
             <h3 className="ac-mb-8">Actions sur la commande</h3>
-            <p className="ac-text-sm ac-mb-8">La commande est enregistrée. Les actions ci-dessous dépendent de l’état confirmé par le serveur.</p>
+            <p className="ac-text-sm ac-mb-8">Votre commande est enregistrée. Les actions disponibles s’adaptent à son état.</p>
             {canShowPayment && (
               <>
                 <div className="ac-field ac-mb-8"><label className="ac-label" htmlFor="tracking-payment-network">Opérateur Mobile Money</label><select id="tracking-payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={actionBusy}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></div>
-                <button className="ac-btn ac-btn--primary" disabled={actionBusy} onClick={() => void resumePayment()}>{actionBusy ? "Traitement sécurisé…" : `Payer maintenant — ${formatFCFA(selected.total_amount)}`}</button>
+                <button className="ac-btn ac-btn--primary" disabled={actionBusy} onClick={() => void resumePayment()}>{actionBusy ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(selected.total_amount)}`}</button>
               </>
             )}
             {canShowCancel && <button className="ac-btn ac-btn--danger ac-mt-8" disabled={actionBusy} onClick={() => void cancelSelectedOrder()}>Annuler ma commande</button>}
           </div>
         )}
 
-        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">Le paiement est en cours de confirmation. Pour votre sécurité, aucun nouveau paiement ne peut être lancé pour cette commande.</div>}
+        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement.</div>}
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}

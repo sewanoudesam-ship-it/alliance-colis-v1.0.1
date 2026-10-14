@@ -59,7 +59,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         return;
       }
       setCreatedOrder(result.order);
-      setNotice("Commande créée. Vous pouvez maintenant payer ou l’annuler si nécessaire.");
+      setNotice("Votre commande est enregistrée. Vous pouvez maintenant procéder au paiement ou l’annuler si nécessaire.");
     } finally {
       setProcessing(false);
       busyRef.current = false;
@@ -86,7 +86,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         onPaymentConfirmed?.(createdOrder.id);
         setPaymentSuccess(true);
       } else {
-        setNotice("La demande de paiement est en cours de vérification. Pour éviter un double paiement, cette commande est temporairement verrouillée. Consultez le suivi pour connaître son statut.");
+        setNotice("Votre paiement est en cours. Validez la demande sur votre téléphone, puis consultez le suivi de votre commande.");
       }
     } finally {
       setProcessing(false);
@@ -153,7 +153,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             <label className="ac-label" htmlFor="checkout-notes">Note pour la livraison (optionnel)</label>
             <textarea id="checkout-notes" className="ac-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Point de repère ou instruction utile" disabled={processing} />
           </div>
-          <div className="ac-alert ac-alert--info">Les frais et le total final seront calculés et vérifiés par le serveur lors de la création.</div>
+          <div className="ac-alert ac-alert--info">Les frais de livraison et le montant total vous seront présentés avant le paiement.</div>
           <button className="ac-btn ac-btn--primary" disabled={processing} onClick={continueToOrder}>Continuer</button>
         </div>
       )}
@@ -162,7 +162,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         <div className="ac-card ac-card--pad">
           {!createdOrder ? (
             <>
-              <p className="ac-text-sm ac-mb-8">Confirmez votre commande. Le serveur vérifiera le stock, réservera les articles et retournera le montant exact. Aucun paiement ne sera lancé à cette étape.</p>
+              <p className="ac-text-sm ac-mb-8">Vérifiez votre commande avant de la confirmer. Aucun paiement ne sera lancé à cette étape.</p>
               <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handleCreateOrder()}>
                 {processing ? "Création sécurisée…" : "Confirmer ma commande"}
               </button>
@@ -183,12 +183,12 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
                     </select>
                     <span className="ac-help-text">{FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à cet opérateur.</span>
                   </div>
-                  <div className="ac-alert ac-alert--info ac-mb-8">Choisissez une action. Le statut final du paiement sera confirmé par le serveur.</div>
+                  <div className="ac-alert ac-alert--info ac-mb-8">Après votre validation, vous recevrez une confirmation de paiement.</div>
                   <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>
-                  {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Traitement sécurisé…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}
+                  {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}
                   {!paymentLocked && <button className="ac-btn ac-btn--danger" disabled={processing} onClick={() => void handleCancel()}>Annuler ma commande</button>}
                 </div>
-                {paymentLocked && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Cette commande est verrouillée pendant la confirmation du paiement. Aucun nouveau paiement ne sera lancé.</div>}
+                {paymentLocked && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement.</div>}
               </>
               )}
               <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={onSuccess}>Voir mes commandes</button>

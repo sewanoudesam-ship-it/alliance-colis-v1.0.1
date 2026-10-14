@@ -46,5 +46,15 @@ export const DELIVERY_STATUS_LABELS: Record<string, string> = {
   cancelled: "Annulée",
 };
 
+export const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  pending: "En attente",
+  processing: "En cours",
+  paid: "Payé",
+  failed: "Non abouti",
+  cancelled: "Annulé",
+  refunded: "Remboursé",
+  expired: "Expiré",
+};
+
 /** Le paiement mobile money est initié côté serveur via FeexPay. */
 export const PAYMENT_PROVIDER_LABEL = "FeexPay";

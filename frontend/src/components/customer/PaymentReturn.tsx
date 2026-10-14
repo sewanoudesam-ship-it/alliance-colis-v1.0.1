@@ -73,7 +73,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
     <div className="ac-card ac-card--pad ac-text-center">
       <img className="ac-visual-kit ac-visual-kit--status" src={paymentVisual} alt={paymentVisualAlt} loading="lazy" decoding="async" />
       <h3 className="ac-mb-8">
-        {isPaid ? "Paiement confirmé" : isFailed ? "Paiement non abouti" : isServerSyncPending ? "Synchronisation en cours" : "Paiement en cours de vérification…"}
+        {isPaid ? "Paiement confirmé" : isFailed ? "Paiement non abouti" : isServerSyncPending ? "Mise à jour en cours" : "Paiement en cours de confirmation…"}
       </h3>
       {order ? (
         <p className="ac-text-sm ac-mb-8">
@@ -88,7 +88,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
           ? "La commande peut maintenant suivre le traitement normal de livraison."
           : isFailed
             ? "Aucun nouveau paiement n'est confirmé. Vérifiez l'état de votre commande ou contactez le support."
-            : "La confirmation dépend du retour serveur et peut prendre quelques secondes."}
+          : "Nous finalisons la confirmation de votre paiement. Cela peut prendre quelques secondes."}
       </p>
       <button className="ac-btn ac-btn--primary" onClick={onDone}>Continuer</button>
     </div>
