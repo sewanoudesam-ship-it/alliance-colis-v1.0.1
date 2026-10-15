@@ -69,7 +69,7 @@ type Props = {
 
 export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Props) {
   const [range, setRange] = useState<TimeRange>("month");
-  const now = useMemo(() => new Date(), [updatedAt]);
+  const now = updatedAt ?? new Date();
   const periodStart = useMemo(() => getPeriodStart(now, range), [now, range]);
   const filteredOrders = useMemo(() => orders.filter((order) => {
     const created = new Date(order.created_at).getTime();
