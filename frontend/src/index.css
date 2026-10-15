@@ -99,6 +99,68 @@ a { color: inherit; }
   }
 }
 
+/* Confirmation de paiement : animation courte, lisible et désactivable. */
+.ac-payment-success__seal {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--success-tint);
+  color: var(--success);
+  animation: ac-success-pop 0.48s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+}
+
+.ac-payment-success__ring {
+  position: absolute;
+  inset: -7px;
+  border: 2px solid rgba(30, 158, 99, 0.28);
+  border-radius: 50%;
+  animation: ac-success-ring 0.8s ease-out 0.12s both;
+}
+
+.ac-payment-success__check {
+  position: relative;
+  z-index: 1;
+  font-size: 40px;
+  line-height: 1;
+  font-weight: 700;
+  transform: scale(0.6) rotate(-12deg);
+  animation: ac-success-check 0.34s ease-out 0.22s both;
+}
+
+.ac-payment-success__confirmation {
+  display: inline-block;
+  margin-bottom: 8px;
+  color: var(--success);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  animation: ac-fade-up 0.35s ease-out 0.3s both;
+}
+
+@keyframes ac-success-pop {
+  from { opacity: 0; transform: scale(0.62); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes ac-success-ring {
+  from { opacity: 0.85; transform: scale(0.72); }
+  to { opacity: 0; transform: scale(1.18); }
+}
+
+@keyframes ac-success-check {
+  from { opacity: 0; transform: scale(0.6) rotate(-12deg); }
+  to { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+@keyframes ac-fade-up {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 /* ============================================================================
    MOTIF SIGNATURE — bande de losanges (clin d'œil pagne/wax), utilisée avec
    parcimonie : uniquement sous le header principal et en fond du header admin.

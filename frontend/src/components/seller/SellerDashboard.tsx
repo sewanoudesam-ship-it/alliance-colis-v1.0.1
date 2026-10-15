@@ -11,6 +11,7 @@ import type { Shop, Product, Order, OrderItemFulfillment, ShopPreparation, Walle
 import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
 import EditProduct from "./EditProduct";
+import ShopLocationSettings from "./ShopLocationSettings";
 
 type Props = { userId: string };
 type Tab = "shop" | "products" | "orders" | "wallet";
@@ -171,10 +172,13 @@ export default function SellerDashboard({ userId }: Props) {
       <Toast toast={toast} />
 
       <div className="ac-tabs">
+        <button className={`ac-tab ${tab === "shop" ? "active" : ""}`} onClick={() => setTab("shop")}>Boutique</button>
         <button className={`ac-tab ${tab === "products" ? "active" : ""}`} onClick={() => setTab("products")}>Produits</button>
         <button className={`ac-tab ${tab === "orders" ? "active" : ""}`} onClick={() => setTab("orders")}>Commandes</button>
         <button className={`ac-tab ${tab === "wallet" ? "active" : ""}`} onClick={() => setTab("wallet")}>Portefeuille</button>
       </div>
+
+      {tab === "shop" && <ShopLocationSettings key={`${shop.shop_lat ?? ""}:${shop.shop_lng ?? ""}`} shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Localisation de la boutique enregistrée."); }} />}
 
       {tab === "products" && (
         <>

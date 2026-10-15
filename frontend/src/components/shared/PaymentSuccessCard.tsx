@@ -15,6 +15,7 @@ export default function PaymentSuccessCard({ amount, orderId, paymentReference, 
         <span className="ac-payment-success__ring" />
         <span className="ac-payment-success__check">✓</span>
       </div>
+      <span className="ac-payment-success__confirmation" aria-hidden="true">✅ Paiement confirmé</span>
       <span className="ac-eyebrow ac-eyebrow--success">Confirmation sécurisée</span>
       <h2 id="payment-success-title">Paiement effectué</h2>
       <p className="ac-payment-success__lead">Alliance Colis a confirmé votre paiement. Votre commande est maintenant prise en compte.</p>

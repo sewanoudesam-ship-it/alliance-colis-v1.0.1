@@ -68,22 +68,46 @@ Deno.serve(async (request) => {
   }
 
   const eventType = rawStatus || "UNKNOWN";
-  const { data: webhook, error: webhookError } = await supabase
+  const eventKey = `feexpay:${reference}:${eventType}`;
+  let { data: webhook, error: webhookError } = await supabase
     .from("payment_webhooks")
     .insert({
       provider: "feexpay",
       event_type: eventType,
       transaction_reference: reference,
+      event_key: eventKey,
       payload,
       processed: false,
     })
     .select("id")
     .single();
-  if (webhookError) return json({ error: "webhook_log_failed" }, 500);
+  if (webhookError?.code === "23505") {
+    const { data: existingWebhook, error: lookupError } = await supabase
+      .from("payment_webhooks")
+      .select("id,processed")
+      .eq("event_key", eventKey)
+      .maybeSingle();
+    if (lookupError || !existingWebhook) return json({ error: "webhook_log_failed" }, 500);
+    webhook = existingWebhook;
+    webhookError = null;
+  }
+  if (webhookError || !webhook) return json({ error: "webhook_log_failed" }, 500);
 
-  if (payment.status === "paid") {
-    await supabase.from("payment_webhooks").update({ processed: true, processed_at: new Date().toISOString() }).eq("id", webhook.id);
+  if (webhook.processed || payment.status === "paid") {
+    const { error: processedError } = await supabase
+      .from("payment_webhooks")
+      .update({ processed: true, processed_at: new Date().toISOString() })
+      .eq("id", webhook.id);
+    if (processedError) return json({ error: "webhook_processing_update_failed" }, 500);
     return json({ outcome: "duplicate_ignored", payment_id: payment.id });
+  }
+
+  const supportedStatuses = new Set([
+    "PENDING", "SUCCESSFUL", "SUCCESS", "PAID",
+    "FAILED", "FAILURE", "CANCELLED", "CANCELED",
+  ]);
+  if (!supportedStatuses.has(rawStatus)) {
+    return json({ error: "unsupported_webhook_status", payment_id: payment.id }, 422);
   }
 
   if (["SUCCESSFUL", "SUCCESS", "PAID"].includes(rawStatus)) {
@@ -97,7 +121,13 @@ Deno.serve(async (request) => {
       .update({
         status: "paid",
         paid_at: new Date().toISOString(),
-        provider_response: { provider: "feexpay", reference, status: rawStatus },
+        provider_response: {
+          provider: "feexpay",
+          reference,
+          status: rawStatus,
+          reconciled_by: "feexpay_webhook",
+          webhook_id: webhook.id,
+        },
       })
       .eq("id", payment.id)
       .neq("status", "paid");
@@ -107,17 +137,21 @@ Deno.serve(async (request) => {
     if (!confirmedStatus || !["FAILED", "FAILURE"].includes(confirmedStatus)) {
       return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
     }
-    const { error: updateError } = await supabase.from("payments").update({ status: "failed", provider_response: { provider: "feexpay", reference, status: rawStatus } }).eq("id", payment.id).neq("status", "paid");
+    const { error: updateError } = await supabase.from("payments").update({ status: "failed", provider_response: { provider: "feexpay", reference, status: rawStatus, reconciled_by: "feexpay_webhook", webhook_id: webhook.id } }).eq("id", payment.id).neq("status", "paid");
     if (updateError) return json({ error: "payment_failure_update_failed" }, 500);
   } else if (["CANCELLED", "CANCELED"].includes(rawStatus)) {
     const confirmedStatus = await getProviderStatus(reference, baseUrl);
     if (!confirmedStatus || !["CANCELLED", "CANCELED"].includes(confirmedStatus)) {
       return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
     }
-    const { error: updateError } = await supabase.from("payments").update({ status: "cancelled", provider_response: { provider: "feexpay", reference, status: rawStatus } }).eq("id", payment.id).neq("status", "paid");
+    const { error: updateError } = await supabase.from("payments").update({ status: "cancelled", provider_response: { provider: "feexpay", reference, status: rawStatus, reconciled_by: "feexpay_webhook", webhook_id: webhook.id } }).eq("id", payment.id).neq("status", "paid");
     if (updateError) return json({ error: "payment_cancellation_update_failed" }, 500);
   }
 
-  await supabase.from("payment_webhooks").update({ processed: true, processed_at: new Date().toISOString() }).eq("id", webhook.id);
+  const { error: processedError } = await supabase
+    .from("payment_webhooks")
+    .update({ processed: true, processed_at: new Date().toISOString() })
+    .eq("id", webhook.id);
+  if (processedError) return json({ error: "webhook_processing_update_failed" }, 500);
   return json({ outcome: "processed", payment_id: payment.id, status: rawStatus });
 });

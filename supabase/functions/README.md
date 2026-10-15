@@ -88,7 +88,9 @@ Cette fonction doit :
 6. enregistrer la référence fournisseur sans exposer de secret ;
 7. retourner uniquement l’état, la référence FeexPay et l’identifiant interne nécessaires au frontend.
 
-La confirmation du paiement est traitée par `feexpay-webhook`, endpoint serveur idempotent. FeexPay envoie un POST JSON contenant notamment `reference`, `amount`, `status`, `callback_info` et `env`. Le webhook relit le statut réel auprès de FeexPay avant toute confirmation ; le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
+La confirmation du paiement est traitée par `feexpay-webhook`, endpoint serveur idempotent. L’URL à déclarer dans le tableau de bord FeexPay est `https://cyhegnomrlzdbeepfnia.supabase.co/functions/v1/feexpay-webhook`. FeexPay envoie un POST JSON contenant notamment `reference`, `amount`, `status`, `callback_info` et `env`. Le webhook relit le statut réel auprès de FeexPay avant toute confirmation ; le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
+
+Chaque callback est dédupliqué par `event_key = feexpay:<reference>:<status>`. Un retry identique réutilise la ligne existante et ne recrée ni confirmation, ni fulfillment, ni livraison. Les statuts inconnus sont conservés non traités et retournent `422` afin de permettre un diagnostic et un retry après correction du contrat fournisseur.
 
 ## Secrets
 

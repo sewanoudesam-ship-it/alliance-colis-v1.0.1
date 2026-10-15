@@ -99,6 +99,8 @@ export type Shop = {
   status: ShopStatus;
   total_sales?: number | null;
   commission_rate?: number | null;
+  shop_lat?: number | null;
+  shop_lng?: number | null;
   created_at: string;
   updated_at: string;
 };

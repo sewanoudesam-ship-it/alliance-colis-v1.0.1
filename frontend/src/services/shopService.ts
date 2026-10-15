@@ -203,3 +203,22 @@ export async function setShopStatus(shopId: string, status: ShopStatus): Promise
 
 
 
+
+
+export async function updateShopLocation(
+  shopId: string,
+  latitude: number,
+  longitude: number,
+): Promise<{ success: boolean; error?: string; shop?: Shop }> {
+  const { data, error } = await supabase.rpc("seller_update_shop_location", {
+    p_shop_id: shopId,
+    p_shop_lat: latitude,
+    p_shop_lng: longitude,
+  });
+  if (error) {
+    console.error("updateShopLocation:", error.message);
+    return { success: false, error: error.message };
+  }
+  const shop = Array.isArray(data) ? data[0] : data;
+  return { success: true, shop: shop as Shop };
+}
