@@ -182,6 +182,22 @@ export type OrderItem = {
   created_at: string;
 };
 
+export type OrderItemFulfillmentStatus = "preparing" | "served" | "unavailable" | "cancelled";
+
+export type OrderItemFulfillment = {
+  id: string;
+  order_item_id: string;
+  order_id: string;
+  shop_id: string;
+  status: OrderItemFulfillmentStatus;
+  quantity_ordered: number;
+  quantity_served: number;
+  unavailable_reason?: string | null;
+  served_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PreparationStatus = "pending" | "preparing" | "ready" | "cancelled";
 
 export type ShopPreparation = {

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { getShopByOwner } from "../../services/shopService";
 import { listShopProducts, updateProductStatus, submitProductForReview, deleteProduct } from "../../services/productService";
-import { listShopOrders, listShopPreparations, markPreparationReady, updateOrderStatus } from "../../services/orderService";
+import { listShopOrders, listShopPreparations, listShopItemFulfillments, updateOrderItemFulfillment } from "../../services/orderService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
 import Toast from "../shared/Toast";
-import type { Shop, Product, Order, ShopPreparation, Wallet } from "../../types";
+import type { Shop, Product, Order, OrderItemFulfillment, ShopPreparation, Wallet } from "../../types";
 import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
 import EditProduct from "./EditProduct";
@@ -20,7 +20,6 @@ type Tab = "shop" | "products" | "orders" | "wallet";
  * à l'entrepôt que sa part est prête. "Livré" est désormais déclenché
  * automatiquement par la livraison (coursier), pas choisi manuellement ici.
  */
-const SELLER_EDITABLE_STATUSES: Order["status"][] = ["preparing", "cancelled"];
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 export default function SellerDashboard({ userId }: Props) {
@@ -29,6 +28,7 @@ export default function SellerDashboard({ userId }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [preparations, setPreparations] = useState<ShopPreparation[]>([]);
+  const [itemFulfillments, setItemFulfillments] = useState<OrderItemFulfillment[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
   const [addingProduct, setAddingProduct] = useState(false);
@@ -74,9 +74,10 @@ export default function SellerDashboard({ userId }: Props) {
     if (!shop) return;
     if (tab === "products") listShopProducts(shop.id).then(setProducts);
     if (tab === "orders") {
-      Promise.all([listShopOrders(shop.id), listShopPreparations(shop.id)]).then(([shopOrders, shopPreparations]) => {
+      Promise.all([listShopOrders(shop.id), listShopPreparations(shop.id), listShopItemFulfillments(shop.id)]).then(([shopOrders, shopPreparations, shopItems]) => {
         setOrders(shopOrders);
         setPreparations(shopPreparations);
+        setItemFulfillments(shopItems);
       });
     }
     if (tab === "wallet") {
@@ -126,30 +127,26 @@ export default function SellerDashboard({ userId }: Props) {
     listShopProducts(shop.id).then(setProducts);
   }
 
-  async function handleOrderStatus(order: Order, status: Order["status"]) {
+  async function handleItemStatus(item: OrderItemFulfillment, status: "preparing" | "served" | "unavailable" | "cancelled") {
     if (!shop) return;
-    setBusyId(order.id);
-    const ok = await updateOrderStatus(order.id, status);
+    let reason: string | undefined;
+    if (status === "unavailable") {
+      reason = window.prompt("Indiquez pourquoi cet article est indisponible :")?.trim() || undefined;
+      if (!reason) return;
+    }
+    setBusyId(item.id);
+    const result = await updateOrderItemFulfillment(item.id, status, status === "served" ? item.quantity_ordered : 0, reason);
     setBusyId(null);
-    if (!ok) {
-      flashError(`Échec de la mise à jour de la commande #${order.id.slice(0, 8).toUpperCase()}.`);
+    if (!result.success) {
+      flashError(result.error?.includes("unavailable_reason_required") ? "Le motif d'indisponibilité est obligatoire." : "Impossible de mettre à jour cet article.");
       return;
     }
-    flashSuccess(`Commande #${order.id.slice(0, 8).toUpperCase()} mise à jour.`);
-    listShopOrders(shop.id).then(setOrders);
-  }
-
-  async function handlePreparationReady(preparation: ShopPreparation) {
-    if (!shop) return;
-    setBusyId(preparation.id);
-    const ok = await markPreparationReady(preparation.id);
-    setBusyId(null);
-    if (!ok) {
-      flashError("Impossible de confirmer la préparation. Actualisez puis réessayez.");
-      return;
-    }
-    flashSuccess("Préparation déclarée prête au dépôt. Le fulfillment va poursuivre le traitement.");
-    listShopPreparations(shop.id).then(setPreparations);
+    flashSuccess(status === "served" ? "Article marqué comme servi." : "Statut de l'article mis à jour.");
+    Promise.all([listShopOrders(shop.id), listShopPreparations(shop.id), listShopItemFulfillments(shop.id)]).then(([shopOrders, shopPreparations, shopItems]) => {
+      setOrders(shopOrders);
+      setPreparations(shopPreparations);
+      setItemFulfillments(shopItems);
+    });
   }
 
   if (shop === undefined) return <div className="ac-skeleton" style={{ height: 200 }} />;
@@ -245,42 +242,29 @@ export default function SellerDashboard({ userId }: Props) {
           {orders.length === 0 && (
             <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande reçue</div></div>
           )}
-          {orders.map((o) => (
-            <div key={o.id} className="ac-row">
-              <div className="ac-row__main">
-                <span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span>
-                <span className="ac-row__meta">{formatDateShort(o.created_at)} · {formatFCFA(o.total_amount)}</span>
+          {orders.map((o) => {
+            const orderItems = (o.order_items ?? []).filter((orderItem) => orderItem.shop_id === shop.id);
+            const itemRows = itemFulfillments.filter((item) => item.order_id === o.id && item.shop_id === shop.id);
+            return <div key={o.id} className="ac-card ac-card--pad">
+              <div className="ac-flex ac-justify-between ac-items-center ac-mb-8">
+                <div><span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · {formatFCFA(o.total_amount)}</span></div>
+                <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[o.status]}</span>
               </div>
-              {o.status === "completed" || o.status === "cancelled" ? (
-                <span className={`ac-badge ${o.status === "completed" ? "ac-badge--success" : "ac-badge--danger"}`}>
-                  {ORDER_STATUS_LABELS[o.status]}
-                </span>
-              ) : (
-                <>
-                  <select
-                    className="ac-select"
-                    value={o.status}
-                    disabled={busyId === o.id}
-                    onChange={(e) => handleOrderStatus(o, e.target.value as Order["status"])}
-                  >
-                    {SELLER_EDITABLE_STATUSES.map((value) => (
-                      <option key={value} value={value}>{ORDER_STATUS_LABELS[value]}</option>
-                    ))}
-                  </select>
-                  {preparations.filter((preparation) => preparation.order_id === o.id).map((preparation) => (
-                    <button
-                      key={preparation.id}
-                      className="ac-btn ac-btn--primary ac-btn--sm"
-                      disabled={busyId === preparation.id || !["pending", "preparing"].includes(preparation.status)}
-                      onClick={() => void handlePreparationReady(preparation)}
-                    >
-                      {preparation.status === "ready" ? "Prêt au dépôt" : "Marquer prêt au dépôt"}
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
-          ))}
+              <div className="ac-list">
+                {orderItems.map((orderItem) => {
+                  const item = itemRows.find((candidate) => candidate.order_item_id === orderItem.id);
+                  if (!item) return <div key={orderItem.id} className="ac-alert ac-alert--warning">Article non initialisé côté fulfillment : {orderItem.product_name}</div>;
+                  return <div key={item.id} className="ac-row">
+                    <div className="ac-row__main"><span className="ac-row__title">{orderItem.product_name} × {item.quantity_ordered}</span><span className="ac-row__meta">{item.status === "served" ? "Servi" : item.status === "unavailable" ? `Indisponible : ${item.unavailable_reason}` : item.status === "cancelled" ? "Annulé" : "En préparation"}</span></div>
+                    <select className="ac-select" value={item.status} disabled={busyId === item.id} onChange={(event) => void handleItemStatus(item, event.target.value as "preparing" | "served" | "unavailable" | "cancelled")}>
+                      <option value="preparing">En préparation</option><option value="served">Servi</option><option value="unavailable">Indisponible</option><option value="cancelled">Annulé</option>
+                    </select>
+                  </div>;
+                })}
+              </div>
+              {preparations.filter((preparation) => preparation.order_id === o.id).map((preparation) => <span key={preparation.id} className={`ac-badge ${preparation.status === "ready" ? "ac-badge--success" : "ac-badge--warning"}`}>{preparation.status === "ready" ? "Boutique prête" : "Préparation en cours"}</span>)}
+            </div>;
+          })}
         </div>
       )}
 
