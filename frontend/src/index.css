@@ -1033,3 +1033,46 @@ a { color: inherit; }
 }
 
 .ac-help-text { display: block; margin-top: 6px; color: var(--ink-soft); font-size: 12px; line-height: 1.45; }
+
+
+/* ==========================================================================
+   ADMIN CONTROL CENTER — navigation premium, responsive et accessible
+   ========================================================================== */
+.ac-main:has(.ac-admin-dashboard) { max-width: 1320px; padding-top: 30px; }
+.ac-admin-header-actions { display: flex; align-items: center; gap: 10px; }
+.ac-admin-live-pill { display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid rgba(255,255,255,.16); border-radius: 999px; color: rgba(255,255,255,.78); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+.ac-admin-live-pill span { width: 7px; height: 7px; border-radius: 50%; background: #50d890; box-shadow: 0 0 0 4px rgba(80,216,144,.14); }
+.ac-admin-drawer { width: min(360px, 90vw); padding: 20px 14px; background: linear-gradient(180deg, #fff 0%, #fbf8f3 100%); box-shadow: 18px 0 50px rgba(28,23,48,.18); }
+.ac-admin-drawer__profile { padding: 8px 8px 18px; }
+.ac-admin-drawer__profile strong { font-family: var(--font-display); font-size: 15px; }
+.ac-admin-drawer__profile .ac-text-sm { margin-top: 3px; color: var(--ink-faint); }
+.ac-admin-drawer__close { margin-left: auto; background: var(--surface-alt); color: var(--ink); font-size: 24px; line-height: 1; }
+.ac-admin-drawer__close:hover { background: var(--brand-tint); color: var(--brand-dark); }
+.ac-admin-nav-item { position: relative; min-height: 48px; transition: background .16s ease, color .16s ease, transform .16s ease; }
+.ac-admin-nav-item__icon { display: inline-grid; place-items: center; width: 25px; height: 25px; border-radius: 8px; background: var(--surface-alt); color: var(--ink-soft); font-family: var(--font-display); font-weight: 700; }
+.ac-admin-nav-item:hover { transform: translateX(2px); }
+.ac-admin-nav-item.is-active { background: var(--ink); color: #fff; box-shadow: 0 8px 18px rgba(28,23,48,.14); }
+.ac-admin-nav-item.is-active .ac-admin-nav-item__icon { background: var(--brand); color: #fff; }
+.ac-admin-nav-item__dot { width: 6px; height: 6px; margin-left: auto; border-radius: 50%; background: var(--brand); }
+.ac-admin-drawer__footer { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
+.ac-admin-dashboard > .ac-page-title { font-size: clamp(28px, 4vw, 42px); letter-spacing: -.045em; }
+.ac-admin-dashboard > .ac-page-subtitle { max-width: 700px; font-size: 15px; line-height: 1.55; }
+.ac-admin-dashboard .ac-tabs { display: flex; gap: 8px; overflow-x: auto; margin: 20px 0 24px; padding: 5px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.7); box-shadow: var(--shadow-sm); scrollbar-width: thin; }
+.ac-admin-dashboard .ac-tab { flex: 0 0 auto; min-height: 42px; border-radius: 11px; padding: 9px 13px; font-size: 12px; }
+.ac-admin-dashboard .ac-tab.active { box-shadow: 0 5px 14px rgba(228,89,15,.18); }
+.ac-admin-dashboard .ac-stat-grid { gap: 14px; }
+.ac-admin-dashboard .ac-stat-card { min-height: 122px; border-radius: 20px; background: linear-gradient(145deg, #fff 0%, #fffaf5 100%); box-shadow: var(--shadow-md); }
+.ac-admin-dashboard .ac-card, .ac-admin-dashboard .ac-row { transition: box-shadow .18s ease, transform .18s ease, border-color .18s ease; }
+.ac-admin-dashboard .ac-card:hover, .ac-admin-dashboard .ac-row:hover { border-color: rgba(228,89,15,.28); box-shadow: var(--shadow-md); }
+@media (min-width: 900px) {
+  .ac-admin-dashboard .ac-tabs { display: none; }
+  .ac-admin-dashboard > .ac-page-subtitle { margin-bottom: 30px; }
+  .ac-admin-dashboard .ac-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ac-admin-dashboard .ac-list { gap: 12px; }
+}
+@media (max-width: 640px) {
+  .ac-admin-live-pill { display: none; }
+  .ac-main:has(.ac-admin-dashboard) { padding: 22px 14px 80px; }
+  .ac-admin-dashboard .ac-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ac-admin-dashboard .ac-stat-card { min-height: 104px; padding: 14px; }
+}

@@ -11,11 +11,12 @@ import Toast from "../shared/Toast";
 import WarehouseSettings from "./WarehouseSettings";
 import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem } from "../../types";
 
-type Tab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse";
+export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
-export default function AdminDashboard() {
-  const [tab, setTab] = useState<Tab>("overview");
+type Props = { tab: AdminTab; onTabChange: (tab: AdminTab) => void };
+
+export default function AdminDashboard({ tab, onTabChange }: Props) {
   const [kyc, setKyc] = useState<AdminKycItem[]>([]);
   const [shops, setShops] = useState<Shop[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -186,14 +187,14 @@ export default function AdminDashboard() {
   }
 
   return (
-    <div>
+    <div className="ac-admin-dashboard">
       <h1 className="ac-page-title">Administration</h1>
       <p className="ac-page-subtitle">Gestion V1 des utilisateurs, boutiques, produits, commandes, livraisons et KYC.</p>
       <Toast toast={toast} />
 
       <div className="ac-tabs">
-        {(["overview", "kyc", "shops", "products", "users", "deliveries", "orders", "warehouse"] as Tab[]).map((value) => (
-          <button key={value} className={`ac-tab ${tab === value ? "active" : ""}`} onClick={() => setTab(value)}>
+        {(["overview", "kyc", "shops", "products", "users", "deliveries", "orders", "warehouse"] as AdminTab[]).map((value) => (
+          <button key={value} className={`ac-tab ${tab === value ? "active" : ""}`} onClick={() => onTabChange(value)}>
             {value === "overview" ? "Vue d'ensemble" : value === "kyc" ? "KYC" : value === "shops" ? "Boutiques" : value === "products" ? "Produits" : value === "users" ? "Utilisateurs" : value === "deliveries" ? "Livraisons" : value === "orders" ? "Commandes" : "Entrepôt"}
           </button>
         ))}

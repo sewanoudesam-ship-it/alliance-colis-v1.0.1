@@ -1,13 +1,25 @@
+import { useEffect, useState } from "react";
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
 import AdminAuthGate from "./components/admin/AdminAuthGate";
-import AdminDashboard from "./components/admin/AdminDashboard";
+import AdminDashboard, { type AdminTab } from "./components/admin/AdminDashboard";
 import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.png";
 
 export default function AdminApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, error: profileError } = useProfile(user?.id);
+  const [tab, setTab] = useState<AdminTab>("overview");
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setMenuOpen(false);
+    }
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [menuOpen]);
 
   if (initializing || (user && profileLoading)) {
     return (
@@ -41,6 +53,22 @@ export default function AdminApp() {
     return <NotFoundScreen onLogout={logout} />;
   }
 
+  const navigation: Array<{ id: AdminTab; label: string; icon: string; group: string }> = [
+    { id: "overview", label: "Vue d’ensemble", icon: "⌂", group: "Pilotage" },
+    { id: "orders", label: "Commandes", icon: "▣", group: "Pilotage" },
+    { id: "deliveries", label: "Livraisons", icon: "⇢", group: "Pilotage" },
+    { id: "warehouse", label: "Entrepôts", icon: "⌖", group: "Pilotage" },
+    { id: "kyc", label: "KYC à traiter", icon: "◈", group: "Validation" },
+    { id: "shops", label: "Boutiques", icon: "⌘", group: "Validation" },
+    { id: "products", label: "Produits", icon: "□", group: "Validation" },
+    { id: "users", label: "Utilisateurs", icon: "◉", group: "Configuration" },
+  ];
+
+  function selectTab(nextTab: AdminTab) {
+    setTab(nextTab);
+    setMenuOpen(false);
+  }
+
   return (
     <div className="ac-app">
       <header className="ac-header" style={{ background: "#0F0B1C" }}>
@@ -49,15 +77,39 @@ export default function AdminApp() {
             <img src={logo} alt="Alliance Colis" width={28} height={28} />
             <span>Alliance Colis · Admin</span>
           </div>
-          <button className="ac-btn ac-btn--sm ac-btn--outline" style={{ borderColor: "rgba(255,255,255,0.3)", color: "#fff" }} onClick={logout}>
-            Déconnexion
-          </button>
+          <div className="ac-admin-header-actions">
+            <span className="ac-admin-live-pill"><span /> Centre de contrôle</span>
+            <button className="ac-icon-btn" type="button" aria-label="Ouvrir le menu administrateur" aria-expanded={menuOpen} aria-controls="alliance-admin-menu" onClick={() => setMenuOpen(true)}>☰</button>
+          </div>
         </div>
         <div className="ac-diamond-strip" />
       </header>
 
+      {menuOpen && (
+        <div className="ac-overlay" role="presentation" onClick={() => setMenuOpen(false)}>
+          <aside id="alliance-admin-menu" className="ac-drawer ac-admin-drawer" role="dialog" aria-modal="true" aria-label="Menu administrateur" onClick={(event) => event.stopPropagation()}>
+            <div className="ac-drawer__profile ac-admin-drawer__profile">
+              <div className="ac-drawer__avatar">{(profile?.full_name ?? "A").slice(0, 1).toUpperCase()}</div>
+              <div><strong>{profile?.full_name ?? "Administrateur"}</strong><p className="ac-text-sm">Accès administrateur</p></div>
+              <button className="ac-icon-btn ac-admin-drawer__close" type="button" aria-label="Fermer le menu" onClick={() => setMenuOpen(false)}>×</button>
+            </div>
+            {(["Pilotage", "Validation", "Configuration"] as const).map((group) => (
+              <div key={group}>
+                <div className="ac-drawer__section-label">{group}</div>
+                {navigation.filter((item) => item.group === group).map((item) => (
+                  <button key={item.id} type="button" className={`ac-drawer__item ac-admin-nav-item ${tab === item.id ? "is-active" : ""}`} onClick={() => selectTab(item.id)}>
+                    <span className="ac-admin-nav-item__icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>{tab === item.id && <span className="ac-admin-nav-item__dot" />}
+                  </button>
+                ))}
+              </div>
+            ))}
+            <div className="ac-admin-drawer__footer"><button className="ac-drawer__item ac-drawer__item--danger" type="button" onClick={logout}>↪ Déconnexion</button></div>
+          </aside>
+        </div>
+      )}
+
       <main className="ac-main">
-        {profile ? <AdminDashboard /> : <div className="ac-empty"><div className="ac-empty__icon">⚠️</div><div className="ac-empty__title">Profil administrateur introuvable.</div></div>}
+        {profile ? <AdminDashboard tab={tab} onTabChange={selectTab} /> : <div className="ac-empty"><div className="ac-empty__icon">⚠️</div><div className="ac-empty__title">Profil administrateur introuvable.</div></div>}
       </main>
     </div>
   );
