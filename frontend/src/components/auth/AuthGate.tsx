@@ -107,7 +107,19 @@ export default function AuthGate() {
       if (!recoveryRedirectPresent) {
         timeoutId = window.setTimeout(() => setRecoveryState("invalid"), 0);
       } else if (code) {
-        void supabase.auth.exchangeCodeForSession(code).then(({ data: exchange, error }) => {
+        void supabase.auth.getSession().then(async ({ data: sessionData }) => {
+          if (disposed) return;
+          if (sessionData.session) {
+            setRecoveryState("valid");
+            setView("reset");
+            return;
+          }
+
+          // Le client Supabase PKCE peut déjà avoir consommé le code pendant
+          // son initialisation. On ne tente l'échange manuel qu'en l'absence
+          // d'une session restaurée afin de ne jamais invalider le lien par
+          // un second échange.
+          const { data: exchange, error } = await supabase.auth.exchangeCodeForSession(code);
           if (disposed) return;
           if (error || !exchange.session) {
             setRecoveryState("invalid");
