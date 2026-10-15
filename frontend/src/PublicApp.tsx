@@ -51,7 +51,7 @@ export default function PublicApp() {
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
-  const isPasswordResetRoute = window.location.pathname === "/reset-password";
+  const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
 
   useEffect(() => {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
