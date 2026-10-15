@@ -2,7 +2,9 @@ import { supabase } from "../lib/supabase";
 
 type PresenceOptions = {
   isAvailable: boolean;
-  deliveryId: string | null;
+  getIsAvailable?: () => boolean;
+  deliveryId?: string | null;
+  getDeliveryId?: () => string | null;
   onPosition?: () => void;
   onError?: (error: Error & { code?: string }) => void;
 };
@@ -33,11 +35,11 @@ async function savePresence(
 ): Promise<void> {
   const { error } = await supabase.rpc("courier_update_presence", {
     p_is_online: true,
-    p_is_available: options.isAvailable,
+    p_is_available: options.getIsAvailable?.() ?? options.isAvailable,
     p_latitude: position.coords.latitude,
     p_longitude: position.coords.longitude,
     p_accuracy_m: position.coords.accuracy,
-    p_delivery_id: options.deliveryId,
+    p_delivery_id: options.getDeliveryId?.() ?? options.deliveryId ?? null,
   });
 
   if (error) throw presenceError(error.message, "presence_rpc");
