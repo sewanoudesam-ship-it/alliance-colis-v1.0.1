@@ -126,7 +126,7 @@ export default function CourierDashboard({ userId }: Props) {
       return;
     }
     setIsOnline(true);
-    setIsAvailable(true);
+    setIsAvailable(!activeDelivery);
     setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
   }
 
@@ -182,8 +182,8 @@ export default function CourierDashboard({ userId }: Props) {
               {isOnline ? "En ligne" : "Hors ligne"}
             </button>
             {isOnline && (
-              <button className={`ac-btn ac-btn--sm ${isAvailable ? "ac-btn--dark" : "ac-btn--outline"}`} type="button" onClick={() => setIsAvailable((value) => !value)}>
-                {isAvailable ? "Disponible" : "Indisponible"}
+              <button className={`ac-btn ac-btn--sm ${isAvailable && !activeDelivery ? "ac-btn--dark" : "ac-btn--outline"}`} type="button" disabled={Boolean(activeDelivery)} onClick={() => setIsAvailable((value) => !value)}>
+                {activeDelivery ? "Indisponible (mission en cours)" : isAvailable ? "Disponible" : "Indisponible"}
               </button>
             )}
           </div>
