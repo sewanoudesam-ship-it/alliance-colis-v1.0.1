@@ -3,6 +3,7 @@ import {
   listCourierMissions,
   listCourierHistory,
   listCourierDispatchOffers,
+  acceptAssignedDelivery,
   respondToDispatchOffer,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
@@ -47,6 +48,8 @@ export default function CourierDashboard({ userId }: Props) {
   const [isOnline, setIsOnline] = useState(false);
   const [isAvailable, setIsAvailable] = useState(false);
   const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
+  const [missionMessage, setMissionMessage] = useState<string | null>(null);
+  const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
 
   async function refresh() {
     setLoading(true);
@@ -110,7 +113,28 @@ export default function CourierDashboard({ userId }: Props) {
   async function handleAdvance(delivery: Delivery) {
     const next = NEXT_STATUS[delivery.status];
     if (!next) return;
-    await updateDeliveryStatus(delivery.id, next);
+    setMissionMessage(null);
+    setBusyDeliveryId(delivery.id);
+    if (next === "accepted") {
+      const result = await acceptAssignedDelivery(delivery.id);
+      setBusyDeliveryId(null);
+      if (!result.success) {
+        const message = result.error?.includes("delivery_not_accessible")
+          ? "Cette mission n'est plus assignée à votre compte. Actualisez la page."
+          : result.error?.includes("delivery_transition_not_allowed")
+            ? "Cette mission a déjà changé d'état. Actualisez la page."
+            : "L'acceptation a échoué. Vérifiez votre connexion puis réessayez.";
+        setMissionMessage(message);
+        return;
+      }
+    } else {
+      const ok = await updateDeliveryStatus(delivery.id, next);
+      setBusyDeliveryId(null);
+      if (!ok) {
+        setMissionMessage("La mise à jour de la mission a échoué. Actualisez puis réessayez.");
+        return;
+      }
+    }
     await refresh();
   }
 
@@ -140,7 +164,8 @@ export default function CourierDashboard({ userId }: Props) {
             )}
           </div>
         </div>
-        {presenceMessage && <p className="ac-text-sm ac-mt-8" role="status">{presenceMessage}</p>}
+      {presenceMessage && <p className="ac-text-sm ac-mt-8" role="status">{presenceMessage}</p>}
+      {missionMessage && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{missionMessage}</div>}
         {!isOnline && (
           <div className="ac-alert ac-alert--info ac-mt-8">
             <strong>Autorisation de position :</strong> appuyez sur « En ligne », puis choisissez « Autoriser » dans la demande du navigateur. Si la permission a été refusée, ouvrez les paramètres du site dans Chrome et autorisez la localisation, puis vérifiez Google Maps.
@@ -196,7 +221,7 @@ export default function CourierDashboard({ userId }: Props) {
               <p className="ac-text-sm ac-mb-8">{d.delivery_address}</p>
               <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.delivery_fee)}</p>
               {NEXT_STATUS[d.status] && (
-                <button className="ac-btn ac-btn--dark" onClick={() => void handleAdvance(d)}>{NEXT_LABEL[d.status]}</button>
+                <button className="ac-btn ac-btn--dark" disabled={busyDeliveryId === d.id} onClick={() => void handleAdvance(d)}>{busyDeliveryId === d.id ? "Traitement…" : NEXT_LABEL[d.status]}</button>
               )}
             </div>
           ))}
