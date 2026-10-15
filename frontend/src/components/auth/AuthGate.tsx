@@ -30,7 +30,16 @@ type LegalView = "terms" | "privacy" | null;
 type RecoveryState = "idle" | "checking" | "valid" | "invalid";
 
 const RESET_PASSWORD_PATH = "/reset-password";
+const PRODUCTION_ORIGIN = "https://alliancecolis.com";
 const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
+
+function getRecoveryRedirectUrl() {
+  const hostname = window.location.hostname;
+  const isCanonicalHost = hostname === "alliancecolis.com"
+    || hostname === "www.alliancecolis.com"
+    || hostname === "app.alliancecolis.com";
+  return `${isCanonicalHost ? window.location.origin : PRODUCTION_ORIGIN}${RESET_PASSWORD_PATH}`;
+}
 
 function hasRecoveryRedirect() {
   const query = new URLSearchParams(window.location.search);
@@ -200,12 +209,12 @@ export default function AuthGate() {
     }
     setLoading(true);
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}${RESET_PASSWORD_PATH}`,
+      redirectTo: getRecoveryRedirectUrl(),
     });
     setLoading(false);
 
     if (error) {
-      setMessage({ type: "success", text: RECOVERY_MESSAGE });
+      setMessage({ type: "danger", text: friendlyAuthError(error) });
       return;
     }
     setMessage({ type: "success", text: RECOVERY_MESSAGE });
