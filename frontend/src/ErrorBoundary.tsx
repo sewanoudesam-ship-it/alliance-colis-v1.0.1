@@ -6,12 +6,33 @@ type State = { error: Error | null };
 export default class ErrorBoundary extends Component<Props, State> {
   state: State = { error: null };
 
+  private isDynamicImportError(error: Error) {
+    return /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError/i.test(error.message);
+  }
+
+  private async recoverFromDynamicImportError() {
+    if (sessionStorage.getItem("alliance_colis_chunk_reload") === "1") return;
+    sessionStorage.setItem("alliance_colis_chunk_reload", "1");
+    try {
+      const registrations = await navigator.serviceWorker?.getRegistrations?.() ?? [];
+      await Promise.all(registrations.map((registration) => registration.unregister()));
+      const cacheKeys = await caches?.keys?.() ?? [];
+      await Promise.all(cacheKeys.map((key) => caches.delete(key)));
+    } catch (cleanupError) {
+      console.warn("Nettoyage du cache frontend incomplet :", cleanupError);
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set("ac_reload", String(Date.now()));
+    window.location.replace(url.toString());
+  }
+
   static getDerivedStateFromError(error: Error): State {
     return { error };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("Erreur applicative interceptée :", error, info.componentStack);
+    if (this.isDynamicImportError(error)) void this.recoverFromDynamicImportError();
   }
 
   render() {
@@ -30,10 +51,10 @@ export default class ErrorBoundary extends Component<Props, State> {
               {this.state.error.message}
             </pre>
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => { sessionStorage.removeItem("alliance_colis_chunk_reload"); window.location.reload(); }}
               style={{ marginTop: 16, padding: "10px 16px", borderRadius: 8, border: "none", background: "#E4590F", color: "#fff", fontWeight: 600, cursor: "pointer" }}
             >
-              Recharger la page
+              Nettoyer le cache et recharger
             </button>
           </div>
         </div>

@@ -1,4 +1,4 @@
-const CACHE_NAME = "alliance-colis-v1";
+const CACHE_NAME = "alliance-colis-v2";
 const CORE_ASSETS = ["/", "/manifest.webmanifest", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -53,8 +53,10 @@ self.addEventListener("notificationclick", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
+  const requestUrl = new URL(event.request.url);
+  const isAppAsset = requestUrl.pathname.startsWith("/assets/") || event.request.mode === "navigate";
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isAppAsset ? { cache: "no-store" } : undefined)
       .then((response) => {
         const copy = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
