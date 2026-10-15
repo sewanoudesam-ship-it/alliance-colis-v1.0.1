@@ -32,6 +32,12 @@ type RecoveryState = "idle" | "checking" | "valid" | "invalid";
 const RESET_PASSWORD_PATH = "/reset-password";
 const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
 
+function hasRecoveryRedirect() {
+  const query = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  return query.has("code") || hash.get("type") === "recovery" || hash.has("access_token");
+}
+
 function passwordStrengthError(value: string): string | null {
   if (value.length < 10) return "Le mot de passe doit contenir au moins 10 caractères.";
   if (/\s/.test(value)) return "Le mot de passe ne doit pas contenir d'espace.";
@@ -43,7 +49,8 @@ function passwordStrengthError(value: string): string | null {
 }
 
 export default function AuthGate() {
-  const isResetRoute = window.location.pathname === RESET_PASSWORD_PATH;
+  const isResetRoute = window.location.pathname.replace(/\/$/, "") === RESET_PASSWORD_PATH;
+  const recoveryRedirectPresent = isResetRoute && hasRecoveryRedirect();
   const [view, setView] = useState<View>(() => isResetRoute ? "reset" : "login");
   const [legalView, setLegalView] = useState<LegalView>(null);
   const [message, setMessage] = useState<{ type: "danger" | "success" | "info"; text: string } | null>(null);
@@ -67,23 +74,58 @@ export default function AuthGate() {
 
   useEffect(() => {
     let timeoutId: number | undefined;
-    const { data } = supabase.auth.onAuthStateChange((event) => {
+    let disposed = false;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY") {
         if (timeoutId) window.clearTimeout(timeoutId);
-        setRecoveryState("valid");
-        setView("reset");
+        if (session) {
+          setRecoveryState("valid");
+          setView("reset");
+        }
       }
     });
 
     if (isResetRoute) {
-      timeoutId = window.setTimeout(() => setRecoveryState("invalid"), 4000);
+      const query = new URLSearchParams(window.location.search);
+      const code = query.get("code");
+
+      if (!recoveryRedirectPresent) {
+        timeoutId = window.setTimeout(() => setRecoveryState("invalid"), 0);
+      } else if (code) {
+        void supabase.auth.exchangeCodeForSession(code).then(({ data: exchange, error }) => {
+          if (disposed) return;
+          if (error || !exchange.session) {
+            setRecoveryState("invalid");
+            return;
+          }
+          setRecoveryState("valid");
+          setView("reset");
+        });
+      } else {
+        void supabase.auth.getSession().then(({ data: sessionData }) => {
+          if (disposed) return;
+          const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+          const recoveryAccessToken = hash.get("access_token");
+          const sessionMatchesRecoveryLink = Boolean(
+            sessionData.session && recoveryAccessToken && sessionData.session.access_token === recoveryAccessToken,
+          );
+          if (sessionMatchesRecoveryLink) {
+            setRecoveryState("valid");
+            setView("reset");
+            return;
+          }
+          setRecoveryState("invalid");
+        });
+        timeoutId = window.setTimeout(() => setRecoveryState("invalid"), 8000);
+      }
     }
 
     return () => {
+      disposed = true;
       if (timeoutId) window.clearTimeout(timeoutId);
       data.subscription.unsubscribe();
     };
-  }, [isResetRoute]);
+  }, [isResetRoute, recoveryRedirectPresent]);
 
   function resetMessage() {
     setMessage(null);
@@ -192,7 +234,7 @@ export default function AuthGate() {
       return;
     }
 
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     setLoading(false);
     setNewPassword("");
     setConfirmPassword("");
