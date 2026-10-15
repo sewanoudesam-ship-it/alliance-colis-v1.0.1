@@ -1,11 +1,13 @@
 -- ============================================================================
 -- ALLIANCE COLIS — SCHEMA v1.0.1 PRODUCTION
 -- Logistique par entrepôt central + livraisons groupées, GPS optionnel.
--- Ce fichier documente l'état réel de la base (appliqué directement en
--- production via le connecteur Supabase). Idempotent (if not exists partout)
--- SAUF la reconstruction initiale du sous-système commande/livraison, déjà
--- effectuée en production — ne pas rejouer sur une base contenant des
--- commandes réelles sans adapter (voir historique des migrations Supabase).
+-- ARCHIVE HISTORIQUE — NE PAS UTILISER COMME SOURCE D'APPLICATION.
+-- La source de vérité opérationnelle est désormais l'ordre des migrations
+-- supabase/migrations/*.sql et le schéma effectivement déployé dans Supabase.
+-- Ce fichier conserve l'ancien modèle pour traçabilité et comparaison ; il
+-- contient notamment l'ancien modèle order_batches et l'ancien rôle unique.
+-- Ne pas le rejouer sur une base existante et ne pas ajouter de nouvelles
+-- fonctionnalités ici. Voir supabase/schema-reconciliation.md.
 -- ============================================================================
 
 create extension if not exists "uuid-ossp";
