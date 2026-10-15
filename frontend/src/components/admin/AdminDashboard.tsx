@@ -32,6 +32,7 @@ export default function AdminDashboard() {
   const [rejectProductComment, setRejectProductComment] = useState("");
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
 
   function flashSuccess(text: string) {
     setToast({ type: "success", text });
@@ -243,7 +244,32 @@ export default function AdminDashboard() {
 
       {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">Commande #{delivery.order_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleAutoDispatch(delivery)}>Proposer au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.full_name}</option>)}</select></>}</div></div>)}</div>}
 
-      {!loading && tab === "orders" && <div className="ac-list">{orders.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande</div></div>}{orders.map((order) => <div key={order.id} className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]}</span></div><p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p>{order.status === "preparing" && <button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === order.id} onClick={() => void handleValidateOrderForDelivery(order)}>Valider le regroupement et lancer la livraison</button>}</div>)}</div>}
+      {!loading && tab === "orders" && (
+        <div className="ac-list">
+          {orders.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande</div></div>}
+          {orders.map((order) => {
+            const expanded = selectedOrderId === order.id;
+            const fulfillments = order.order_item_fulfillment ?? [];
+            return <div key={order.id} className="ac-card ac-card--pad">
+              <button className="ac-flex ac-justify-between ac-items-center" style={{ width: "100%", border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedOrderId(expanded ? null : order.id)}>
+                <span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span>
+                <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]} · {expanded ? "Masquer" : "Voir le détail"}</span>
+              </button>
+              <p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p>
+              {expanded && <div className="ac-list ac-mt-8">
+                {(order.order_items ?? []).map((item) => {
+                  const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
+                  return <div key={item.id} className="ac-row">
+                    <div className="ac-row__main"><span className="ac-row__title">{item.product_name} × {item.quantity}</span><span className="ac-row__meta">{formatFCFA(item.subtotal)} · {fulfillment?.status === "served" ? "Servi" : fulfillment?.status === "unavailable" ? `Indisponible : ${fulfillment.unavailable_reason}` : fulfillment?.status === "cancelled" ? "Annulé" : fulfillment ? "En préparation" : "Suivi non initialisé"}</span></div>
+                    <span className={`ac-badge ${fulfillment?.status === "served" ? "ac-badge--success" : "ac-badge--warning"}`}>{fulfillment?.status ?? "absent"}</span>
+                  </div>;
+                })}
+                {order.status === "preparing" && <button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === order.id} onClick={() => void handleValidateOrderForDelivery(order)}>Valider le regroupement et lancer la livraison</button>}
+              </div>}
+            </div>;
+          })}
+        </div>
+      )}
 
       {!loading && tab === "warehouse" && <WarehouseSettings />}
     </div>

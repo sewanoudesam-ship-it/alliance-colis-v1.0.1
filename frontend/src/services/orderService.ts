@@ -197,7 +197,7 @@ export async function validateOrderForDelivery(orderId: string): Promise<{ succe
 export async function listAllOrders(): Promise<Order[]> {
   const { data, error } = await supabase
     .from("orders")
-    .select("*, order_items(*), deliveries(*)")
+    .select("*, order_items(*), order_item_fulfillment(*), deliveries(*)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) {

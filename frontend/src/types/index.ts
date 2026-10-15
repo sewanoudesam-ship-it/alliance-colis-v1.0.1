@@ -167,6 +167,7 @@ export type Order = {
   created_at: string;
   updated_at: string;
   order_items?: OrderItem[];
+  order_item_fulfillment?: OrderItemFulfillment[];
   deliveries?: Delivery[];
 };
 
