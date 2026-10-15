@@ -108,6 +108,17 @@ export async function updateDeliveryStatus(deliveryId: string, status: DeliveryS
   return data === true;
 }
 
+export async function acceptAssignedDelivery(deliveryId: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("courier_accept_assigned_delivery", {
+    p_delivery_id: deliveryId,
+  });
+  if (error) {
+    console.error("acceptAssignedDelivery:", error.message);
+    return { success: false, error: error.message };
+  }
+  return { success: data === true };
+}
+
 /** Suivi client : une livraison est rattachée directement à une commande. */
 export async function getDeliveryByOrder(orderId: string): Promise<Delivery | null> {
   const { data, error } = await supabase
