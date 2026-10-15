@@ -85,6 +85,24 @@ export default function AdminApp() {
         <div className="ac-diamond-strip" />
       </header>
 
+      <aside className="ac-admin-sidebar" aria-label="Navigation principale administrateur">
+        <div className="ac-admin-sidebar__profile">
+          <div className="ac-drawer__avatar">{(profile?.full_name ?? "A").slice(0, 1).toUpperCase()}</div>
+          <div><strong>{profile?.full_name ?? "Administrateur"}</strong><span>Centre de contrôle</span></div>
+        </div>
+        {(["Pilotage", "Validation", "Configuration"] as const).map((group) => (
+          <div key={group} className="ac-admin-sidebar__group">
+            <div className="ac-drawer__section-label">{group}</div>
+            {navigation.filter((item) => item.group === group).map((item) => (
+              <button key={item.id} type="button" className={`ac-admin-sidebar__item ${tab === item.id ? "is-active" : ""}`} onClick={() => selectTab(item.id)}>
+                <span className="ac-admin-nav-item__icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>{tab === item.id && <span className="ac-admin-nav-item__dot" />}
+              </button>
+            ))}
+          </div>
+        ))}
+        <button className="ac-admin-sidebar__logout" type="button" onClick={logout}>↪ Déconnexion</button>
+      </aside>
+
       {menuOpen && (
         <div className="ac-overlay" role="presentation" onClick={() => setMenuOpen(false)}>
           <aside id="alliance-admin-menu" className="ac-drawer ac-admin-drawer" role="dialog" aria-modal="true" aria-label="Menu administrateur" onClick={(event) => event.stopPropagation()}>
@@ -109,7 +127,7 @@ export default function AdminApp() {
       )}
 
       <main className="ac-main">
-        {profile ? <AdminDashboard tab={tab} onTabChange={selectTab} /> : <div className="ac-empty"><div className="ac-empty__icon">⚠️</div><div className="ac-empty__title">Profil administrateur introuvable.</div></div>}
+        {profile ? <AdminDashboard tab={tab} /> : <div className="ac-empty"><div className="ac-empty__icon">⚠️</div><div className="ac-empty__title">Profil administrateur introuvable.</div></div>}
       </main>
     </div>
   );

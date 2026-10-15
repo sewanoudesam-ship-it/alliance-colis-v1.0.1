@@ -9,14 +9,15 @@ import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
 import WarehouseSettings from "./WarehouseSettings";
+import AdminAnalytics from "./AdminAnalytics";
 import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem } from "../../types";
 
 export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
-type Props = { tab: AdminTab; onTabChange: (tab: AdminTab) => void };
+type Props = { tab: AdminTab };
 
-export default function AdminDashboard({ tab, onTabChange }: Props) {
+export default function AdminDashboard({ tab }: Props) {
   const [kyc, setKyc] = useState<AdminKycItem[]>([]);
   const [shops, setShops] = useState<Shop[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -34,6 +35,7 @@ export default function AdminDashboard({ tab, onTabChange }: Props) {
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   function flashSuccess(text: string) {
     setToast({ type: "success", text });
@@ -63,11 +65,12 @@ export default function AdminDashboard({ tab, onTabChange }: Props) {
           setCouriers(eligibleCouriers.filter((profile) => profile.is_active));
         }
         if (tab === "orders") setOrders(await listAllOrders());
-      })();
-      await Promise.race([
+          })();
+          await Promise.race([
         request,
         new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("La requête Admin a dépassé le délai de 15 secondes.")), 15000)),
-      ]);
+          ]);
+          setUpdatedAt(new Date());
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Impossible de charger les données administratives.";
       console.error("AdminDashboard.refresh:", message);
@@ -80,6 +83,13 @@ export default function AdminDashboard({ tab, onTabChange }: Props) {
   useEffect(() => {
     const timer = window.setTimeout(() => { void refresh(); }, 0);
     return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "overview") return undefined;
+    const interval = window.setInterval(() => { void refresh(); }, 40000);
+    return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -192,20 +202,13 @@ export default function AdminDashboard({ tab, onTabChange }: Props) {
       <p className="ac-page-subtitle">Gestion V1 des utilisateurs, boutiques, produits, commandes, livraisons et KYC.</p>
       <Toast toast={toast} />
 
-      <div className="ac-tabs">
-        {(["overview", "kyc", "shops", "products", "users", "deliveries", "orders", "warehouse"] as AdminTab[]).map((value) => (
-          <button key={value} className={`ac-tab ${tab === value ? "active" : ""}`} onClick={() => onTabChange(value)}>
-            {value === "overview" ? "Vue d'ensemble" : value === "kyc" ? "KYC" : value === "shops" ? "Boutiques" : value === "products" ? "Produits" : value === "users" ? "Utilisateurs" : value === "deliveries" ? "Livraisons" : value === "orders" ? "Commandes" : "Entrepôt"}
-          </button>
-        ))}
-      </div>
-
       {error && <div className="ac-alert ac-alert--danger"><strong>Erreur de chargement :</strong> {error}<button className="ac-btn ac-btn--outline ac-btn--sm" style={{ marginLeft: 12 }} onClick={() => void refresh()}>Réessayer</button></div>}
 
       {loading && <div className="ac-skeleton" style={{ height: 160 }} />}
 
       {!loading && tab === "overview" && (
         <>
+        <AdminAnalytics orders={orders} logisticsQueue={logisticsQueue} updatedAt={updatedAt} />
         <div className="ac-stat-grid ac-mb-8">
           <div className="ac-stat-card"><div className="ac-stat-card__value">{profiles.length}</div><div className="ac-stat-card__label">Utilisateurs</div></div>
           <div className="ac-stat-card"><div className="ac-stat-card__value">{shops.filter((s) => s.status === "approved").length}</div><div className="ac-stat-card__label">Boutiques approuvées</div></div>
