@@ -163,6 +163,11 @@ export type Order = {
   delivery_fee: number;
   total_amount: number;
   delivery_address: string;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
+  delivery_accuracy_m?: number | null;
+  delivery_location_source?: "gps" | "manual_confirmation" | "geocoded_address" | null;
+  delivery_location_confirmed_at?: string | null;
   customer_phone?: string | null;
   notes?: string | null;
   delivery_distance_km?: number | null;

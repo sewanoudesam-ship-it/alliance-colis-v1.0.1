@@ -22,6 +22,12 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
   const [notes, setNotes] = useState("");
+  const [latitude, setLatitude] = useState("");
+  const [longitude, setLongitude] = useState("");
+  const [accuracyM, setAccuracyM] = useState<number | null>(null);
+  const [locationSource, setLocationSource] = useState<"gps" | "manual_confirmation">("gps");
+  const [locationConfirmed, setLocationConfirmed] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -31,6 +37,45 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [paymentReference, setPaymentReference] = useState<string | undefined>();
   const busyRef = useRef(false);
+
+  function useCurrentLocation() {
+    if (!navigator.geolocation) {
+      setError("La géolocalisation n'est pas disponible sur cet appareil. Saisissez les coordonnées GPS manuellement.");
+      return;
+    }
+    setError(null);
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLatitude(position.coords.latitude.toFixed(7));
+        setLongitude(position.coords.longitude.toFixed(7));
+        setAccuracyM(Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null);
+        setLocationSource("gps");
+        setLocationConfirmed(false);
+        setLocating(false);
+        setNotice("Position GPS récupérée. Vérifiez le point puis confirmez-le.");
+      },
+      () => {
+        setLocating(false);
+        setError("Position GPS indisponible. Autorisez la localisation ou saisissez latitude et longitude manuellement.");
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  }
+
+  function validateLocation() {
+    const lat = Number(latitude);
+    const lng = Number(longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      setError("Saisissez des coordonnées GPS valides avant de confirmer la destination.");
+      return false;
+    }
+    if (!locationConfirmed) {
+      setError("Cochez la confirmation du point GPS pour sécuriser la livraison.");
+      return false;
+    }
+    return true;
+  }
 
   function continueToOrder() {
     setError(null);
@@ -43,6 +88,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
       setError("Veuillez saisir votre adresse, quartier ou point de repère.");
       return;
     }
+    if (!validateLocation()) return;
     setStep("order");
   }
 
@@ -53,7 +99,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setError(null);
     setNotice(null);
     try {
-      const result = await checkoutCart(address, phone, notes);
+      const result = await checkoutCart(address, phone, notes, Number(latitude), Number(longitude), accuracyM ?? undefined, locationSource);
       if (!result.success || !result.order) {
         setError(result.error ?? "Impossible de créer la commande.");
         return;
@@ -153,6 +199,28 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             <label className="ac-label" htmlFor="checkout-notes">Note pour la livraison (optionnel)</label>
             <textarea id="checkout-notes" className="ac-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Point de repère ou instruction utile" disabled={processing} />
           </div>
+          <div className="ac-alert ac-alert--info ac-mb-8">
+            <strong>Position exacte obligatoire :</strong> elle permet de calculer le trajet et d’éviter une livraison à la mauvaise adresse.
+          </div>
+          <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mb-8">
+            <button type="button" className="ac-btn ac-btn--outline" onClick={useCurrentLocation} disabled={processing || locating}>
+              {locating ? "Localisation…" : "Utiliser ma position GPS"}
+            </button>
+          </div>
+          <div className="ac-grid-2">
+            <div className="ac-field">
+              <label className="ac-label" htmlFor="checkout-latitude">Latitude</label>
+              <input id="checkout-latitude" className="ac-input" inputMode="decimal" value={latitude} onChange={(e) => { setLatitude(e.target.value); setLocationSource("manual_confirmation"); setLocationConfirmed(false); }} placeholder="Ex : 5.359951" disabled={processing} />
+            </div>
+            <div className="ac-field">
+              <label className="ac-label" htmlFor="checkout-longitude">Longitude</label>
+              <input id="checkout-longitude" className="ac-input" inputMode="decimal" value={longitude} onChange={(e) => { setLongitude(e.target.value); setLocationSource("manual_confirmation"); setLocationConfirmed(false); }} placeholder="Ex : -4.008256" disabled={processing} />
+            </div>
+          </div>
+          <label className="ac-check ac-mb-8">
+            <input type="checkbox" checked={locationConfirmed} onChange={(e) => setLocationConfirmed(e.target.checked)} disabled={processing} />
+            <span>Je confirme que ce point GPS correspond au lieu exact de livraison{accuracyM != null ? ` (précision estimée : ${accuracyM} m)` : ""}.</span>
+          </label>
           <div className="ac-alert ac-alert--info">Les frais de livraison et le montant total vous seront présentés avant le paiement.</div>
           <button className="ac-btn ac-btn--primary" disabled={processing} onClick={continueToOrder}>Continuer</button>
         </div>

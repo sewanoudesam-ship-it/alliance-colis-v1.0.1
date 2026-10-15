@@ -22,14 +22,28 @@ export type CancelOrderResult = {
 export async function checkoutCart(
   deliveryAddress: string,
   customerPhone?: string,
-  notes?: string
+  notes?: string,
+  deliveryLatitude?: number,
+  deliveryLongitude?: number,
+  deliveryAccuracyM?: number,
+  deliveryLocationSource: "gps" | "manual_confirmation" = "gps",
 ): Promise<CheckoutResult> {
   if (!deliveryAddress.trim()) return { success: false, error: "Adresse de livraison requise." };
+  if (!Number.isFinite(deliveryLatitude) || !Number.isFinite(deliveryLongitude)) {
+    return { success: false, error: "Confirmez le point GPS de livraison avant de continuer." };
+  }
+  if (deliveryLatitude! < -90 || deliveryLatitude! > 90 || deliveryLongitude! < -180 || deliveryLongitude! > 180) {
+    return { success: false, error: "Les coordonnées GPS de livraison sont invalides." };
+  }
 
   const { data, error } = await supabase.rpc("checkout_cart", {
     p_delivery_address: deliveryAddress.trim(),
     p_customer_phone: customerPhone?.trim() || null,
     p_notes: notes?.trim() || null,
+    p_delivery_latitude: deliveryLatitude,
+    p_delivery_longitude: deliveryLongitude,
+    p_delivery_accuracy_m: Number.isFinite(deliveryAccuracyM) ? deliveryAccuracyM : null,
+    p_delivery_location_source: deliveryLocationSource,
   });
 
   if (error) {
