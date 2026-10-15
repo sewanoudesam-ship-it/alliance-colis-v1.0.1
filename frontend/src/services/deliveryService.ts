@@ -119,16 +119,16 @@ export async function acceptAssignedDelivery(deliveryId: string): Promise<{ succ
   return { success: data === true };
 }
 
-export async function getCourierDeliveryConfirmationQr(deliveryId: string): Promise<DeliveryConfirmationQr | null> {
+export async function getCourierDeliveryConfirmationQr(deliveryId: string): Promise<{ payload: DeliveryConfirmationQr | null; error?: string }> {
   const { data, error } = await supabase.rpc("courier_get_delivery_confirmation_qr", {
     p_delivery_id: deliveryId,
   });
   if (error) {
     console.error("getCourierDeliveryConfirmationQr:", error.message);
-    return null;
+    return { payload: null, error: error.message };
   }
   const row = Array.isArray(data) ? data[0] : data;
-  return (row ?? null) as DeliveryConfirmationQr | null;
+  return { payload: (row ?? null) as DeliveryConfirmationQr | null };
 }
 
 export async function confirmCustomerDelivery(

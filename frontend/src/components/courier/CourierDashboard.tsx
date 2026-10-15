@@ -14,7 +14,7 @@ import { getWallet, listWalletTransactions } from "../../services/walletService"
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
-import type { Delivery, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
+import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
@@ -51,7 +51,9 @@ export default function CourierDashboard({ userId }: Props) {
   const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
   const [missionMessage, setMissionMessage] = useState<string | null>(null);
   const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
-  const [confirmationQr, setConfirmationQr] = useState<Awaited<ReturnType<typeof getCourierDeliveryConfirmationQr>>>(null);
+  const [confirmationQr, setConfirmationQr] = useState<DeliveryConfirmationQrPayload | null>(null);
+  const [confirmationQrError, setConfirmationQrError] = useState<string | null>(null);
+  const [confirmationQrRetry, setConfirmationQrRetry] = useState(0);
 
   async function refresh() {
     setLoading(true);
@@ -107,11 +109,13 @@ export default function CourierDashboard({ userId }: Props) {
     let cancelled = false;
     const activeDeliveryId = activeDelivery?.id;
     if (!activeDeliveryId) return () => { cancelled = true; };
-    void getCourierDeliveryConfirmationQr(activeDeliveryId).then((payload) => {
-      if (!cancelled) setConfirmationQr(payload);
+    void getCourierDeliveryConfirmationQr(activeDeliveryId).then((result) => {
+      if (cancelled) return;
+      setConfirmationQr(result.payload);
+      setConfirmationQrError(result.error ?? (result.payload ? null : "Le code QR n’a pas pu être généré pour cette mission."));
     });
     return () => { cancelled = true; };
-  }, [activeDelivery?.id]);
+  }, [activeDelivery?.id, confirmationQrRetry]);
 
   function toggleOnline() {
     setPresenceMessage(null);
@@ -245,6 +249,7 @@ export default function CourierDashboard({ userId }: Props) {
               )}
               {d.status === "in_progress" && <p className="ac-alert ac-alert--info ac-mt-8">Le coursier ne clôture pas la livraison. Seul le client confirme la réception depuis son espace.</p>}
               {confirmationQr?.delivery_id === d.id && <DeliveryConfirmationQr delivery={d} payload={confirmationQr} />}
+              {d.id === activeDelivery?.id && confirmationQrError && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert"><strong>Code QR indisponible.</strong><p className="ac-text-sm ac-mt-8">{confirmationQrError}</p><button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => setConfirmationQrRetry((value) => value + 1)}>Réessayer</button></div>}
             </div>
           ))}
         </div>
