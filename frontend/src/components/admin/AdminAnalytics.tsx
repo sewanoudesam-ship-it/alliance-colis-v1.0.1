@@ -1,5 +1,8 @@
+import { useMemo, useState } from "react";
 import type { LogisticsQueueItem, Order } from "../../types";
 import { formatFCFA } from "../../utils/format";
+
+type TimeRange = "today" | "week" | "month";
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "En attente",
@@ -19,16 +22,28 @@ function countByStatus(orders: Order[]) {
   }, {});
 }
 
-function buildActivity(orders: Order[], points = 7) {
-  if (orders.length === 0) return Array.from({ length: points }, () => 0);
-  const dates = orders.map((order) => new Date(order.created_at).getTime()).filter(Number.isFinite);
-  const newest = Math.max(...dates);
-  const oldest = Math.min(...dates);
-  const span = Math.max(newest - oldest, 24 * 60 * 60 * 1000);
+function getPeriodStart(now: Date, range: TimeRange) {
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  if (range === "today") return start;
+  if (range === "week") {
+    const day = start.getDay();
+    const mondayOffset = day === 0 ? 6 : day - 1;
+    start.setDate(start.getDate() - mondayOffset);
+    return start;
+  }
+  start.setDate(1);
+  return start;
+}
+
+function buildActivity(orders: Order[], start: Date, end: Date, points = 7) {
+  const periodStart = start.getTime();
+  const periodEnd = end.getTime();
+  const span = Math.max(periodEnd - periodStart, 24 * 60 * 60 * 1000);
   const bucketSize = span / points;
   return Array.from({ length: points }, (_, index) => {
-    const lower = oldest + index * bucketSize;
-    const upper = index === points - 1 ? newest + 1 : oldest + (index + 1) * bucketSize;
+    const lower = periodStart + index * bucketSize;
+    const upper = index === points - 1 ? periodEnd + 1 : periodStart + (index + 1) * bucketSize;
     return orders.filter((order) => {
       const created = new Date(order.created_at).getTime();
       return created >= lower && created < upper;
@@ -53,21 +68,32 @@ type Props = {
 };
 
 export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Props) {
-  const statuses = countByStatus(orders);
-  const activity = buildActivity(orders);
-  const paidOrders = orders.filter((order) => ["paid", "preparing", "in_delivery", "delivered", "completed"].includes(order.status)).length;
-  const deliveredOrders = orders.filter((order) => ["delivered", "completed"].includes(order.status)).length;
-  const blockers = logisticsQueue.filter((item) => item.blocker_code).length;
-  const total = orders.length;
-  const volume = orders.reduce((sum, order) => sum + Number(order.total_amount || 0), 0);
+  const [range, setRange] = useState<TimeRange>("month");
+  const now = useMemo(() => new Date(), [updatedAt]);
+  const periodStart = useMemo(() => getPeriodStart(now, range), [now, range]);
+  const filteredOrders = useMemo(() => orders.filter((order) => {
+    const created = new Date(order.created_at).getTime();
+    return created >= periodStart.getTime() && created <= now.getTime();
+  }), [orders, periodStart, now]);
+  const filteredOrderIds = useMemo(() => new Set(filteredOrders.map((order) => order.id)), [filteredOrders]);
+  const filteredQueue = logisticsQueue.filter((item) => filteredOrderIds.has(item.order_id));
+  const statuses = countByStatus(filteredOrders);
+  const periodEnd = new Date(now);
+  const activity = buildActivity(filteredOrders, periodStart, periodEnd);
+  const paidOrders = filteredOrders.filter((order) => ["paid", "preparing", "in_delivery", "delivered", "completed"].includes(order.status)).length;
+  const deliveredOrders = filteredOrders.filter((order) => ["delivered", "completed"].includes(order.status)).length;
+  const blockers = filteredQueue.filter((item) => item.blocker_code).length;
+  const total = filteredOrders.length;
+  const volume = filteredOrders.reduce((sum, order) => sum + Number(order.total_amount || 0), 0);
   const conversion = total > 0 ? Math.round((paidOrders / total) * 100) : 0;
   const deliveryRate = total > 0 ? Math.round((deliveredOrders / total) * 100) : 0;
   const maxStatusCount = Math.max(1, ...Object.values(statuses));
-  const stageCounts = logisticsQueue.reduce<Record<string, number>>((result, item) => {
+  const stageCounts = filteredQueue.reduce<Record<string, number>>((result, item) => {
     result[item.stage] = (result[item.stage] ?? 0) + 1;
     return result;
   }, {});
   const stageEntries = Object.entries(stageCounts).slice(0, 5);
+  const periodLabel = range === "today" ? "Aujourd’hui" : range === "week" ? "Cette semaine" : "Ce mois";
 
   return (
     <section className="ac-admin-analytics" aria-label="Analytics opérationnelles">
@@ -75,11 +101,13 @@ export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Pr
         <div>
           <p className="ac-eyebrow">Centre de pilotage</p>
           <h2 className="ac-section-title">Performance opérationnelle</h2>
-          <p className="ac-text-sm">Données réelles des commandes et de la file logistique.</p>
+          <p className="ac-text-sm">Données réelles filtrées sur la période sélectionnée.</p>
         </div>
-        <div className="ac-admin-analytics__refresh" aria-live="polite">
-          <span className="ac-admin-analytics__pulse" />
-          Actualisé {updatedAt ? updatedAt.toLocaleTimeString("fr-FR") : "—"} · automatique 40 s
+        <div className="ac-admin-analytics__controls">
+          <div className="ac-admin-range" role="group" aria-label="Période des analytics">
+            {([ ["today", "Aujourd’hui"], ["week", "Cette semaine"], ["month", "Ce mois"] ] as const).map(([value, label]) => <button key={value} type="button" className={range === value ? "is-active" : ""} onClick={() => setRange(value)}>{label}</button>)}
+          </div>
+          <div className="ac-admin-analytics__refresh" aria-live="polite"><span className="ac-admin-analytics__pulse" />Actualisé {updatedAt ? updatedAt.toLocaleTimeString("fr-FR") : "—"} · automatique 40 s</div>
         </div>
       </div>
 
@@ -92,7 +120,7 @@ export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Pr
 
       <div className="ac-admin-chart-grid">
         <div className="ac-card ac-card--pad ac-admin-chart-card">
-          <div className="ac-admin-chart-card__heading"><div><h3>Activité des commandes</h3><p>Répartition chronologique des commandes chargées</p></div><strong>{orders.length}</strong></div>
+          <div className="ac-admin-chart-card__heading"><div><h3>Activité des commandes</h3><p>{periodLabel} · répartition chronologique</p></div><strong>{filteredOrders.length}</strong></div>
           <svg className="ac-admin-line-chart" viewBox="0 0 640 220" role="img" aria-label="Courbe de l'activité des commandes">
             <defs><linearGradient id="ac-activity-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#e4590f" stopOpacity=".28" /><stop offset="100%" stopColor="#e4590f" stopOpacity="0" /></linearGradient></defs>
             {[45, 95, 145, 195].map((y) => <line key={y} x1="28" x2="620" y1={y} y2={y} className="ac-chart-gridline" />)}
@@ -109,7 +137,7 @@ export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Pr
         </div>
 
         <div className="ac-card ac-card--pad ac-admin-chart-card">
-          <div className="ac-admin-chart-card__heading"><div><h3>Répartition des statuts</h3><p>État actuel du portefeuille de commandes</p></div></div>
+          <div className="ac-admin-chart-card__heading"><div><h3>Répartition des statuts</h3><p>{periodLabel} · état du portefeuille</p></div></div>
           <div className="ac-admin-status-bars">
             {Object.entries(statuses).length === 0 && <p className="ac-text-sm">Aucune donnée disponible.</p>}
             {Object.entries(statuses).map(([status, count]) => <div key={status} className="ac-admin-status-row"><div><span>{STATUS_LABELS[status] ?? status}</span><strong>{count}</strong></div><div className="ac-admin-status-track"><span style={{ width: `${(count / maxStatusCount) * 100}%` }} /></div></div>)}
@@ -119,10 +147,10 @@ export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Pr
       </div>
 
       <div className="ac-card ac-card--pad ac-admin-funnel-card">
-        <div className="ac-admin-chart-card__heading"><div><h3>File logistique</h3><p>Étapes opérationnelles remontées par le serveur</p></div><strong>{logisticsQueue.length}</strong></div>
+        <div className="ac-admin-chart-card__heading"><div><h3>File logistique</h3><p>{periodLabel} · étapes remontées par le serveur</p></div><strong>{filteredQueue.length}</strong></div>
         <div className="ac-admin-stage-grid">
           {stageEntries.length === 0 && <p className="ac-text-sm">Aucune commande active dans la file.</p>}
-          {stageEntries.map(([stage, count]) => <div key={stage} className="ac-admin-stage"><span>{stage.replaceAll("_", " ")}</span><strong>{count}</strong><div className="ac-admin-stage__bar"><span style={{ width: `${Math.min(100, (count / Math.max(1, logisticsQueue.length)) * 100)}%` }} /></div></div>)}
+          {stageEntries.map(([stage, count]) => <div key={stage} className="ac-admin-stage"><span>{stage.replaceAll("_", " ")}</span><strong>{count}</strong><div className="ac-admin-stage__bar"><span style={{ width: `${Math.min(100, (count / Math.max(1, filteredQueue.length)) * 100)}%` }} /></div></div>)}
         </div>
       </div>
     </section>

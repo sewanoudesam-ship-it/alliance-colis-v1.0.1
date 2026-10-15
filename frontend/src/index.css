@@ -1145,3 +1145,14 @@ a { color: inherit; }
   .ac-admin-kpi strong { font-size: 22px; }
   .ac-admin-stage-grid { grid-template-columns: 1fr; }
 }
+
+.ac-admin-analytics__controls { display: flex; align-items: flex-end; flex-direction: column; gap: 10px; }
+.ac-admin-range { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow-sm); }
+.ac-admin-range button { min-height: 31px; padding: 6px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--ink-faint); cursor: pointer; font: inherit; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.ac-admin-range button:hover { color: var(--brand-dark); background: var(--brand-tint); }
+.ac-admin-range button.is-active { background: var(--ink); color: #fff; box-shadow: 0 4px 10px rgba(28,23,48,.14); }
+@media (max-width: 899px) {
+  .ac-admin-analytics__controls { width: 100%; align-items: stretch; }
+  .ac-admin-range { justify-content: space-between; }
+  .ac-admin-range button { flex: 1; }
+}
