@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   listCourierMissions,
   listCourierHistory,
@@ -73,13 +73,18 @@ export default function CourierDashboard({ userId }: Props) {
   const activeDelivery = active.find((delivery) =>
     ["accepted", "picked_up", "in_progress"].includes(delivery.status),
   );
+  const activeDeliveryIdRef = useRef<string | null>(null);
+  const isAvailableRef = useRef(isAvailable);
+  activeDeliveryIdRef.current = activeDelivery?.id ?? null;
+  isAvailableRef.current = isAvailable;
 
   useEffect(() => {
     if (!isOnline) return undefined;
 
     const tracker = startCourierPresenceTracking({
       isAvailable,
-      deliveryId: activeDelivery?.id ?? null,
+      getIsAvailable: () => isAvailableRef.current,
+      getDeliveryId: () => activeDeliveryIdRef.current,
       onPosition: () => setPresenceMessage("Position GPS synchronisée."),
       onError: (error) => {
         setPresenceMessage(error.message);
@@ -91,7 +96,7 @@ export default function CourierDashboard({ userId }: Props) {
     });
 
     return () => tracker.stop();
-  }, [isOnline, isAvailable, activeDelivery?.id]);
+  }, [isOnline]);
 
   function toggleOnline() {
     setPresenceMessage(null);
