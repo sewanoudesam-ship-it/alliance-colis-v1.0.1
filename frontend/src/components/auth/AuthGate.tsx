@@ -47,6 +47,12 @@ function hasRecoveryRedirect() {
   return query.has("code") || hash.get("type") === "recovery" || hash.has("access_token");
 }
 
+// Supabase peut consommer le hash et émettre PASSWORD_RECOVERY avant que
+// AuthGate soit monté (useAuth initialise la session au même moment). On
+// capture donc le signal dès l'évaluation du module pour ne pas perdre le
+// contexte de récupération.
+const initialRecoveryRedirect = hasRecoveryRedirect();
+
 function passwordStrengthError(value: string): string | null {
   if (value.length < 10) return "Le mot de passe doit contenir au moins 10 caractères.";
   if (/\s/.test(value)) return "Le mot de passe ne doit pas contenir d'espace.";
@@ -59,7 +65,7 @@ function passwordStrengthError(value: string): string | null {
 
 export default function AuthGate() {
   const isResetRoute = window.location.pathname.replace(/\/$/, "") === RESET_PASSWORD_PATH;
-  const recoveryRedirectPresent = isResetRoute && hasRecoveryRedirect();
+  const recoveryRedirectPresent = isResetRoute && (initialRecoveryRedirect || hasRecoveryRedirect());
   const [view, setView] = useState<View>(() => isResetRoute ? "reset" : "login");
   const [legalView, setLegalView] = useState<LegalView>(null);
   const [message, setMessage] = useState<{ type: "danger" | "success" | "info"; text: string } | null>(null);
@@ -116,9 +122,12 @@ export default function AuthGate() {
           const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
           const recoveryAccessToken = hash.get("access_token");
           const sessionMatchesRecoveryLink = Boolean(
-            sessionData.session && recoveryAccessToken && sessionData.session.access_token === recoveryAccessToken,
+            sessionData.session && (
+              !recoveryAccessToken
+              || sessionData.session.access_token === recoveryAccessToken
+            ),
           );
-          if (sessionMatchesRecoveryLink) {
+          if (sessionMatchesRecoveryLink && recoveryRedirectPresent) {
             setRecoveryState("valid");
             setView("reset");
             return;
