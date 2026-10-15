@@ -9,6 +9,9 @@
     "lint": "eslint .",
     "preview": "vite preview"
   },
+  "engines": {
+    "node": ">=24"
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.105.3",
     "@zxing/browser": "^0.2.1",
