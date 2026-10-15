@@ -13,17 +13,20 @@ export type WalletTransaction = {
   created_at: string;
 };
 
-export async function getWallet(userId: string): Promise<Wallet | null> {
-  const { data, error } = await supabase
-    .from("wallets")
-    .select("*")
-    .eq("user_id", userId)
-    .maybeSingle();
+export async function getWallet(): Promise<Wallet | null> {
+  const { data, error } = await supabase.rpc("get_or_create_role_wallet");
   if (error) {
     console.error("getWallet:", error.message);
     return null;
   }
-  return data as Wallet | null;
+  const row = Array.isArray(data) ? data[0] : data;
+  return row ? {
+    id: row.id,
+    user_id: row.user_id,
+    balance: Number(row.balance ?? 0),
+    total_sales_count: 0,
+    updated_at: row.updated_at,
+  } : null;
 }
 
 export async function listWalletTransactions(walletId: string): Promise<WalletTransaction[]> {
@@ -38,5 +41,12 @@ export async function listWalletTransactions(walletId: string): Promise<WalletTr
     console.error("listWalletTransactions:", error.message);
     return [];
   }
-  return (data ?? []) as WalletTransaction[];
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    wallet_id: row.wallet_id,
+    amount: Number(row.amount ?? 0),
+    transaction_type: row.type ?? null,
+    reason: row.description ?? null,
+    created_at: row.created_at,
+  })) as WalletTransaction[];
 }

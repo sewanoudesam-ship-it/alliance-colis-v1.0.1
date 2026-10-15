@@ -81,7 +81,7 @@ export default function SellerDashboard({ userId }: Props) {
       });
     }
     if (tab === "wallet") {
-      getWallet(userId).then((w) => {
+      getWallet().then((w) => {
         setWallet(w);
         if (w?.id) listWalletTransactions(w.id).then(setTransactions);
       });

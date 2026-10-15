@@ -9,7 +9,18 @@ type Props = {
 
 export default function DeliveryConfirmationQr({ delivery, payload }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
   const value = useMemo(() => JSON.stringify({ deliveryId: payload.delivery_id, token: payload.token }), [payload.delivery_id, payload.token]);
+
+  async function copyToken() {
+    try {
+      await navigator.clipboard.writeText(payload.token);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   return (
     <div className="ac-card ac-card--pad ac-mt-8" style={{ background: "var(--accent-tint)", borderColor: "rgba(10,86,168,0.25)" }}>
@@ -30,6 +41,13 @@ export default function DeliveryConfirmationQr({ delivery, payload }: Props) {
         <QRCodeSVG value={value} size={196} level="M" includeMargin aria-label="Code QR de confirmation de livraison" />
       </button>
       <p className="ac-text-sm ac-mt-8">Livraison #{delivery.id.slice(0, 8).toUpperCase()} · Le client scanne ce code depuis son suivi.</p>
+      <div className="ac-mt-8">
+        <label className="ac-text-sm" htmlFor={`delivery-token-${delivery.id}`}>Code manuel à communiquer au client</label>
+        <div className="ac-flex ac-gap-8 ac-mt-8" style={{ alignItems: "flex-start" }}>
+          <input id={`delivery-token-${delivery.id}`} className="ac-input" value={payload.token} readOnly aria-label="Code manuel de confirmation" />
+          <button type="button" className="ac-btn ac-btn--outline" onClick={() => void copyToken()}>{copied ? "Copié" : "Copier"}</button>
+        </div>
+      </div>
       {expanded && (
         <div className="ac-overlay" role="presentation" onClick={() => setExpanded(false)}>
           <div className="ac-card ac-card--pad" role="dialog" aria-modal="true" aria-label="Code QR de confirmation" style={{ maxWidth: 360, margin: "12vh auto", textAlign: "center" }} onClick={(event) => event.stopPropagation()}>

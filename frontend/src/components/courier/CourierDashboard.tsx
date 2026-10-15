@@ -61,7 +61,7 @@ export default function CourierDashboard({ userId }: Props) {
     if (tab === "active") setActive(await listCourierMissions(userId));
     if (tab === "history") setHistory(await listCourierHistory(userId));
     if (tab === "wallet") {
-      const currentWallet = await getWallet(userId);
+      const currentWallet = await getWallet();
       setWallet(currentWallet);
       if (currentWallet?.id) setTransactions(await listWalletTransactions(currentWallet.id));
     }

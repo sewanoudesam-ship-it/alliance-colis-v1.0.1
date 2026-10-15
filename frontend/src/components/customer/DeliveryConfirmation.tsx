@@ -31,7 +31,9 @@ function readScan(value: string): ScannedPayload {
 }
 
 function errorMessage(error?: string) {
+  if (error?.includes("confirmation_token_required")) return "Saisissez le code manuel complet communiqué par le coursier.";
   if (error?.includes("invalid_confirmation_token")) return "Ce code QR est invalide ou a déjà été utilisé.";
+  if (error?.includes("authentication_required")) return "Votre session a expiré. Reconnectez-vous puis réessayez.";
   if (error?.includes("delivery_not_confirmable")) return "Cette livraison ne peut plus être confirmée dans son état actuel.";
   if (error?.includes("delivery_not_accessible")) return "Cette livraison n’est pas rattachée à votre compte client.";
   return "La confirmation n’a pas abouti. Actualisez le suivi puis réessayez.";
@@ -49,7 +51,7 @@ export default function DeliveryConfirmation({ delivery, onConfirmed }: Props) {
   const submitToken = useCallback(async (rawValue: string, method: "qr" | "manual") => {
     if (busy) return;
     const payload = readScan(rawValue);
-    const token = payload.token?.trim();
+    const token = payload.token?.replace(/^Bearer\s+/i, "").trim();
     if (!token) {
       setError("Aucun code de confirmation exploitable n’a été trouvé.");
       return;
@@ -138,7 +140,7 @@ export default function DeliveryConfirmation({ delivery, onConfirmed }: Props) {
       <details className="ac-mt-8">
         <summary className="ac-text-sm">Saisir le code manuellement</summary>
         <div className="ac-flex ac-gap-8 ac-mt-8" style={{ alignItems: "flex-start" }}>
-          <input className="ac-input" value={manualToken} onChange={(event) => setManualToken(event.target.value)} placeholder="Code du QR" aria-label="Code du QR" />
+          <input className="ac-input" value={manualToken} onChange={(event) => setManualToken(event.target.value)} placeholder="Collez le code complet communiqué par le coursier" aria-label="Code manuel de confirmation" autoComplete="off" spellCheck={false} />
           <button type="button" className="ac-btn ac-btn--outline" disabled={busy || !manualToken.trim()} onClick={() => void submitToken(manualToken, "qr")}>Valider</button>
         </div>
       </details>
