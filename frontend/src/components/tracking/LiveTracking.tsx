@@ -6,19 +6,38 @@ import "leaflet/dist/leaflet.css";
 
 type Props = { delivery: Delivery };
 
-/**
- * Affiche la position du coursier en direct. N'est monté que lorsqu'une livraison
- * existe réellement (voir OrderTracking.tsx) — conformément au cahier des charges :
- * "la carte ne doit apparaître que lorsqu'une livraison existe".
- *
- * Utilise Leaflet + OpenStreetMap (gratuit, aucune clé API requise). Pour passer à
- * Google Maps, fournissez VITE_GOOGLE_MAPS_API_KEY et remplacez ce composant par
- * @react-google-maps/api — l'interface (prop `delivery`) resterait identique.
- */
+type CourierPosition = {
+  courier_id: string;
+  latitude: number;
+  longitude: number;
+  accuracy_m: number | null;
+  last_seen_at: string | null;
+};
+
+/** Affiche la position du coursier, lue via une RPC qui vérifie le propriétaire de la commande. */
 export default function LiveTracking({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState<Delivery>(initial);
+  const [position, setPosition] = useState<CourierPosition | null>(null);
 
   useEffect(() => {
+    let stopped = false;
+
+    const loadPosition = async () => {
+      const { data, error } = await supabase.rpc("get_customer_delivery_courier_position", {
+        p_delivery_id: initial.id,
+      });
+      if (stopped) return;
+      if (error) {
+        console.error("get_customer_delivery_courier_position:", error.message);
+        return;
+      }
+      const next = Array.isArray(data) ? data[0] : data;
+      setPosition(next?.latitude != null && next?.longitude != null ? next as CourierPosition : null);
+    };
+
+    void loadPosition();
+    const interval = window.setInterval(() => void loadPosition(), 15_000);
+
     const channel = supabase
       .channel(`delivery-${initial.id}`)
       .on(
@@ -29,32 +48,34 @@ export default function LiveTracking({ delivery: initial }: Props) {
       .subscribe();
 
     return () => {
-      supabase.removeChannel(channel);
+      stopped = true;
+      window.clearInterval(interval);
+      void supabase.removeChannel(channel);
     };
   }, [initial.id]);
 
-  const hasPosition = delivery.courier_lat != null && delivery.courier_lng != null;
-
-  if (!hasPosition) {
+  if (!position) {
     return (
       <div className="ac-card ac-card--pad ac-text-center">
         <div style={{ fontSize: 28, marginBottom: 6 }}>📡</div>
-        <p className="ac-text-sm">En attente de la position du coursier…</p>
+        <p className="ac-text-sm">
+          {delivery.status === "delivered" ? "Livraison terminée." : "En attente de la position du coursier…"}
+        </p>
       </div>
     );
   }
 
-  const position: [number, number] = [delivery.courier_lat as number, delivery.courier_lng as number];
+  const mapPosition: [number, number] = [position.latitude, position.longitude];
 
   return (
     <div className="ac-card" style={{ overflow: "hidden", height: 260 }}>
-      <MapContainer center={position} zoom={14} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
+      <MapContainer center={mapPosition} zoom={14} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
         <TileLayer
-          attribution='&copy; OpenStreetMap contributors'
+          attribution="&copy; OpenStreetMap contributors"
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <Marker position={position}>
-          <Popup>Votre coursier est ici 🛵</Popup>
+        <Marker position={mapPosition}>
+          <Popup>Votre coursier est ici</Popup>
         </Marker>
       </MapContainer>
     </div>
