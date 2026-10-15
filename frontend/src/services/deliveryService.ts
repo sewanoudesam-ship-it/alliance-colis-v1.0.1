@@ -164,6 +164,27 @@ export async function getDeliveryByOrder(orderId: string): Promise<Delivery | nu
   return data as Delivery | null;
 }
 
+export async function calculateDeliveryRoute(deliveryId: string): Promise<{
+  success: boolean;
+  distanceKm?: number;
+  durationSeconds?: number;
+  error?: string;
+}> {
+  const { data, error } = await supabase.functions.invoke("calculate-delivery-route", {
+    body: { delivery_id: deliveryId },
+  });
+  if (error) {
+    console.error("calculateDeliveryRoute:", error.message);
+    return { success: false, error: error.message };
+  }
+  if (!data?.success) return { success: false, error: data?.error ?? "Itinéraire indisponible." };
+  return {
+    success: true,
+    distanceKm: Number(data.distance_km),
+    durationSeconds: Number(data.duration_seconds),
+  };
+}
+
 export async function listAllActiveDeliveries(): Promise<Delivery[]> {
   const { data, error } = await supabase
     .from("deliveries")
