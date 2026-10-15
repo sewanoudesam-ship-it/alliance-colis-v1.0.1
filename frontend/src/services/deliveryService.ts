@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Delivery, DeliveryStatus, DispatchOffer, LogisticsQueueItem } from "../types";
+import type { Delivery, DeliveryConfirmationQr, DeliveryStatus, DispatchOffer, LogisticsQueueItem } from "../types";
 
 export async function updateCourierPresence(input: {
   isOnline: boolean;
@@ -114,6 +114,35 @@ export async function acceptAssignedDelivery(deliveryId: string): Promise<{ succ
   });
   if (error) {
     console.error("acceptAssignedDelivery:", error.message);
+    return { success: false, error: error.message };
+  }
+  return { success: data === true };
+}
+
+export async function getCourierDeliveryConfirmationQr(deliveryId: string): Promise<DeliveryConfirmationQr | null> {
+  const { data, error } = await supabase.rpc("courier_get_delivery_confirmation_qr", {
+    p_delivery_id: deliveryId,
+  });
+  if (error) {
+    console.error("getCourierDeliveryConfirmationQr:", error.message);
+    return null;
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  return (row ?? null) as DeliveryConfirmationQr | null;
+}
+
+export async function confirmCustomerDelivery(
+  deliveryId: string,
+  token: string | null,
+  method: "qr" | "manual",
+): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("customer_confirm_delivery", {
+    p_delivery_id: deliveryId,
+    p_token: token,
+    p_method: method,
+  });
+  if (error) {
+    console.error("confirmCustomerDelivery:", error.message);
     return { success: false, error: error.message };
   }
   return { success: data === true };

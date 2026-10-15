@@ -267,6 +267,13 @@ export type Delivery = {
   updated_at: string;
 };
 
+export type DeliveryConfirmationQr = {
+  delivery_id: string;
+  order_id: string;
+  token: string;
+  status: DeliveryStatus;
+};
+
 export type CourierPresence = {
   courier_id: string;
   is_online: boolean;

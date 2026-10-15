@@ -4,10 +4,12 @@ import {
   listCourierHistory,
   listCourierDispatchOffers,
   acceptAssignedDelivery,
+  getCourierDeliveryConfirmationQr,
   respondToDispatchOffer,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
 import { startCourierPresenceTracking } from "../../services/courierPresenceService";
+import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -21,7 +23,7 @@ const NEXT_STATUS: Record<string, DeliveryStatus | null> = {
   assigned: "accepted",
   accepted: "picked_up",
   picked_up: "in_progress",
-  in_progress: "delivered",
+  in_progress: null,
   delivered: null,
 };
 
@@ -29,7 +31,6 @@ const NEXT_LABEL: Record<string, string> = {
   assigned: "Accepter la mission",
   accepted: "Marquer colis récupéré",
   picked_up: "Marquer en cours de livraison",
-  in_progress: "Marquer livré",
 };
 
 /**
@@ -50,6 +51,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
   const [missionMessage, setMissionMessage] = useState<string | null>(null);
   const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
+  const [confirmationQr, setConfirmationQr] = useState<Awaited<ReturnType<typeof getCourierDeliveryConfirmationQr>>>(null);
 
   async function refresh() {
     setLoading(true);
@@ -75,14 +77,17 @@ export default function CourierDashboard({ userId }: Props) {
   );
   const activeDeliveryIdRef = useRef<string | null>(null);
   const isAvailableRef = useRef(isAvailable);
-  activeDeliveryIdRef.current = activeDelivery?.id ?? null;
-  isAvailableRef.current = isAvailable;
+
+  useEffect(() => {
+    activeDeliveryIdRef.current = activeDelivery?.id ?? null;
+    isAvailableRef.current = isAvailable;
+  }, [activeDelivery?.id, isAvailable]);
 
   useEffect(() => {
     if (!isOnline) return undefined;
 
     const tracker = startCourierPresenceTracking({
-      isAvailable,
+      isAvailable: isAvailableRef.current,
       getIsAvailable: () => isAvailableRef.current,
       getDeliveryId: () => activeDeliveryIdRef.current,
       onPosition: () => setPresenceMessage("Position GPS synchronisée."),
@@ -97,6 +102,16 @@ export default function CourierDashboard({ userId }: Props) {
 
     return () => tracker.stop();
   }, [isOnline]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const activeDeliveryId = activeDelivery?.id;
+    if (!activeDeliveryId) return () => { cancelled = true; };
+    void getCourierDeliveryConfirmationQr(activeDeliveryId).then((payload) => {
+      if (!cancelled) setConfirmationQr(payload);
+    });
+    return () => { cancelled = true; };
+  }, [activeDelivery?.id]);
 
   function toggleOnline() {
     setPresenceMessage(null);
@@ -228,6 +243,8 @@ export default function CourierDashboard({ userId }: Props) {
               {NEXT_STATUS[d.status] && (
                 <button className="ac-btn ac-btn--dark" disabled={busyDeliveryId === d.id} onClick={() => void handleAdvance(d)}>{busyDeliveryId === d.id ? "Traitement…" : NEXT_LABEL[d.status]}</button>
               )}
+              {d.status === "in_progress" && <p className="ac-alert ac-alert--info ac-mt-8">Le coursier ne clôture pas la livraison. Seul le client confirme la réception depuis son espace.</p>}
+              {confirmationQr?.delivery_id === d.id && <DeliveryConfirmationQr delivery={d} payload={confirmationQr} />}
             </div>
           ))}
         </div>
