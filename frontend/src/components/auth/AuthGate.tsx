@@ -30,7 +30,7 @@ type LegalView = "terms" | "privacy" | null;
 type RecoveryState = "idle" | "checking" | "valid" | "invalid";
 
 const RESET_PASSWORD_PATH = "/reset-password";
-const PRODUCTION_ORIGIN = "https://alliancecolis.com";
+const PRODUCTION_ORIGIN = "https://www.alliancecolis.com";
 const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
 
 function getRecoveryRedirectUrl() {
