@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Order, OrderStatus, ShopPreparation } from "../types";
+import type { Order, OrderItemFulfillment, OrderItemFulfillmentStatus, OrderStatus, ShopPreparation } from "../types";
 
 export type CheckoutOrder = Pick<Order, "id" | "status" | "subtotal" | "delivery_fee" | "total_amount">;
 
@@ -150,6 +150,47 @@ export async function markPreparationReady(preparationId: string): Promise<boole
     return false;
   }
   return data === true;
+}
+
+export async function listShopItemFulfillments(shopId: string): Promise<OrderItemFulfillment[]> {
+  const { data, error } = await supabase
+    .from("order_item_fulfillment")
+    .select("*")
+    .eq("shop_id", shopId)
+    .order("created_at", { ascending: false });
+  if (error) {
+    console.error("listShopItemFulfillments:", error.message);
+    return [];
+  }
+  return (data ?? []) as OrderItemFulfillment[];
+}
+
+export async function updateOrderItemFulfillment(
+  fulfillmentId: string,
+  status: OrderItemFulfillmentStatus,
+  quantityServed: number,
+  unavailableReason?: string,
+): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase.rpc("seller_update_order_item_fulfillment", {
+    p_fulfillment_id: fulfillmentId,
+    p_status: status,
+    p_quantity_served: quantityServed,
+    p_unavailable_reason: unavailableReason?.trim() || null,
+  });
+  if (error) {
+    console.error("updateOrderItemFulfillment:", error.message);
+    return { success: false, error: error.message };
+  }
+  return { success: true };
+}
+
+export async function validateOrderForDelivery(orderId: string): Promise<{ success: boolean; deliveryId?: string; error?: string }> {
+  const { data, error } = await supabase.rpc("admin_validate_order_for_delivery", { p_order_id: orderId });
+  if (error) {
+    console.error("validateOrderForDelivery:", error.message);
+    return { success: false, error: error.message };
+  }
+  return { success: true, deliveryId: typeof data === "string" ? data : undefined };
 }
 
 /** Vue admin en lecture seule des commandes réelles. */
