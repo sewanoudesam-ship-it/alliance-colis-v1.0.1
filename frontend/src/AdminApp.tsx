@@ -5,12 +5,21 @@ import AdminAuthGate from "./components/admin/AdminAuthGate";
 import AdminDashboard, { type AdminTab } from "./components/admin/AdminDashboard";
 import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.png";
+import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
+
+const ADMIN_TABS: AdminTab[] = ["overview", "kyc", "shops", "products", "users", "deliveries", "orders", "warehouse"];
+function readAdminTab(): AdminTab {
+  const value = new URLSearchParams(window.location.search).get("tab") as AdminTab | null;
+  return value && ADMIN_TABS.includes(value) ? value : "overview";
+}
 
 export default function AdminApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, error: profileError } = useProfile(user?.id);
-  const [tab, setTab] = useState<AdminTab>("overview");
+  const [tab, setTab] = useState<AdminTab>(readAdminTab);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => subscribeToNavigation(() => setTab(readAdminTab())), []);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -65,7 +74,7 @@ export default function AdminApp() {
   ];
 
   function selectTab(nextTab: AdminTab) {
-    setTab(nextTab);
+    navigateWithParams({ tab: nextTab, order_id: undefined });
     setMenuOpen(false);
   }
 

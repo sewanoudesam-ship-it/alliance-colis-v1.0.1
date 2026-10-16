@@ -14,6 +14,7 @@ import PaymentReturn from "./components/customer/PaymentReturn";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
+import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { TabType } from "./types";
 import logo from "./assets/logo.png";
 
@@ -30,17 +31,30 @@ const TABS: { id: TabType; label: string; icon: string }[] = [
   { id: "cart", label: "Panier", icon: "🛒" },
   { id: "tracking", label: "Suivi", icon: "📦" },
 ];
-
+const CUSTOMER_TABS = new Set<TabType>(["home", "market", "cart", "tracking"]);
+function readPublicNavigation() {
+  const params = new URLSearchParams(window.location.search);
+  const requestedTab = params.get("tab") as TabType | null;
+  const tab = requestedTab && CUSTOMER_TABS.has(requestedTab) ? requestedTab : "home";
+  return {
+    tab,
+    workspace: params.get("workspace") === "professional" ? "professional" as const : "customer" as const,
+    trackingOrderId: params.get("order_id") ?? undefined,
+    marketSearch: params.get("q") ?? "",
+    marketShopId: params.get("shop_id") ?? undefined,
+  };
+}
 export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
 
-  const [tab, setTab] = useState<TabType>("home");
-  const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>();
-  const [marketSearch, setMarketSearch] = useState("");
-  const [marketShopId, setMarketShopId] = useState<string | undefined>();
-  const [workspace, setWorkspace] = useState<"customer" | "professional">("customer");
+  const initialNavigation = readPublicNavigation();
+  const [tab, setTab] = useState<TabType>(initialNavigation.tab);
+  const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>(initialNavigation.trackingOrderId);
+  const [marketSearch, setMarketSearch] = useState(initialNavigation.marketSearch);
+  const [marketShopId, setMarketShopId] = useState<string | undefined>(initialNavigation.marketShopId);
+  const [workspace, setWorkspace] = useState<"customer" | "professional">(initialNavigation.workspace);
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
@@ -52,6 +66,14 @@ export default function PublicApp() {
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
+  useEffect(() => subscribeToNavigation(() => {
+    const next = readPublicNavigation();
+    setTab(next.tab);
+    setWorkspace(next.workspace);
+    setTrackingOrderId(next.trackingOrderId);
+    setMarketSearch(next.marketSearch);
+    setMarketShopId(next.marketShopId);
+  }), []);
 
   useEffect(() => {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
@@ -80,7 +102,7 @@ export default function PublicApp() {
   }
 
   function clearPaymentReturnParams() {
-    window.history.replaceState({}, "", window.location.pathname);
+    navigateWithParams({ payment_return: undefined, payment_cancelled: undefined, order_id: undefined }, "replace");
   }
 
   async function handleBecomeSeller() {
@@ -172,8 +194,8 @@ export default function PublicApp() {
           onLogout={logout}
           onBecomeSeller={handleBecomeSeller}
           onBecomeCourier={handleBecomeCourier}
-          onOpenCustomerSpace={() => { setWorkspace("customer"); setMenuOpen(false); }}
-          onOpenProfessionalSpace={() => { setWorkspace("professional"); setMenuOpen(false); }}
+          onOpenCustomerSpace={() => { navigateWithParams({ workspace: "customer", tab: "home", section: undefined, order_id: undefined }); setMenuOpen(false); }}
+          onOpenProfessionalSpace={() => { navigateWithParams({ workspace: "professional", section: undefined }); setMenuOpen(false); }}
           kycOverview={kycOverview}
           onProfileUpdated={refreshProfile}
           onOpenTerms={() => { setMenuOpen(false); setLegalView("terms"); }}
@@ -210,17 +232,12 @@ export default function PublicApp() {
             onCartChanged={refreshCart}
             onPaymentConfirmed={(orderId) => {
               refreshCart();
-              setWorkspace("customer");
-              setTrackingOrderId(orderId);
-              setTab("tracking");
+              navigateWithParams({ workspace: "customer", tab: "tracking", order_id: orderId, q: undefined, shop_id: undefined });
             }}
             trackingOrderId={trackingOrderId}
             workspace={workspace}
             onOpenMarketplace={(query, shopId) => {
-              setMarketSearch(query ?? "");
-              setMarketShopId(shopId);
-              setWorkspace("customer");
-              setTab("market");
+              navigateWithParams({ workspace: "customer", tab: "market", q: query?.trim() || undefined, shop_id: shopId, order_id: undefined });
             }}
             marketSearch={marketSearch}
             marketShopId={marketShopId}
@@ -245,9 +262,7 @@ export default function PublicApp() {
               key={t.id}
               className={`ac-tabbar__item ${tab === t.id ? "active" : ""}`}
               onClick={() => {
-                setWorkspace("customer");
-                if (t.id !== "tracking") setTrackingOrderId(undefined);
-                setTab(t.id);
+                navigateWithParams({ workspace: "customer", tab: t.id, order_id: t.id === "tracking" ? trackingOrderId : undefined, q: t.id === "market" ? marketSearch || undefined : undefined, shop_id: t.id === "market" ? marketShopId : undefined });
               }}
             >
               <span className="ac-tabbar__icon">{t.icon}</span>

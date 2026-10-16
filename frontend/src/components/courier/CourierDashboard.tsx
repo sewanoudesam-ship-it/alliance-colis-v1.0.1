@@ -15,9 +15,15 @@ import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
 import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
+import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
+const COURIER_TABS = new Set<Tab>(["active", "history", "wallet"]);
+function readCourierTab(): Tab {
+  const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
+  return value && COURIER_TABS.has(value) ? value : "active";
+}
 
 const NEXT_STATUS: Record<string, DeliveryStatus | null> = {
   assigned: "accepted",
@@ -39,7 +45,7 @@ const NEXT_LABEL: Record<string, string> = {
  * lorsque le serveur en crée, avec le suivi de présence GPS.
  */
 export default function CourierDashboard({ userId }: Props) {
-  const [tab, setTab] = useState<Tab>("active");
+  const [tab, setTab] = useState<Tab>(readCourierTab);
   const [active, setActive] = useState<Delivery[]>([]);
   const [history, setHistory] = useState<Delivery[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -54,6 +60,12 @@ export default function CourierDashboard({ userId }: Props) {
   const [confirmationQr, setConfirmationQr] = useState<DeliveryConfirmationQrPayload | null>(null);
   const [confirmationQrError, setConfirmationQrError] = useState<string | null>(null);
   const [confirmationQrRetry, setConfirmationQrRetry] = useState(0);
+
+  useEffect(() => subscribeToNavigation(() => setTab(readCourierTab())), []);
+
+  function selectTab(nextTab: Tab) {
+    navigateWithParams({ workspace: "professional", section: nextTab });
+  }
 
   async function refresh() {
     setLoading(true);
@@ -220,9 +232,9 @@ export default function CourierDashboard({ userId }: Props) {
       )}
 
       <div className="ac-tabs">
-        <button className={`ac-tab ${tab === "active" ? "active" : ""}`} onClick={() => setTab("active")}>Mes missions</button>
-        <button className={`ac-tab ${tab === "history" ? "active" : ""}`} onClick={() => setTab("history")}>Historique</button>
-        <button className={`ac-tab ${tab === "wallet" ? "active" : ""}`} onClick={() => setTab("wallet")}>Portefeuille</button>
+        <button className={`ac-tab ${tab === "active" ? "active" : ""}`} onClick={() => selectTab("active")}>Mes missions</button>
+        <button className={`ac-tab ${tab === "history" ? "active" : ""}`} onClick={() => selectTab("history")}>Historique</button>
+        <button className={`ac-tab ${tab === "wallet" ? "active" : ""}`} onClick={() => selectTab("wallet")}>Portefeuille</button>
       </div>
 
       {loading && <div className="ac-skeleton" style={{ height: 160 }} />}
