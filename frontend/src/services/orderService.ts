@@ -26,7 +26,16 @@ export async function geocodeDeliveryAddress(query: string): Promise<{ success: 
     console.error("geocodeDeliveryAddress:", error.message);
     return { success: false, results: [], error: error.message };
   }
-  if (!data?.success) return { success: false, results: [], error: data?.error ?? "Adresse introuvable." };
+  if (!data?.success) {
+    if (data?.error === "geocoding_provider_failed") {
+      return {
+        success: false,
+        results: [],
+        error: `Mapbox a refusé la recherche (HTTP ${data.provider_status ?? "inconnu"}${data.provider_code ? `, ${data.provider_code}` : ""}). Vérifiez le token serveur et ses permissions Geocoding.`,
+      };
+    }
+    return { success: false, results: [], error: data?.error ?? "Adresse introuvable." };
+  }
   return { success: true, results: Array.isArray(data.results) ? data.results : [] };
 }
 
