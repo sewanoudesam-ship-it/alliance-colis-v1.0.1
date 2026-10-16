@@ -36,7 +36,26 @@ export async function geocodeDeliveryAddress(query: string): Promise<{ success: 
     }
     return { success: false, results: [], error: data?.error ?? "Adresse introuvable." };
   }
-  return { success: true, results: Array.isArray(data.results) ? data.results : [] };
+	return { success: true, results: Array.isArray(data.results) ? data.results : [] };
+}
+
+/** Transforme une position GPS confirmée en adresse lisible sans exposer la clé Mapbox. */
+export async function reverseGeocodeDeliveryLocation(latitude: number, longitude: number): Promise<{
+	success: boolean;
+	address?: string;
+	error?: string;
+}> {
+	const { data, error } = await supabase.functions.invoke("reverse-geocode-delivery-location", {
+		body: { latitude, longitude },
+	});
+	if (error) {
+		console.error("reverseGeocodeDeliveryLocation:", error.message);
+		return { success: false, error: error.message };
+	}
+	if (!data?.success || typeof data.address !== "string") {
+		return { success: false, error: data?.error ?? "Impossible de déterminer le nom de ce lieu." };
+	}
+	return { success: true, address: data.address };
 }
 
 export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongitude: number): Promise<{
