@@ -1,4 +1,4 @@
 Alliance Colis V1 frontend deployment marker
 Source branch: master
-Source commit: 287f07d
+Source commit: pending-cache-fix
 Created: 2026-10-16T10:43:20Z
