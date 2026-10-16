@@ -18,6 +18,10 @@ function coordinate(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+function isPlaceholderCoordinate(latitude: number, longitude: number): boolean {
+  return latitude === 0 && longitude === 0;
+}
+
 async function getUser(request: Request, supabase: ReturnType<typeof createClient>) {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
@@ -68,6 +72,10 @@ Deno.serve(async (request) => {
   const destinationLng = coordinate(order?.delivery_longitude);
   if (originLat === null || originLng === null || destinationLat === null || destinationLng === null) {
     return json({ error: "route_coordinates_missing" }, 422);
+  }
+  if (isPlaceholderCoordinate(originLat, originLng) || isPlaceholderCoordinate(destinationLat, destinationLng)) {
+    await serviceClient.from("deliveries").update({ route_status: "unavailable", route_provider: "mapbox" }).eq("id", delivery.id);
+    return json({ error: "route_coordinates_invalid" }, 422);
   }
 
   const coordinates = `${originLng},${originLat};${destinationLng},${destinationLat}`;

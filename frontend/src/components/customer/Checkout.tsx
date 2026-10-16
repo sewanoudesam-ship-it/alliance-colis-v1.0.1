@@ -66,8 +66,8 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   function validateLocation() {
     const lat = Number(latitude);
     const lng = Number(longitude);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-      setError("Saisissez des coordonnées GPS valides avant de confirmer la destination.");
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
+      setError("Saisissez une position GPS réelle avant de confirmer la destination.");
       return false;
     }
     if (!locationConfirmed) {
