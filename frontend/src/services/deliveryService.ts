@@ -17,145 +17,85 @@ export async function updateCourierPresence(input: {
     p_accuracy_m: input.accuracyMeters ?? null,
     p_delivery_id: input.deliveryId ?? null,
   });
-  if (error) {
-    console.error("updateCourierPresence:", error.message);
-    return false;
-  }
+  if (error) { console.error("updateCourierPresence:", error.message); return false; }
   return data != null;
 }
 
 export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
   const { data, error } = await supabase.rpc("courier_list_dispatch_offers");
-  if (error) {
-    console.error("listCourierDispatchOffers:", error.message);
-    return [];
-  }
+  if (error) { console.error("listCourierDispatchOffers:", error.message); return []; }
   return (data ?? []) as DispatchOffer[];
 }
 
 export async function respondToDispatchOffer(offerId: string, accept: boolean): Promise<boolean> {
-  const { data, error } = await supabase.rpc("courier_respond_dispatch_offer", {
-    p_offer_id: offerId,
-    p_accept: accept,
-  });
-  if (error) {
-    console.error("respondToDispatchOffer:", error.message);
-    return false;
-  }
+  const { data, error } = await supabase.rpc("courier_respond_dispatch_offer", { p_offer_id: offerId, p_accept: accept });
+  if (error) { console.error("respondToDispatchOffer:", error.message); return false; }
   return data === true;
 }
 
 export async function listLogisticsQueue(): Promise<LogisticsQueueItem[]> {
   const { data, error } = await supabase.rpc("admin_logistics_queue");
-  if (error) {
-    console.error("listLogisticsQueue:", error.message);
-    throw new Error(error.message);
-  }
+  if (error) { console.error("listLogisticsQueue:", error.message); throw new Error(error.message); }
   return (data ?? []) as LogisticsQueueItem[];
 }
 
 export async function autoDispatchDelivery(deliveryId: string): Promise<{ success: boolean; error?: string }> {
-  const { error } = await supabase.rpc("admin_auto_dispatch_delivery", {
-    p_delivery_id: deliveryId,
-    p_max_distance_km: 25,
-    p_offer_seconds: 45,
-  });
-  if (error) {
-    console.error("autoDispatchDelivery:", error.message);
-    return { success: false, error: error.message };
-  }
+  const { error } = await supabase.rpc("admin_auto_dispatch_delivery", { p_delivery_id: deliveryId, p_max_distance_km: 25, p_offer_seconds: 45 });
+  if (error) { console.error("autoDispatchDelivery:", error.message); return { success: false, error: error.message }; }
   return { success: true };
 }
 
 export async function listCourierMissions(courierId: string): Promise<Delivery[]> {
-  const { data, error } = await supabase
-    .from("deliveries")
-    .select("*, orders(*)")
-    .eq("courier_id", courierId)
-    .in("status", ["assigned", "accepted", "picked_up", "in_progress"])
-    .order("created_at", { ascending: false });
-  if (error) {
-    console.error("listCourierMissions:", error.message);
-    return [];
-  }
+  const { data, error } = await supabase.from("deliveries").select("*, orders(*)").eq("courier_id", courierId).in("status", ["assigned", "accepted", "picked_up", "in_progress"]).order("created_at", { ascending: false });
+  if (error) { console.error("listCourierMissions:", error.message); return []; }
   return (data ?? []) as Delivery[];
 }
 
 export async function listCourierHistory(courierId: string): Promise<Delivery[]> {
-  const { data, error } = await supabase
-    .from("deliveries")
-    .select("*, orders(*)")
-    .eq("courier_id", courierId)
-    .in("status", ["delivered", "failed", "cancelled"])
-    .order("created_at", { ascending: false });
-  if (error) {
-    console.error("listCourierHistory:", error.message);
-    return [];
-  }
+  const { data, error } = await supabase.from("deliveries").select("*, orders(*)").eq("courier_id", courierId).in("status", ["delivered", "failed", "cancelled"]).order("created_at", { ascending: false });
+  if (error) { console.error("listCourierHistory:", error.message); return []; }
   return (data ?? []) as Delivery[];
 }
 
-/** Mise à jour opérationnelle via un RPC qui impose le propriétaire et la transition. */
 export async function updateDeliveryStatus(deliveryId: string, status: DeliveryStatus): Promise<boolean> {
-  const { data, error } = await supabase.rpc("courier_update_delivery_status", {
-    p_delivery_id: deliveryId,
-    p_status: status,
-  });
-  if (error) {
-    console.error("updateDeliveryStatus:", error.message);
-    return false;
-  }
+  const { data, error } = await supabase.rpc("courier_update_delivery_status", { p_delivery_id: deliveryId, p_status: status });
+  if (error) { console.error("updateDeliveryStatus:", error.message); return false; }
   return data === true;
 }
 
 export async function acceptAssignedDelivery(deliveryId: string): Promise<{ success: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("courier_accept_assigned_delivery", {
-    p_delivery_id: deliveryId,
-  });
-  if (error) {
-    console.error("acceptAssignedDelivery:", error.message);
-    return { success: false, error: error.message };
-  }
+  const { data, error } = await supabase.rpc("courier_accept_assigned_delivery", { p_delivery_id: deliveryId });
+  if (error) { console.error("acceptAssignedDelivery:", error.message); return { success: false, error: error.message }; }
   return { success: data === true };
 }
 
-/** Suivi client : une livraison est rattachée directement à une commande. */
+export async function getCourierDeliveryQr(deliveryId: string): Promise<{ token: string; deliveryId: string; orderId: string } | null> {
+  const { data, error } = await supabase.rpc("courier_get_delivery_confirmation_qr", { p_delivery_id: deliveryId });
+  if (error) { console.error("getCourierDeliveryQr:", error.message); return null; }
+  const row = Array.isArray(data) ? data[0] : data;
+  return row?.token ? { token: row.token, deliveryId: row.delivery_id, orderId: row.order_id } : null;
+}
+
+export async function confirmDeliveryReceived(deliveryId: string, method: "qr" | "manual", token?: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("customer_confirm_delivery", { p_delivery_id: deliveryId, p_token: token ?? null, p_method: method });
+  if (error) { console.error("confirmDeliveryReceived:", error.message); return { success: false, error: error.message }; }
+  return { success: data === true };
+}
+
 export async function getDeliveryByOrder(orderId: string): Promise<Delivery | null> {
-  const { data, error } = await supabase
-    .from("deliveries")
-    .select("*")
-    .eq("order_id", orderId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) {
-    console.error("getDeliveryByOrder:", error.message);
-    return null;
-  }
+  const { data, error } = await supabase.from("deliveries").select("*").eq("order_id", orderId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) { console.error("getDeliveryByOrder:", error.message); return null; }
   return data as Delivery | null;
 }
 
 export async function listAllActiveDeliveries(): Promise<Delivery[]> {
-  const { data, error } = await supabase
-    .from("deliveries")
-    .select("*, orders(*)")
-    .in("status", ["waiting", "assigned", "accepted", "picked_up", "in_progress"])
-    .order("created_at", { ascending: false });
-  if (error) {
-    console.error("listAllActiveDeliveries:", error.message);
-    throw new Error(error.message);
-  }
+  const { data, error } = await supabase.from("deliveries").select("*, orders(*)").in("status", ["waiting", "assigned", "accepted", "picked_up", "in_progress"]).order("created_at", { ascending: false });
+  if (error) { console.error("listAllActiveDeliveries:", error.message); throw new Error(error.message); }
   return (data ?? []) as Delivery[];
 }
 
 export async function assignDeliveryCourier(deliveryId: string, courierId: string): Promise<boolean> {
-  const { data, error } = await supabase.rpc("admin_assign_delivery_courier", {
-    p_delivery_id: deliveryId,
-    p_courier_id: courierId,
-  });
-  if (error) {
-    console.error("assignDeliveryCourier:", error.message);
-    return false;
-  }
+  const { data, error } = await supabase.rpc("admin_assign_delivery_courier", { p_delivery_id: deliveryId, p_courier_id: courierId });
+  if (error) { console.error("assignDeliveryCourier:", error.message); return false; }
   return data === true;
 }

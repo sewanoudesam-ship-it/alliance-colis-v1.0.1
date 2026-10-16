@@ -13,6 +13,7 @@ import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
 import type { Delivery, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
+import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
@@ -21,7 +22,7 @@ const NEXT_STATUS: Record<string, DeliveryStatus | null> = {
   assigned: "accepted",
   accepted: "picked_up",
   picked_up: "in_progress",
-  in_progress: "delivered",
+  in_progress: null,
   delivered: null,
 };
 
@@ -29,7 +30,7 @@ const NEXT_LABEL: Record<string, string> = {
   assigned: "Accepter la mission",
   accepted: "Marquer colis récupéré",
   picked_up: "Marquer en cours de livraison",
-  in_progress: "Marquer livré",
+  in_progress: "En attente de confirmation client",
 };
 
 /**
@@ -75,14 +76,17 @@ export default function CourierDashboard({ userId }: Props) {
   );
   const activeDeliveryIdRef = useRef<string | null>(null);
   const isAvailableRef = useRef(isAvailable);
-  activeDeliveryIdRef.current = activeDelivery?.id ?? null;
-  isAvailableRef.current = isAvailable;
+
+  useEffect(() => {
+    activeDeliveryIdRef.current = activeDelivery?.id ?? null;
+    isAvailableRef.current = isAvailable;
+  }, [activeDelivery?.id, isAvailable]);
 
   useEffect(() => {
     if (!isOnline) return undefined;
 
     const tracker = startCourierPresenceTracking({
-      isAvailable,
+      isAvailable: false,
       getIsAvailable: () => isAvailableRef.current,
       getDeliveryId: () => activeDeliveryIdRef.current,
       onPosition: () => setPresenceMessage("Position GPS synchronisée."),
@@ -228,6 +232,7 @@ export default function CourierDashboard({ userId }: Props) {
               {NEXT_STATUS[d.status] && (
                 <button className="ac-btn ac-btn--dark" disabled={busyDeliveryId === d.id} onClick={() => void handleAdvance(d)}>{busyDeliveryId === d.id ? "Traitement…" : NEXT_LABEL[d.status]}</button>
               )}
+              {d.status === "in_progress" && <DeliveryConfirmationQr deliveryId={d.id} />}
             </div>
           ))}
         </div>

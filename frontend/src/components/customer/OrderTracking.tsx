@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder } from "../../services/orderService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
-import { getDeliveryByOrder } from "../../services/deliveryService";
+import { confirmDeliveryReceived, getDeliveryByOrder } from "../../services/deliveryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment } from "../../types";
@@ -31,6 +31,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [paymentSuccessVisible, setPaymentSuccessVisible] = useState(false);
+  const [confirmationBusy, setConfirmationBusy] = useState(false);
   const actionBusyRef = useRef(false);
 
   async function openOrder(order: Order) {
@@ -125,6 +126,22 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     }
   }
 
+  async function confirmReceipt() {
+    if (!delivery || confirmationBusy) return;
+    setConfirmationBusy(true);
+    setActionError(null);
+    const result = await confirmDeliveryReceived(delivery.id, "manual");
+    if (!result.success) {
+      setActionError(result.error?.includes("delivery_not_confirmable")
+        ? "Cette livraison ne peut pas encore être confirmée. Attendez que le coursier soit en route."
+        : "La confirmation n’a pas abouti. Actualisez puis réessayez.");
+    } else {
+      setActionNotice("Réception confirmée. Merci d’avoir validé la livraison.");
+      await refreshSelected();
+    }
+    setConfirmationBusy(false);
+  }
+
   async function handleSearchOrder() {
     setSearchError(null);
     const value = orderId.trim();
@@ -183,7 +200,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}
-        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
+        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense>{["accepted", "picked_up", "in_progress"].includes(delivery.status) && <div className="ac-card ac-card--pad ac-mt-8"><strong>Vous avez reçu votre colis ?</strong><p className="ac-text-sm ac-mt-8">Vous seul pouvez confirmer la réception. Le coursier ne peut pas clôturer la livraison.</p><button className="ac-btn ac-btn--primary ac-mt-8" type="button" disabled={confirmationBusy} onClick={() => void confirmReceipt()}>{confirmationBusy ? "Confirmation…" : "Colis reçu — confirmer"}</button></div>}</>}
       </div>
     );
   }

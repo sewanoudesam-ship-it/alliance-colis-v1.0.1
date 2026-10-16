@@ -11,6 +11,7 @@ import NotificationBell from "./components/layout/NotificationBell";
 import RoleRouter from "./components/layout/RoleRouter";
 import InstallBanner from "./components/layout/InstallBanner";
 import PaymentReturn from "./components/customer/PaymentReturn";
+import DeliveryConfirmationEntry from "./components/customer/DeliveryConfirmationEntry";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
@@ -49,8 +50,12 @@ export default function PublicApp() {
   const [showAuth, setShowAuth] = useState(false);
 
   const params = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
+  const confirmationDeliveryId = params.get("delivery_id") ?? hashParams.get("delivery_id");
+  const confirmationToken = params.get("delivery_token") ?? hashParams.get("delivery_token");
+  const isDeliveryConfirmation = (params.get("confirmation") === "qr" || hashParams.get("confirmation") === "qr") && Boolean(confirmationDeliveryId && confirmationToken);
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
 
   useEffect(() => {
@@ -124,7 +129,7 @@ export default function PublicApp() {
   }
 
   if (!user) {
-    if (showAuth) return <AuthGate />;
+    if (showAuth || isDeliveryConfirmation) return <AuthGate />;
     return <PublicMarketplace onRequestAuth={() => setShowAuth(true)} />;
   }
 
@@ -182,7 +187,9 @@ export default function PublicApp() {
       )}
 
       <main className="ac-main">
-        {isPaymentReturn || isPaymentCancelled ? (
+        {isDeliveryConfirmation ? (
+          <DeliveryConfirmationEntry deliveryId={confirmationDeliveryId!} token={confirmationToken!} />
+        ) : isPaymentReturn || isPaymentCancelled ? (
           <PaymentReturn
             userId={user.id}
             cancelled={isPaymentCancelled}
