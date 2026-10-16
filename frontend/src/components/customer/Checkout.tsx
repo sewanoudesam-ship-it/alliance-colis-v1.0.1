@@ -254,8 +254,9 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             </div>
           )}
           <div className="ac-field">
-            <label className="ac-label" htmlFor="checkout-phone">Téléphone de livraison</label>
+            <label className="ac-label" htmlFor="checkout-phone">Numéro à débiter</label>
             <input id="checkout-phone" className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} />
+            <span className="ac-help-text">Ce numéro Mobile Money sera utilisé pour le débit de la commande selon l’opérateur choisi.</span>
           </div>
           <div className="ac-field">
             <label className="ac-label" htmlFor="checkout-notes">Note pour la livraison (optionnel)</label>
