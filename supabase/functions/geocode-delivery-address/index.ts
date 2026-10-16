@@ -44,9 +44,21 @@ Deno.serve(async (request) => {
   try { response = await fetch(url, { headers: { Accept: "application/json" } }); }
   catch { return json({ error: "geocoding_provider_unreachable" }, 502); }
 
-  let providerBody: { features?: Array<Record<string, unknown>> } = {};
+  let providerBody: { code?: unknown; message?: unknown; features?: Array<Record<string, unknown>> } = {};
   try { providerBody = await response.json(); } catch { /* handled below */ }
-  if (!response.ok) return json({ error: "geocoding_provider_failed", provider_status: response.status }, 502);
+  if (!response.ok) {
+    console.error("mapbox_geocoding_failed", {
+      status: response.status,
+      code: typeof providerBody.code === "string" ? providerBody.code : null,
+      message: typeof providerBody.message === "string" ? providerBody.message.slice(0, 160) : null,
+    });
+    return json({
+      success: false,
+      error: "geocoding_provider_failed",
+      provider_status: response.status,
+      provider_code: typeof providerBody.code === "string" ? providerBody.code : null,
+    });
+  }
 
   const results = (providerBody.features ?? []).flatMap((feature) => {
     const center = Array.isArray(feature.center) ? feature.center : [];
