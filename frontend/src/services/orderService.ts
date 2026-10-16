@@ -30,6 +30,25 @@ export async function geocodeDeliveryAddress(query: string): Promise<{ success: 
   return { success: true, results: Array.isArray(data.results) ? data.results : [] };
 }
 
+export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongitude: number): Promise<{
+  success: boolean;
+  quoteId?: string;
+  distanceKm?: number;
+  durationSeconds?: number;
+  deliveryFee?: number;
+  error?: string;
+}> {
+  const { data, error } = await supabase.functions.invoke("quote-delivery", {
+    body: { delivery_latitude: deliveryLatitude, delivery_longitude: deliveryLongitude },
+  });
+  if (error) {
+    console.error("quoteDeliveryRoute:", error.message);
+    return { success: false, error: error.message };
+  }
+  if (!data?.success) return { success: false, error: data?.error ?? "Le devis de livraison est indisponible." };
+  return { success: true, quoteId: data.quote_id, distanceKm: Number(data.distance_km), durationSeconds: Number(data.duration_seconds), deliveryFee: Number(data.delivery_fee) };
+}
+
 export type CancelOrderResult = {
   success: boolean;
   error?: string;
@@ -48,6 +67,7 @@ export async function checkoutCart(
   deliveryLongitude?: number,
   deliveryAccuracyM?: number,
   deliveryLocationSource: "gps" | "manual_confirmation" | "geocoded_address" = "gps",
+  deliveryQuoteId?: string,
 ): Promise<CheckoutResult> {
   if (!deliveryAddress.trim()) return { success: false, error: "Adresse de livraison requise." };
   if (!Number.isFinite(deliveryLatitude) || !Number.isFinite(deliveryLongitude)) {
@@ -57,7 +77,9 @@ export async function checkoutCart(
     return { success: false, error: "Les coordonnées GPS de livraison sont invalides." };
   }
 
-  const { data, error } = await supabase.rpc("checkout_cart", {
+  if (!deliveryQuoteId) return { success: false, error: "Le devis routier est requis avant la commande." };
+
+  const { data, error } = await supabase.rpc("checkout_cart_with_quote", {
     p_delivery_address: deliveryAddress.trim(),
     p_customer_phone: customerPhone?.trim() || null,
     p_notes: notes?.trim() || null,
@@ -65,6 +87,7 @@ export async function checkoutCart(
     p_delivery_longitude: deliveryLongitude,
     p_delivery_accuracy_m: Number.isFinite(deliveryAccuracyM) ? deliveryAccuracyM : null,
     p_delivery_location_source: deliveryLocationSource,
+    p_delivery_quote_id: deliveryQuoteId,
   });
 
   if (error) {

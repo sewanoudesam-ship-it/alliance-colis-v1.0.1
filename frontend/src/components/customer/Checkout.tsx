@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { cancelUnpaidOrder, checkoutCart, geocodeDeliveryAddress, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
+import { cancelUnpaidOrder, checkoutCart, geocodeDeliveryAddress, quoteDeliveryRoute, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { clearCart } from "../../services/cartService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
@@ -133,7 +133,13 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setError(null);
     setNotice(null);
     try {
-      const result = await checkoutCart(address, phone, notes, Number(latitude), Number(longitude), accuracyM ?? undefined, locationSource);
+      const routeQuote = await quoteDeliveryRoute(Number(latitude), Number(longitude));
+      if (!routeQuote.success || !routeQuote.quoteId) {
+        setError(routeQuote.error ?? "Impossible de calculer le trajet et le prix de livraison.");
+        return;
+      }
+      setNotice(`Trajet routier calculé : ${routeQuote.distanceKm?.toFixed(2)} km. Frais : ${formatFCFA(routeQuote.deliveryFee ?? 0)}.`);
+      const result = await checkoutCart(address, phone, notes, Number(latitude), Number(longitude), accuracyM ?? undefined, locationSource, routeQuote.quoteId);
       if (!result.success || !result.order) {
         setError(result.error ?? "Impossible de créer la commande.");
         return;
