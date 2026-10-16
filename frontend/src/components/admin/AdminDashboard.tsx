@@ -10,6 +10,7 @@ import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants
 import Toast from "../shared/Toast";
 import WarehouseSettings from "./WarehouseSettings";
 import AdminAnalytics from "./AdminAnalytics";
+import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem } from "../../types";
 
 export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse";
@@ -34,8 +35,12 @@ export default function AdminDashboard({ tab }: Props) {
   const [rejectProductComment, setRejectProductComment] = useState("");
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("order_id"));
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+
+  useEffect(() => subscribeToNavigation(() => {
+    setSelectedOrderId(new URLSearchParams(window.location.search).get("order_id"));
+  }), []);
 
   function flashSuccess(text: string) {
     setToast({ type: "success", text });
@@ -255,7 +260,7 @@ export default function AdminDashboard({ tab }: Props) {
             const expanded = selectedOrderId === order.id;
             const fulfillments = order.order_item_fulfillment ?? [];
             return <div key={order.id} className="ac-card ac-card--pad">
-              <button className="ac-flex ac-justify-between ac-items-center" style={{ width: "100%", border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedOrderId(expanded ? null : order.id)}>
+              <button className="ac-flex ac-justify-between ac-items-center" style={{ width: "100%", border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => navigateWithParams({ tab: "orders", order_id: expanded ? undefined : order.id })}>
                 <span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span>
                 <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]} · {expanded ? "Masquer" : "Voir le détail"}</span>
               </button>

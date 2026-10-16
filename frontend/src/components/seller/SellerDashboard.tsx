@@ -12,9 +12,15 @@ import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
 import EditProduct from "./EditProduct";
 import ShopLocationSettings from "./ShopLocationSettings";
+import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
 type Props = { userId: string };
 type Tab = "shop" | "products" | "orders" | "wallet";
+const SELLER_TABS = new Set<Tab>(["shop", "products", "orders", "wallet"]);
+function readSellerTab(): Tab {
+  const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
+  return value && SELLER_TABS.has(value) ? value : "products";
+}
 
 /**
  * Le vendeur ne contrôle que la préparation de sa part : "confirmé" signale
@@ -25,7 +31,7 @@ type ToastState = { type: "success" | "danger"; text: string } | null;
 
 export default function SellerDashboard({ userId }: Props) {
   const [shop, setShop] = useState<Shop | null | undefined>(undefined);
-  const [tab, setTab] = useState<Tab>("products");
+  const [tab, setTab] = useState<Tab>(readSellerTab);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [preparations, setPreparations] = useState<ShopPreparation[]>([]);
@@ -36,6 +42,12 @@ export default function SellerDashboard({ userId }: Props) {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => subscribeToNavigation(() => setTab(readSellerTab())), []);
+
+  function selectTab(nextTab: Tab) {
+    navigateWithParams({ workspace: "professional", section: nextTab });
+  }
 
   function flashSuccess(text: string) {
     setToast({ type: "success", text });
@@ -172,10 +184,10 @@ export default function SellerDashboard({ userId }: Props) {
       <Toast toast={toast} />
 
       <div className="ac-tabs">
-        <button className={`ac-tab ${tab === "shop" ? "active" : ""}`} onClick={() => setTab("shop")}>Boutique</button>
-        <button className={`ac-tab ${tab === "products" ? "active" : ""}`} onClick={() => setTab("products")}>Produits</button>
-        <button className={`ac-tab ${tab === "orders" ? "active" : ""}`} onClick={() => setTab("orders")}>Commandes</button>
-        <button className={`ac-tab ${tab === "wallet" ? "active" : ""}`} onClick={() => setTab("wallet")}>Portefeuille</button>
+        <button className={`ac-tab ${tab === "shop" ? "active" : ""}`} onClick={() => selectTab("shop")}>Boutique</button>
+        <button className={`ac-tab ${tab === "products" ? "active" : ""}`} onClick={() => selectTab("products")}>Produits</button>
+        <button className={`ac-tab ${tab === "orders" ? "active" : ""}`} onClick={() => selectTab("orders")}>Commandes</button>
+        <button className={`ac-tab ${tab === "wallet" ? "active" : ""}`} onClick={() => selectTab("wallet")}>Portefeuille</button>
       </div>
 
       {tab === "shop" && <ShopLocationSettings key={`${shop.shop_lat ?? ""}:${shop.shop_lng ?? ""}`} shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Localisation de la boutique enregistrée."); }} />}
