@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { cancelUnpaidOrder, checkoutCart, type CheckoutOrder } from "../../services/orderService";
+import { cancelUnpaidOrder, checkoutCart, geocodeDeliveryAddress, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { clearCart } from "../../services/cartService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
@@ -25,8 +25,10 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
-  const [locationSource, setLocationSource] = useState<"gps" | "manual_confirmation">("gps");
+  const [locationSource, setLocationSource] = useState<"gps" | "manual_confirmation" | "geocoded_address">("gps");
   const [locationConfirmed, setLocationConfirmed] = useState(false);
+  const [geocoding, setGeocoding] = useState(false);
+  const [geocodedResults, setGeocodedResults] = useState<GeocodedAddress[]>([]);
   const [locating, setLocating] = useState(false);
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
@@ -61,6 +63,38 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
+  }
+
+  async function searchAddress() {
+    if (address.trim().length < 3) {
+      setError("Saisissez au moins un quartier, une commune ou un point de repère.");
+      return;
+    }
+    setGeocoding(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await geocodeDeliveryAddress(address);
+      if (!result.success) {
+        setError(result.error ?? "Le repère n'a pas pu être recherché.");
+        return;
+      }
+      setGeocodedResults(result.results);
+      if (result.results.length === 0) setNotice("Aucun repère fiable trouvé. Ajoutez une précision ou utilisez votre position GPS.");
+      else setNotice("Sélectionnez le résultat qui correspond exactement à votre lieu.");
+    } finally {
+      setGeocoding(false);
+    }
+  }
+
+  function selectGeocodedAddress(result: GeocodedAddress) {
+    setAddress(result.place_name);
+    setLatitude(result.latitude.toFixed(7));
+    setLongitude(result.longitude.toFixed(7));
+    setAccuracyM(null);
+    setLocationSource("geocoded_address");
+    setLocationConfirmed(false);
+    setNotice("Repère sélectionné. Vérifiez le lieu indiqué, puis confirmez-le.");
   }
 
   function validateLocation() {
@@ -189,8 +223,21 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         <div className="ac-card ac-card--pad">
           <div className="ac-field">
             <label className="ac-label" htmlFor="checkout-address">Adresse / quartier / point de repère</label>
-            <input id="checkout-address" className="ac-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex : Cocody Angré, non loin de la pharmacie" disabled={processing} />
+            <input id="checkout-address" className="ac-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex : Yopougon, Soghon, marché Kassemblé" disabled={processing} />
+            <button type="button" className="ac-btn ac-btn--outline ac-mt-4" onClick={() => void searchAddress()} disabled={processing || geocoding}>
+              {geocoding ? "Recherche du repère…" : "Rechercher ce lieu sur la carte"}
+            </button>
           </div>
+          {geocodedResults.length > 0 && (
+            <div className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Résultats de recherche d'adresse">
+              <strong>Repères trouvés</strong>
+              {geocodedResults.map((result) => (
+                <button type="button" key={`${result.id ?? result.place_name}-${result.latitude}`} className="ac-btn ac-btn--ghost ac-mt-4" style={{ width: "100%", textAlign: "left" }} onClick={() => selectGeocodedAddress(result)}>
+                  {result.place_name}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="ac-field">
             <label className="ac-label" htmlFor="checkout-phone">Téléphone de livraison</label>
             <input id="checkout-phone" className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} />

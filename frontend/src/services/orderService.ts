@@ -9,6 +9,27 @@ export type CheckoutResult = {
   error?: string;
 };
 
+export type GeocodedAddress = {
+  id: string | null;
+  place_name: string;
+  latitude: number;
+  longitude: number;
+  relevance: number | null;
+  feature_type: string | null;
+};
+
+export async function geocodeDeliveryAddress(query: string): Promise<{ success: boolean; results: GeocodedAddress[]; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("geocode-delivery-address", {
+    body: { query: query.trim() },
+  });
+  if (error) {
+    console.error("geocodeDeliveryAddress:", error.message);
+    return { success: false, results: [], error: error.message };
+  }
+  if (!data?.success) return { success: false, results: [], error: data?.error ?? "Adresse introuvable." };
+  return { success: true, results: Array.isArray(data.results) ? data.results : [] };
+}
+
 export type CancelOrderResult = {
   success: boolean;
   error?: string;
@@ -26,13 +47,13 @@ export async function checkoutCart(
   deliveryLatitude?: number,
   deliveryLongitude?: number,
   deliveryAccuracyM?: number,
-  deliveryLocationSource: "gps" | "manual_confirmation" = "gps",
+  deliveryLocationSource: "gps" | "manual_confirmation" | "geocoded_address" = "gps",
 ): Promise<CheckoutResult> {
   if (!deliveryAddress.trim()) return { success: false, error: "Adresse de livraison requise." };
   if (!Number.isFinite(deliveryLatitude) || !Number.isFinite(deliveryLongitude)) {
     return { success: false, error: "Confirmez le point GPS de livraison avant de continuer." };
   }
-  if (deliveryLatitude! < -90 || deliveryLatitude! > 90 || deliveryLongitude! < -180 || deliveryLongitude! > 180) {
+  if (deliveryLatitude! < -90 || deliveryLatitude! > 90 || deliveryLongitude! < -180 || deliveryLongitude! > 180 || (deliveryLatitude === 0 && deliveryLongitude === 0)) {
     return { success: false, error: "Les coordonnées GPS de livraison sont invalides." };
   }
 
