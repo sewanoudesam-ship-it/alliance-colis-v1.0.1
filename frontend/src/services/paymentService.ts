@@ -48,6 +48,8 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
       order_not_found: "Cette commande n'est pas accessible avec votre compte client.",
       order_not_payable: "Cette commande n'est plus éligible au paiement.",
       valid_ivory_coast_phone_required: "Le numéro Mobile Money ivoirien associé à la commande est invalide.",
+      unsupported_network: "Cet opérateur Mobile Money n'est pas supporté.",
+      feexpay_network_not_configured: "Cet opérateur n'est pas encore activé sur le compte de paiement. Choisissez un autre opérateur ou contactez l'administration.",
       feexpay_not_configured: "Le paiement Mobile Money est temporairement indisponible. Aucun débit n'a été confirmé.",
       feexpay_unreachable: "Le service Mobile Money est momentanément injoignable. Réessayez sans recréer la commande.",
       feexpay_request_failed: "FeexPay n'a pas accepté la demande de paiement. Vérifiez l'opérateur sélectionné et réessayez.",

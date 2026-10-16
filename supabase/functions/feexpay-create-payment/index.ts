@@ -65,8 +65,8 @@ Deno.serve(async (request) => {
 
   const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
-  const defaultNetwork = Deno.env.get("FEEXPAY_NETWORK")?.trim() ?? "mtn_ci";
-  if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(defaultNetwork)) {
+  const configuredDefaultNetwork = Deno.env.get("FEEXPAY_NETWORK")?.trim() || "mtn_ci";
+  if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(configuredDefaultNetwork)) {
     return json({ error: "feexpay_not_configured" }, 503);
   }
   // Une clé sandbox FeexPay commence par test_key_. Si aucune URL n’est
@@ -85,9 +85,13 @@ Deno.serve(async (request) => {
   }
   const orderId = body.order_id;
   if (!isUuid(orderId)) return json({ error: "order_id_required" }, 400);
-  const network = typeof body.network === "string" && ALLOWED_NETWORKS.has(body.network)
-    ? body.network
-    : defaultNetwork;
+  if (body.network !== undefined && (typeof body.network !== "string" || !ALLOWED_NETWORKS.has(body.network))) {
+    return json({ error: "unsupported_network" }, 400);
+  }
+  // Le réseau choisi par le client est transmis tel quel à FeexPay. Aucun
+  // réseau valide ne retombe silencieusement sur MTN ou sur la configuration
+  // par défaut : cela éviterait un débit sur le mauvais opérateur.
+  const network = (body.network as string | undefined) ?? configuredDefaultNetwork;
 
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -234,9 +238,14 @@ Deno.serve(async (request) => {
   }
 
   if (!providerResponse.ok || !reference) {
+    const providerMessage = typeof providerBody.message === "string" ? providerBody.message.toLowerCase() : "";
+    const networkNotConfigured = providerResponse.status === 404 && providerMessage.includes("channel") && providerMessage.includes("not configured");
     return json({
       success: false,
-      error: providerResponse.status === 401 ? "feexpay_unauthorized" : "feexpay_request_failed",
+      error: providerResponse.status === 401
+        ? "feexpay_unauthorized"
+        : networkNotConfigured ? "feexpay_network_not_configured" : "feexpay_request_failed",
+      network,
       payment_id: paymentId,
       provider_status: providerResponse.status,
     }, 502);
