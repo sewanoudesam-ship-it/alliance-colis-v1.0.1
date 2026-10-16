@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { cancelUnpaidOrder, checkoutCart, geocodeDeliveryAddress, quoteDeliveryRoute, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
+import { cancelUnpaidOrder, checkoutCart, geocodeDeliveryAddress, quoteDeliveryRoute, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { clearCart } from "../../services/cartService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
@@ -47,16 +47,25 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     }
     setError(null);
     setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setLatitude(position.coords.latitude.toFixed(7));
-        setLongitude(position.coords.longitude.toFixed(7));
-        setAccuracyM(Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null);
-        setLocationSource("gps");
-        setLocationConfirmed(false);
-        setLocating(false);
-        setNotice("Position GPS récupérée. Vérifiez le point puis confirmez-le.");
-      },
+	navigator.geolocation.getCurrentPosition(
+		async (position) => {
+			const nextLatitude = position.coords.latitude;
+			const nextLongitude = position.coords.longitude;
+			setLatitude(nextLatitude.toFixed(7));
+			setLongitude(nextLongitude.toFixed(7));
+			setAccuracyM(Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null);
+			setLocationSource("gps");
+			setLocationConfirmed(false);
+			setNotice("Position GPS récupérée. Identification du lieu en cours…");
+			const reverseGeocode = await reverseGeocodeDeliveryLocation(nextLatitude, nextLongitude);
+			if (reverseGeocode.success && reverseGeocode.address) {
+				setAddress(reverseGeocode.address);
+				setNotice("Position calibrée. L’adresse détectée a été ajoutée ; vérifiez-la puis confirmez le point GPS.");
+			} else {
+				setNotice("Position GPS récupérée, mais le nom du lieu n’a pas pu être déterminé. Ajoutez ou vérifiez l’adresse manuellement.");
+			}
+			setLocating(false);
+		},
       () => {
         setLocating(false);
         setError("Position GPS indisponible. Autorisez la localisation ou saisissez latitude et longitude manuellement.");
