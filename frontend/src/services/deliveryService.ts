@@ -168,6 +168,7 @@ export async function calculateDeliveryRoute(deliveryId: string): Promise<{
   success: boolean;
   distanceKm?: number;
   durationSeconds?: number;
+  geometry?: GeoJSON.Geometry;
   error?: string;
 }> {
   const { data, error } = await supabase.functions.invoke("calculate-delivery-route", {
@@ -182,6 +183,32 @@ export async function calculateDeliveryRoute(deliveryId: string): Promise<{
     success: true,
     distanceKm: Number(data.distance_km),
     durationSeconds: Number(data.duration_seconds),
+    geometry: data.geometry as GeoJSON.Geometry | undefined,
+  };
+}
+
+export async function calculateRemainingDeliveryRoute(deliveryId: string): Promise<{
+  success: boolean;
+  distanceMeters?: number;
+  durationSeconds?: number;
+  geometry?: GeoJSON.Geometry;
+  calculatedAt?: string;
+  error?: string;
+}> {
+  const { data, error } = await supabase.functions.invoke("calculate-delivery-remaining-route", {
+    body: { delivery_id: deliveryId },
+  });
+  if (error) {
+    console.error("calculateRemainingDeliveryRoute:", error.message);
+    return { success: false, error: error.message };
+  }
+  if (!data?.success) return { success: false, error: data?.error ?? "Itinéraire restant indisponible." };
+  return {
+    success: true,
+    distanceMeters: Number(data.distance_meters),
+    durationSeconds: Number(data.duration_seconds),
+    geometry: data.geometry as GeoJSON.Geometry | undefined,
+    calculatedAt: typeof data.calculated_at === "string" ? data.calculated_at : undefined,
   };
 }
 

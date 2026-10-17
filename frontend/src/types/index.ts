@@ -270,6 +270,11 @@ export type Delivery = {
   route_provider?: string | null;
   route_calculated_at?: string | null;
   route_status?: "not_calculated" | "calculated" | "unavailable" | "stale" | null;
+  remaining_route_distance_m?: number | null;
+  remaining_route_duration_seconds?: number | null;
+  remaining_route_geometry?: GeoJSON.Geometry | null;
+  remaining_route_calculated_at?: string | null;
+  remaining_route_status?: "not_calculated" | "calculated" | "unavailable" | "stale" | null;
   courier_lat?: number | null;
   courier_lng?: number | null;
   accepted_at?: string | null;
@@ -319,6 +324,30 @@ export type LogisticsQueueItem = {
   courier_id?: string | null;
   stage: string;
   blocker_code?: string | null;
+};
+
+export type DeliveryIncidentCode =
+  | "missing_delivery_mode"
+  | "missing_origin_coordinates"
+  | "missing_destination_coordinates"
+  | "invalid_origin_coordinates"
+  | "invalid_destination_coordinates"
+  | "courier_position_invalid"
+  | "courier_position_stale"
+  | "route_provider_unavailable";
+
+export type DeliveryIncident = {
+  id: string;
+  delivery_id: string;
+  code: DeliveryIncidentCode;
+  severity: "warning" | "blocking" | "critical";
+  status: "open" | "resolved" | "ignored_with_reason";
+  details: Record<string, unknown>;
+  created_at: string;
+  resolved_at?: string | null;
+  resolved_by?: string | null;
+  resolution_note?: string | null;
+  deliveries?: Pick<Delivery, "order_id" | "status" | "delivery_address" | "delivery_mode"> | null;
 };
 
 export type Warehouse = {

@@ -5,15 +5,16 @@ import { listPendingProducts, approveProduct, rejectProduct } from "../../servic
 import { listProfiles, adminSetRole } from "../../services/profileService";
 import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
 import { assignDeliveryCourier, autoDispatchDelivery, listAllActiveDeliveries, listLogisticsQueue } from "../../services/deliveryService";
+import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
 import WarehouseSettings from "./WarehouseSettings";
 import AdminAnalytics from "./AdminAnalytics";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
-import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem } from "../../types";
+import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 
-export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse";
+export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -27,6 +28,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [couriers, setCouriers] = useState<Profile[]>([]);
   const [logisticsQueue, setLogisticsQueue] = useState<LogisticsQueueItem[]>([]);
+  const [incidents, setIncidents] = useState<DeliveryIncident[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -37,6 +39,8 @@ export default function AdminDashboard({ tab }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("order_id"));
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [incidentNoteId, setIncidentNoteId] = useState<string | null>(null);
+  const [incidentNote, setIncidentNote] = useState("");
 
   useEffect(() => subscribeToNavigation(() => {
     setSelectedOrderId(new URLSearchParams(window.location.search).get("order_id"));
@@ -70,6 +74,7 @@ export default function AdminDashboard({ tab }: Props) {
           setCouriers(eligibleCouriers.filter((profile) => profile.is_active));
         }
         if (tab === "orders") setOrders(await listAllOrders());
+        if (tab === "incidents") setIncidents(await listDeliveryIncidents("open"));
           })();
           await Promise.race([
         request,
@@ -201,6 +206,24 @@ export default function AdminDashboard({ tab }: Props) {
     refresh();
   }
 
+  async function handleResolveIncident(incident: DeliveryIncident, status: "resolved" | "ignored_with_reason") {
+    if (status === "ignored_with_reason" && !incidentNote.trim()) {
+      flashError("Une justification est obligatoire pour ignorer un incident.");
+      return;
+    }
+    setBusyId(incident.id);
+    const result = await resolveDeliveryIncident(incident.id, status, incidentNote);
+    setBusyId(null);
+    if (!result.success) {
+      flashError(result.error ?? "Impossible de mettre à jour l’incident.");
+      return;
+    }
+    setIncidentNoteId(null);
+    setIncidentNote("");
+    flashSuccess(status === "resolved" ? "Incident marqué comme résolu." : "Incident ignoré avec justification.");
+    refresh();
+  }
+
   return (
     <div className="ac-admin-dashboard">
       <h1 className="ac-page-title">Administration</h1>
@@ -280,6 +303,36 @@ export default function AdminDashboard({ tab }: Props) {
         </div>
       )}
 
+      {!loading && tab === "incidents" && (
+        <div className="ac-list">
+          <div className="ac-card ac-card--pad">
+            <div className="ac-flex ac-justify-between ac-items-center">
+              <div><h2 className="ac-section-title">Incidents logistiques ouverts</h2><p className="ac-text-sm">Les anomalies sont isolées sans modifier automatiquement la commande ou le tarif.</p></div>
+              <span className="ac-badge ac-badge--warning">{incidents.length} ouvert(s)</span>
+            </div>
+          </div>
+          {incidents.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">✓</div><div className="ac-empty__title">Aucun incident ouvert</div></div>}
+          {incidents.map((incident) => {
+            const delivery = incident.deliveries;
+            const writingNote = incidentNoteId === incident.id;
+            return <div key={incident.id} className="ac-card ac-card--pad">
+              <div className="ac-flex ac-justify-between ac-items-center ac-mb-8">
+                <div><span className="ac-row__title">{incidentLabel(incident.code)}</span><span className="ac-row__meta">Livraison #{incident.delivery_id.slice(0, 8).toUpperCase()} · {formatDateShort(incident.created_at)}</span></div>
+                <span className="ac-badge ac-badge--danger">{incident.severity === "critical" ? "Critique" : "Bloquant"}</span>
+              </div>
+              <p className="ac-text-sm ac-mb-8">{delivery?.delivery_address ?? "Adresse indisponible"} · {delivery?.delivery_mode ?? "Mode inconnu"} · {delivery ? DELIVERY_STATUS_LABELS[delivery.status] : "Livraison introuvable"}</p>
+              <p className="ac-text-sm ac-mb-8"><strong>Code :</strong> <code>{incident.code}</code></p>
+              {Object.keys(incident.details ?? {}).length > 0 && <p className="ac-text-sm ac-mb-8"><strong>Détails :</strong> {JSON.stringify(incident.details)}</p>}
+              {writingNote && <textarea className="ac-input ac-mb-8" rows={3} placeholder="Justification obligatoire pour ignorer l’incident" value={incidentNote} onChange={(event) => setIncidentNote(event.target.value)} />}
+              <div className="ac-flex ac-gap-8 ac-flex-wrap">
+                <button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === incident.id} onClick={() => void handleResolveIncident(incident, "resolved")}>Marquer résolu</button>
+                {writingNote ? <><button className="ac-btn ac-btn--danger ac-btn--sm" disabled={busyId === incident.id || !incidentNote.trim()} onClick={() => void handleResolveIncident(incident, "ignored_with_reason")}>Confirmer l’ignorance</button><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { setIncidentNoteId(null); setIncidentNote(""); }}>Annuler</button></> : <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === incident.id} onClick={() => setIncidentNoteId(incident.id)}>Ignorer avec justification</button>}
+              </div>
+            </div>;
+          })}
+        </div>
+      )}
+
       {!loading && tab === "warehouse" && <WarehouseSettings />}
     </div>
   );
@@ -294,4 +347,18 @@ function SecureDocumentLink({ label, filePath }: { label: string; filePath: stri
     if (url) window.open(url, "_blank", "noopener,noreferrer");
   }
   return <button type="button" className="ac-badge ac-badge--neutral" onClick={() => void open()} disabled={loading}>{loading ? "Ouverture…" : `Voir ${label} ↗`}</button>;
+}
+
+function incidentLabel(code: DeliveryIncident["code"]): string {
+  const labels: Record<DeliveryIncident["code"], string> = {
+    missing_delivery_mode: "Mode de livraison manquant",
+    missing_origin_coordinates: "Coordonnées d’origine manquantes",
+    missing_destination_coordinates: "Coordonnées de destination manquantes",
+    invalid_origin_coordinates: "Coordonnées d’origine invalides",
+    invalid_destination_coordinates: "Coordonnées de destination invalides",
+    courier_position_invalid: "Position du coursier invalide",
+    courier_position_stale: "Position du coursier obsolète",
+    route_provider_unavailable: "Fournisseur d’itinéraire indisponible",
+  };
+  return labels[code];
 }

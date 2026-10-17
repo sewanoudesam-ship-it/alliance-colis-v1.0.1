@@ -50,8 +50,11 @@ Deno.serve(async (request) => {
   const basePrice = Number(pricing.base_price);
   const extraPerKm = Number(pricing.extra_price_per_km);
   if (![baseDistance, basePrice, extraPerKm].every(Number.isFinite)) return json({ error: "delivery_rate_configuration_invalid" }, 503);
-  const extraKm = Math.max(0, Math.ceil(distanceKm - baseDistance));
-  const fee = Math.round((basePrice + extraKm * extraPerKm) * 100) / 100;
+  if (baseDistance !== 5 || basePrice !== 1000 || extraPerKm !== 100) return json({ error: "delivery_rate_configuration_invalid" }, 503);
+
+  const { data: calculatedFee, error: feeError } = await service.rpc("calculate_delivery_fee", { distance: distanceKm });
+  const fee = Number(calculatedFee);
+  if (feeError || !Number.isFinite(fee) || fee < 0) return json({ error: "delivery_fee_calculation_failed" }, 503);
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const { data: quote, error: quoteError } = await service.from("delivery_quotes").insert({ user_id: auth.user.id, origin_warehouse_id: warehouse.id, delivery_latitude: lat, delivery_longitude: lng, route_distance_km: distanceKm, route_duration_seconds: seconds, delivery_fee: fee, provider: "mapbox", expires_at: expiresAt }).select("id,route_distance_km,route_duration_seconds,delivery_fee,expires_at").single();
   if (quoteError || !quote) return json({ error: "delivery_quote_persist_failed" }, 500);

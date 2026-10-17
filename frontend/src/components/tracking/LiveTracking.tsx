@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
+import type { LatLngTuple } from "leaflet";
 import type { Delivery } from "../../types";
 import { supabase } from "../../lib/supabase";
+import { calculateRemainingDeliveryRoute } from "../../services/deliveryService";
 import "leaflet/dist/leaflet.css";
 
 type Props = { delivery: Delivery };
@@ -14,15 +16,57 @@ type CourierPosition = {
   last_seen_at: string | null;
 };
 
-/** Affiche la position du coursier, lue via une RPC qui vérifie le propriétaire de la commande. */
+type RouteState = {
+  distanceMeters: number;
+  durationSeconds: number;
+  geometry: GeoJSON.Geometry;
+  calculatedAt: string | undefined;
+};
+
+function geometryToPositions(geometry: GeoJSON.Geometry | undefined): LatLngTuple[] {
+  if (!geometry) return [];
+  if (geometry.type === "LineString") {
+    return geometry.coordinates
+      .filter((coordinate) => Array.isArray(coordinate) && coordinate.length >= 2)
+      .map(([longitude, latitude]) => [latitude, longitude] as LatLngTuple);
+  }
+  if (geometry.type === "MultiLineString") {
+    return geometry.coordinates.flat()
+      .filter((coordinate) => Array.isArray(coordinate) && coordinate.length >= 2)
+      .map(([longitude, latitude]) => [latitude, longitude] as LatLngTuple);
+  }
+  return [];
+}
+
+function FitRoute({ positions }: { positions: LatLngTuple[] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (positions.length > 1) map.fitBounds(positions, { padding: [24, 24] });
+  }, [map, positions]);
+  return null;
+}
+
+function formatRemainingDistance(distanceMeters: number) {
+  return distanceMeters >= 1000 ? `${(distanceMeters / 1000).toFixed(1)} km` : `${Math.round(distanceMeters)} m`;
+}
+
+function formatRemainingDuration(seconds: number) {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** Affiche la position du coursier et la route restante calculée côté serveur par Mapbox. */
 export default function LiveTracking({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState<Delivery>(initial);
   const [position, setPosition] = useState<CourierPosition | null>(null);
+  const [route, setRoute] = useState<RouteState | null>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
 
   useEffect(() => {
     let stopped = false;
 
-    const loadPosition = async () => {
+    const loadPositionAndRoute = async () => {
       const { data, error } = await supabase.rpc("get_customer_delivery_courier_position", {
         p_delivery_id: initial.id,
       });
@@ -32,11 +76,32 @@ export default function LiveTracking({ delivery: initial }: Props) {
         return;
       }
       const next = Array.isArray(data) ? data[0] : data;
-      setPosition(next?.latitude != null && next?.longitude != null ? next as CourierPosition : null);
+      const nextPosition = next?.latitude != null && next?.longitude != null ? next as CourierPosition : null;
+      setPosition(nextPosition);
+      if (!nextPosition || delivery.status === "delivered") return;
+
+      setRouteLoading(true);
+      const result = await calculateRemainingDeliveryRoute(initial.id);
+      if (stopped) return;
+      setRouteLoading(false);
+      if (!result.success || !result.geometry || !Number.isFinite(result.distanceMeters) || !Number.isFinite(result.durationSeconds)) {
+        setRoute(null);
+        setRouteError(result.error === "courier_position_stale"
+          ? "La dernière position du coursier est trop ancienne."
+          : "L’itinéraire restant est momentanément indisponible.");
+        return;
+      }
+      setRouteError(null);
+      setRoute({
+        distanceMeters: result.distanceMeters!,
+        durationSeconds: result.durationSeconds!,
+        geometry: result.geometry,
+        calculatedAt: result.calculatedAt,
+      });
     };
 
-    void loadPosition();
-    const interval = window.setInterval(() => void loadPosition(), 15_000);
+    void loadPositionAndRoute();
+    const interval = window.setInterval(() => void loadPositionAndRoute(), 30_000);
 
     const channel = supabase
       .channel(`delivery-${initial.id}`)
@@ -52,9 +117,12 @@ export default function LiveTracking({ delivery: initial }: Props) {
       window.clearInterval(interval);
       void supabase.removeChannel(channel);
     };
-  }, [initial.id]);
+  }, [initial.id, delivery.status]);
 
-  if (!position) {
+  const mapPosition: LatLngTuple | null = position ? [position.latitude, position.longitude] : null;
+  const routePositions = useMemo(() => geometryToPositions(route?.geometry), [route?.geometry]);
+
+  if (!position || !mapPosition) {
     return (
       <div className="ac-card ac-card--pad ac-text-center">
         <div style={{ fontSize: 28, marginBottom: 6 }}>📡</div>
@@ -65,19 +133,28 @@ export default function LiveTracking({ delivery: initial }: Props) {
     );
   }
 
-  const mapPosition: [number, number] = [position.latitude, position.longitude];
-
   return (
-    <div className="ac-card" style={{ overflow: "hidden", height: 260 }}>
-      <MapContainer center={mapPosition} zoom={14} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
-        <TileLayer
-          attribution="&copy; OpenStreetMap contributors"
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
-        <Marker position={mapPosition}>
-          <Popup>Votre coursier est ici</Popup>
-        </Marker>
-      </MapContainer>
+    <div>
+      {(route || routeLoading || routeError) && (
+        <div className="ac-card ac-card--pad ac-mb-8" role="status">
+          {route && <p className="ac-text-sm">Distance restante : <strong>{formatRemainingDistance(route.distanceMeters)}</strong> · Durée estimée : <strong>{formatRemainingDuration(route.durationSeconds)}</strong></p>}
+          {routeLoading && !route && <p className="ac-text-sm">Calcul de l’itinéraire restant…</p>}
+          {routeError && <p className="ac-text-sm">{routeError}</p>}
+          {route?.calculatedAt && <p className="ac-help-text">Dernier calcul : {new Date(route.calculatedAt).toLocaleTimeString()}</p>}
+        </div>
+      )}
+      <div className="ac-card" style={{ overflow: "hidden", height: 320 }}>
+        <MapContainer center={mapPosition} zoom={14} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
+          <TileLayer
+            attribution="&copy; OpenStreetMap contributors"
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          <Marker position={mapPosition}>
+            <Popup>Votre coursier est ici</Popup>
+          </Marker>
+          {routePositions.length > 1 && <><Polyline positions={routePositions} pathOptions={{ color: "#1f6feb", weight: 5 }} /><FitRoute positions={routePositions} /></>}
+        </MapContainer>
+      </div>
     </div>
   );
 }
