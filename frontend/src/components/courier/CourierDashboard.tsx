@@ -8,7 +8,7 @@ import {
   respondToDispatchOffer,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
-import { startCourierPresenceTracking } from "../../services/courierPresenceService";
+import { setCourierOffline, startCourierPresenceTracking } from "../../services/courierPresenceService";
 import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
 import CourierLiveRoute from "./CourierLiveRoute";
 import WalletPanel from "../shared/WalletPanel";
@@ -22,6 +22,9 @@ import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation"
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
 const COURIER_TABS = new Set<Tab>(["active", "history", "wallet"]);
+function courierOnlineStorageKey(userId: string) { return `alliance:courier-online:${userId}`; }
+function readCourierOnlineIntent(userId: string) { try { return window.localStorage.getItem(courierOnlineStorageKey(userId)) === "true"; } catch { return false; } }
+function writeCourierOnlineIntent(userId: string, online: boolean) { try { window.localStorage.setItem(courierOnlineStorageKey(userId), String(online)); } catch { /* stockage local indisponible */ } }
 function readCourierTab(): Tab {
   const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
   return value && COURIER_TABS.has(value) ? value : "active";
@@ -56,7 +59,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [walletError, setWalletError] = useState<string | null>(null);
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isOnline, setIsOnline] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId));
   const [isAvailable, setIsAvailable] = useState(false);
   const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
   const [missionMessage, setMissionMessage] = useState<string | null>(null);
@@ -119,13 +122,12 @@ export default function CourierDashboard({ userId }: Props) {
       onPosition: () => setPresenceMessage("Position GPS synchronisée."),
       onError: (error) => {
         setPresenceMessage(error.message);
-        if (error.code?.startsWith("geolocation_")) {
-          setIsOnline(false);
-          setIsAvailable(false);
-        }
+        // Une erreur GPS ne doit pas annuler l’intention « en ligne ».
+        // Le serveur retire seulement le coursier des propositions tant que sa position n’est pas récente.
       },
     });
 
+    // La navigation entre onglets et le remount après actualisation ne signifient pas « hors ligne ».
     return () => tracker.stop();
   }, [isOnline]);
 
@@ -144,11 +146,14 @@ export default function CourierDashboard({ userId }: Props) {
   function toggleOnline() {
     setPresenceMessage(null);
     if (isOnline) {
+      writeCourierOnlineIntent(userId, false);
       setIsOnline(false);
       setIsAvailable(false);
+      void setCourierOffline();
       setPresenceMessage("Vous êtes hors ligne. Votre position n'est plus transmise.");
       return;
     }
+    writeCourierOnlineIntent(userId, true);
     setIsOnline(true);
     setIsAvailable(!activeDelivery);
     setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
@@ -169,6 +174,8 @@ export default function CourierDashboard({ userId }: Props) {
       if (!result.success) {
         const message = result.error?.includes("delivery_not_accessible")
           ? "Cette mission n'est plus assignée à votre compte. Actualisez la page."
+          : result.error?.includes("courier_already_has_active_delivery")
+            ? "Acceptation refusée : une autre course est déjà en cours sur votre compte."
           : result.error?.includes("delivery_transition_not_allowed")
             ? "Cette mission a déjà changé d'état. Actualisez la page."
             : "L'acceptation a échoué. Vérifiez votre connexion puis réessayez.";
@@ -236,7 +243,7 @@ export default function CourierDashboard({ userId }: Props) {
               </div>
               <div className="ac-flex ac-gap-8">
                 <button className="ac-btn ac-btn--outline ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, false); void refresh(); }}>Refuser</button>
-                <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, true); void refresh(); }}>Accepter</button>
+                <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={async () => { const result = await respondToDispatchOffer(offer.id, true); if (!result.success && result.error?.includes("courier_already_has_active_delivery")) setMissionMessage("Acceptation refusée : une autre course est déjà en cours sur votre compte."); void refresh(); }}>Accepter</button>
               </div>
             </div>
           ))}

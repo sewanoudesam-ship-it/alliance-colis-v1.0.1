@@ -33,16 +33,16 @@ export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
   return (data ?? []) as DispatchOffer[];
 }
 
-export async function respondToDispatchOffer(offerId: string, accept: boolean): Promise<boolean> {
+export async function respondToDispatchOffer(offerId: string, accept: boolean): Promise<{ success: boolean; error?: string }> {
   const { data, error } = await supabase.rpc("courier_respond_dispatch_offer", {
     p_offer_id: offerId,
     p_accept: accept,
   });
   if (error) {
     console.error("respondToDispatchOffer:", error.message);
-    return false;
+    return { success: false, error: error.message };
   }
-  return data === true;
+  return { success: data === true };
 }
 
 export async function listLogisticsQueue(): Promise<LogisticsQueueItem[]> {
