@@ -11,10 +11,11 @@ import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants
 import Toast from "../shared/Toast";
 import WarehouseSettings from "./WarehouseSettings";
 import AdminAnalytics from "./AdminAnalytics";
+import AdminWithdrawals from "./AdminWithdrawals";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 
-export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents";
+export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -334,6 +335,7 @@ export default function AdminDashboard({ tab }: Props) {
       )}
 
       {!loading && tab === "warehouse" && <WarehouseSettings />}
+      {!loading && tab === "withdrawals" && <AdminWithdrawals />}
     </div>
   );
 }

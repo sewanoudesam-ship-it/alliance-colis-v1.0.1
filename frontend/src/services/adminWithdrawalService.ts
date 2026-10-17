@@ -1,0 +1,34 @@
+import { supabase } from "../lib/supabase";
+
+export type AdminWithdrawal = {
+  id: string;
+  wallet_id: string;
+  amount: number;
+  status: "pending" | "processing" | "paid" | "rejected" | "failed";
+  network: string;
+  phone: string;
+  owner_name: string | null;
+  owner_email: string | null;
+  owner_phone: string | null;
+  created_at: string;
+  updated_at: string;
+  processed_at: string | null;
+  provider_reference: string | null;
+  rejection_reason: string | null;
+};
+
+export async function listAdminWithdrawals(status = "all"): Promise<AdminWithdrawal[]> {
+  const { data, error } = await supabase.rpc("list_admin_wallet_withdrawals", { p_status: status });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount ?? 0) })) as AdminWithdrawal[];
+}
+
+export async function reviewAdminWithdrawal(id: string, status: "processing" | "paid" | "rejected" | "failed", reason?: string, providerReference?: string): Promise<{ ok: boolean; error?: string }> {
+  const { error } = await supabase.rpc("review_wallet_withdrawal", {
+    p_request_id: id,
+    p_to_status: status,
+    p_reason: reason || null,
+    p_provider_reference: providerReference || null,
+  });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
