@@ -11,6 +11,7 @@ import {
 import { startCourierPresenceTracking } from "../../services/courierPresenceService";
 import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
 import CourierLiveRoute from "./CourierLiveRoute";
+import WalletPanel from "../shared/WalletPanel";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -51,6 +52,8 @@ export default function CourierDashboard({ userId }: Props) {
   const [history, setHistory] = useState<Delivery[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
   const [loading, setLoading] = useState(true);
   const [isOnline, setIsOnline] = useState(false);
@@ -75,9 +78,16 @@ export default function CourierDashboard({ userId }: Props) {
     if (tab === "active") setActive(await listCourierMissions(userId));
     if (tab === "history") setHistory(await listCourierHistory(userId));
     if (tab === "wallet") {
+      setWalletLoading(true);
+      setWalletError(null);
       const currentWallet = await getWallet();
-      setWallet(currentWallet);
-      if (currentWallet?.id) setTransactions(await listWalletTransactions(currentWallet.id));
+      if (!currentWallet) {
+        setWalletError("Le portefeuille n’a pas pu être chargé. Vérifiez votre session puis réessayez.");
+      } else {
+        setWallet(currentWallet);
+        setTransactions(await listWalletTransactions(currentWallet.id));
+      }
+      setWalletLoading(false);
     }
     setLoading(false);
   }
@@ -309,33 +319,7 @@ export default function CourierDashboard({ userId }: Props) {
         </div>
       )}
 
-      {!loading && tab === "wallet" && wallet && (
-        <>
-          <div className="ac-stat-grid ac-mb-8">
-            <div className="ac-stat-card">
-              <div className="ac-stat-card__value">{formatFCFA(wallet.balance)}</div>
-              <div className="ac-stat-card__label">Solde disponible</div>
-            </div>
-            <div className="ac-stat-card">
-              <div className="ac-stat-card__value">Serveur</div>
-              <div className="ac-stat-card__label">Montants calculés selon les règles V1</div>
-            </div>
-          </div>
-          <p className="ac-section-title">Mouvements wallet</p>
-          <div className="ac-list">
-            {transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}
-            {transactions.map((transaction) => (
-              <div key={transaction.id} className="ac-row">
-                <div className="ac-row__main">
-                  <span className="ac-row__title">Mouvement financier</span>
-                  <span className="ac-row__meta">{formatDateShort(transaction.created_at)}</span>
-                </div>
-                <strong style={{ color: "var(--success)" }}>+{formatFCFA(transaction.amount)}</strong>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      {!loading && tab === "wallet" && <WalletPanel wallet={wallet} transactions={transactions} loading={walletLoading} error={walletError} onRetry={() => void refresh()} />}
     </div>
   );
 }
