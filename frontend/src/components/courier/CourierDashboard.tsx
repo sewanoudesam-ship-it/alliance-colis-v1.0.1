@@ -61,7 +61,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [confirmationQr, setConfirmationQr] = useState<DeliveryConfirmationQrPayload | null>(null);
   const [confirmationQrError, setConfirmationQrError] = useState<string | null>(null);
   const [confirmationQrRetry, setConfirmationQrRetry] = useState(0);
-  const [selectedHistoryDelivery, setSelectedHistoryDelivery] = useState<Delivery | null>(null);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   useEffect(() => subscribeToNavigation(() => setTab(readCourierTab())), []);
 
@@ -273,28 +273,39 @@ export default function CourierDashboard({ userId }: Props) {
       {!loading && tab === "history" && (
         <div className="ac-list">
           {history.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📜</div><div className="ac-empty__title">Aucun historique</div></div>}
-          {history.map((d) => (
-            <button key={d.id} type="button" className="ac-row" style={{ width: "100%", border: "1px solid var(--line)", textAlign: "left" }} onClick={() => setSelectedHistoryDelivery(d)}>
-              <div className="ac-row__main">
-                <span className="ac-row__title">{d.order_id ? `Commande #${d.order_id.slice(0, 8).toUpperCase()}` : `Course ${d.delivery_mode ?? "externe"}`}</span>
-                <span className="ac-row__meta">{d.delivered_at ? formatDateShort(d.delivered_at) : ""}</span>
+          {history.map((d) => {
+            const expanded = expandedHistoryId === d.id;
+            return (
+              <div key={d.id} className={`ac-history-item${expanded ? " is-expanded" : ""}`}>
+                <button
+                  type="button"
+                  className="ac-history-item__toggle"
+                  aria-expanded={expanded}
+                  aria-controls={`delivery-history-${d.id}`}
+                  onClick={() => setExpandedHistoryId(expanded ? null : d.id)}
+                >
+                  <span className="ac-row__main">
+                    <span className="ac-row__title">{d.order_id ? `Commande #${d.order_id.slice(0, 8).toUpperCase()}` : `Course ${d.delivery_mode ?? "externe"}`}</span>
+                    <span className="ac-row__meta">{d.delivered_at ? formatDateShort(d.delivered_at) : ""}</span>
+                  </span>
+                  <span className="ac-history-item__summary">
+                    <span className="ac-badge ac-badge--neutral">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                    <span className="ac-history-item__chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
+                  </span>
+                </button>
+                {expanded && <div id={`delivery-history-${d.id}`} className="ac-history-item__details">
+                  <div className="ac-detail-grid">
+                    <div><span className="ac-detail-label">Départ</span><strong>{d.pickup_address}</strong></div>
+                    <div><span className="ac-detail-label">Destination</span><strong>{d.delivery_address}</strong></div>
+                    <div><span className="ac-detail-label">Distance</span><strong>{d.route_distance_km != null ? `${d.route_distance_km.toFixed(1)} km` : "Non calculée"}</strong></div>
+                    <div><span className="ac-detail-label">Frais de livraison</span><strong>{formatFCFA(d.delivery_fee)}</strong></div>
+                    <div><span className="ac-detail-label">Votre rémunération</span><strong>{d.courier_amount != null ? formatFCFA(d.courier_amount) : "Non renseignée"}</strong></div>
+                    <div><span className="ac-detail-label">Terminée le</span><strong>{d.delivered_at ? formatDateShort(d.delivered_at) : "Non renseignée"}</strong></div>
+                  </div>
+                </div>}
               </div>
-              <span className="ac-badge ac-badge--neutral">{DELIVERY_STATUS_LABELS[d.status]}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {selectedHistoryDelivery && (
-        <div className="ac-card ac-card--pad ac-mt-8" role="dialog" aria-label="Détails de la course terminée">
-          <button type="button" className="ac-btn ac-btn--ghost ac-mb-8" onClick={() => setSelectedHistoryDelivery(null)}>← Retour à l’historique</button>
-          <h2 className="ac-mb-8">Détails de la course</h2>
-          <p className="ac-text-sm">Référence : <strong>{selectedHistoryDelivery.id.slice(0, 8).toUpperCase()}</strong></p>
-          <p className="ac-text-sm ac-mt-8">Départ : {selectedHistoryDelivery.pickup_address}</p>
-          <p className="ac-text-sm ac-mt-8">Destination : {selectedHistoryDelivery.delivery_address}</p>
-          <p className="ac-text-sm ac-mt-8">Distance : {selectedHistoryDelivery.route_distance_km != null ? `${selectedHistoryDelivery.route_distance_km.toFixed(1)} km` : "Non calculée"} · frais : {formatFCFA(selectedHistoryDelivery.delivery_fee)}</p>
-          <p className="ac-text-sm ac-mt-8">Montant coursier : {selectedHistoryDelivery.courier_amount != null ? formatFCFA(selectedHistoryDelivery.courier_amount) : "Non renseigné"}</p>
-          <p className="ac-text-sm ac-mt-8">Terminée le : {selectedHistoryDelivery.delivered_at ? formatDateShort(selectedHistoryDelivery.delivered_at) : "Non renseigné"}</p>
+            );
+          })}
         </div>
       )}
 
