@@ -26,7 +26,7 @@ Deno.serve(async (request) => {
   const mapboxToken = Deno.env.get("MAPBOX_ACCESS_TOKEN")?.trim();
   if (!mapboxToken) return json({ error: "geocoding_not_configured" }, 503);
 
-  let body: { query?: unknown };
+  let body: { query?: unknown; proximity?: { latitude?: unknown; longitude?: unknown } };
   try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
   const query = typeof body.query === "string" ? body.query.trim() : "";
   if (query.length < 3 || query.length > 180) return json({ error: "address_query_invalid" }, 400);
@@ -39,6 +39,14 @@ Deno.serve(async (request) => {
     autocomplete: "false",
     types: "address,poi,place,locality,neighborhood",
   });
+  const proximityLatitude = Number(body.proximity?.latitude);
+  const proximityLongitude = Number(body.proximity?.longitude);
+  if (Number.isFinite(proximityLatitude) && Number.isFinite(proximityLongitude)
+    && proximityLatitude >= -90 && proximityLatitude <= 90
+    && proximityLongitude >= -180 && proximityLongitude <= 180
+    && !(proximityLatitude === 0 && proximityLongitude === 0)) {
+    params.set("proximity", `${proximityLongitude},${proximityLatitude}`);
+  }
   const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?${params}`;
   let response: Response;
   try { response = await fetch(url, { headers: { Accept: "application/json" } }); }

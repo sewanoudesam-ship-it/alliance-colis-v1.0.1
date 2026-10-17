@@ -18,9 +18,9 @@ export type GeocodedAddress = {
   feature_type: string | null;
 };
 
-export async function geocodeDeliveryAddress(query: string): Promise<{ success: boolean; results: GeocodedAddress[]; error?: string }> {
+export async function geocodeDeliveryAddress(query: string, proximity?: { latitude: number; longitude: number }): Promise<{ success: boolean; results: GeocodedAddress[]; error?: string }> {
   const { data, error } = await supabase.functions.invoke("geocode-delivery-address", {
-    body: { query: query.trim() },
+    body: { query: query.trim(), proximity },
   });
   if (error) {
     console.error("geocodeDeliveryAddress:", error.message);

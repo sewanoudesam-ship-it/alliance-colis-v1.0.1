@@ -95,6 +95,19 @@ export async function listCourierHistory(courierId: string): Promise<Delivery[]>
   return (data ?? []) as Delivery[];
 }
 
+export async function getCourierDelivery(deliveryId: string): Promise<Delivery | null> {
+  const { data, error } = await supabase
+    .from("deliveries")
+    .select("*")
+    .eq("id", deliveryId)
+    .maybeSingle();
+  if (error) {
+    console.error("getCourierDelivery:", error.message);
+    return null;
+  }
+  return data as Delivery | null;
+}
+
 /** Mise à jour opérationnelle via un RPC qui impose le propriétaire et la transition. */
 export async function updateDeliveryStatus(deliveryId: string, status: DeliveryStatus): Promise<boolean> {
   const { data, error } = await supabase.rpc("courier_update_delivery_status", {

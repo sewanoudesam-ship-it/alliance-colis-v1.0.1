@@ -10,6 +10,7 @@ import {
 } from "../../services/deliveryService";
 import { startCourierPresenceTracking } from "../../services/courierPresenceService";
 import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
+import CourierLiveRoute from "./CourierLiveRoute";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -60,6 +61,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [confirmationQr, setConfirmationQr] = useState<DeliveryConfirmationQrPayload | null>(null);
   const [confirmationQrError, setConfirmationQrError] = useState<string | null>(null);
   const [confirmationQrRetry, setConfirmationQrRetry] = useState(0);
+  const [selectedHistoryDelivery, setSelectedHistoryDelivery] = useState<Delivery | null>(null);
 
   useEffect(() => subscribeToNavigation(() => setTab(readCourierTab())), []);
 
@@ -262,6 +264,7 @@ export default function CourierDashboard({ userId }: Props) {
               {d.status === "in_progress" && <p className="ac-alert ac-alert--info ac-mt-8">Le coursier ne clôture pas la livraison. Seul le client confirme la réception depuis son espace.</p>}
               {confirmationQr?.delivery_id === d.id && <DeliveryConfirmationQr delivery={d} payload={confirmationQr} />}
               {d.id === activeDelivery?.id && confirmationQrError && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert"><strong>Code QR indisponible.</strong><p className="ac-text-sm ac-mt-8">{confirmationQrError}</p><button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => setConfirmationQrRetry((value) => value + 1)}>Réessayer</button></div>}
+              {d.id === activeDelivery?.id && <CourierLiveRoute delivery={d} />}
             </div>
           ))}
         </div>
@@ -271,14 +274,27 @@ export default function CourierDashboard({ userId }: Props) {
         <div className="ac-list">
           {history.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📜</div><div className="ac-empty__title">Aucun historique</div></div>}
           {history.map((d) => (
-            <div key={d.id} className="ac-row">
+            <button key={d.id} type="button" className="ac-row" style={{ width: "100%", border: "1px solid var(--line)", textAlign: "left" }} onClick={() => setSelectedHistoryDelivery(d)}>
               <div className="ac-row__main">
                 <span className="ac-row__title">{d.order_id ? `Commande #${d.order_id.slice(0, 8).toUpperCase()}` : `Course ${d.delivery_mode ?? "externe"}`}</span>
                 <span className="ac-row__meta">{d.delivered_at ? formatDateShort(d.delivered_at) : ""}</span>
               </div>
               <span className="ac-badge ac-badge--neutral">{DELIVERY_STATUS_LABELS[d.status]}</span>
-            </div>
+            </button>
           ))}
+        </div>
+      )}
+
+      {selectedHistoryDelivery && (
+        <div className="ac-card ac-card--pad ac-mt-8" role="dialog" aria-label="Détails de la course terminée">
+          <button type="button" className="ac-btn ac-btn--ghost ac-mb-8" onClick={() => setSelectedHistoryDelivery(null)}>← Retour à l’historique</button>
+          <h2 className="ac-mb-8">Détails de la course</h2>
+          <p className="ac-text-sm">Référence : <strong>{selectedHistoryDelivery.id.slice(0, 8).toUpperCase()}</strong></p>
+          <p className="ac-text-sm ac-mt-8">Départ : {selectedHistoryDelivery.pickup_address}</p>
+          <p className="ac-text-sm ac-mt-8">Destination : {selectedHistoryDelivery.delivery_address}</p>
+          <p className="ac-text-sm ac-mt-8">Distance : {selectedHistoryDelivery.route_distance_km != null ? `${selectedHistoryDelivery.route_distance_km.toFixed(1)} km` : "Non calculée"} · frais : {formatFCFA(selectedHistoryDelivery.delivery_fee)}</p>
+          <p className="ac-text-sm ac-mt-8">Montant coursier : {selectedHistoryDelivery.courier_amount != null ? formatFCFA(selectedHistoryDelivery.courier_amount) : "Non renseigné"}</p>
+          <p className="ac-text-sm ac-mt-8">Terminée le : {selectedHistoryDelivery.delivered_at ? formatDateShort(selectedHistoryDelivery.delivered_at) : "Non renseigné"}</p>
         </div>
       )}
 

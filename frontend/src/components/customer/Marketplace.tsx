@@ -4,6 +4,7 @@ import { addToCart } from "../../services/cartService";
 import { formatFCFA } from "../../utils/format";
 import type { Product } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
+import ProductDetails from "./ProductDetails";
 
 type Props = { userId?: string; onAddedToCart?: () => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
@@ -13,6 +14,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
   const [loading, setLoading] = useState(true);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [cartError, setCartError] = useState<string | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
 
   const load = useCallback(async (query?: string) => {
     setLoading(true);
@@ -44,6 +46,15 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
       return;
     }
     onAddedToCart?.();
+  }
+
+  if (selectedProduct) {
+    return <ProductDetails
+      product={selectedProduct}
+      onClose={() => setSelectedProduct(null)}
+      adding={addingId === selectedProduct.id}
+      onAdd={() => void handleAdd(selectedProduct.id)}
+    />;
   }
 
   return (
@@ -85,7 +96,10 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
       {!loading && products.length > 0 && (
         <div className="ac-product-grid">
           {products.map((p) => (
-            <div key={p.id} className="ac-product-card">
+            <button key={p.id} type="button" className="ac-product-card" style={{ border: "0", padding: 0, textAlign: "left" }} onClick={() => {
+              if (!userId) { onRequestAuth?.(); return; }
+              setSelectedProduct(p);
+            }} aria-label={`Consulter les détails de ${p.name}`}>
               <div className="ac-product-card__photo">
                 {p.image_url ? <img src={p.image_url} alt={p.name} /> : "📦"}
               </div>
@@ -93,15 +107,11 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
                 <span className="ac-product-card__shop">{p.shops?.name ?? "Boutique"}</span>
                 <span className="ac-product-card__name">{p.name}</span>
                 <span className="ac-product-card__price">{formatFCFA(p.price)}</span>
-                <button
-                  className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8"
-                  disabled={addingId === p.id}
-                  onClick={() => handleAdd(p.id)}
-                >
-                  {addingId === p.id ? "Ajout…" : userId ? "Ajouter au panier" : "Se connecter pour ajouter"}
-                </button>
+                <span className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8">
+                  {userId ? "Voir les détails" : "Se connecter pour consulter"}
+                </span>
               </div>
-            </div>
+            </button>
           ))}
         </div>
       )}
