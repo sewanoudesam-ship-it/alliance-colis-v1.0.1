@@ -251,7 +251,7 @@ export type DeliveryStatus =
 
 export type Delivery = {
   id: string;
-  order_id: string;
+  order_id: string | null;
   package_id?: string | null;
   courier_id?: string | null;
   delivery_mode?: "L1" | "L2" | "L3" | null;

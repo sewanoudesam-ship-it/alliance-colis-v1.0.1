@@ -63,14 +63,18 @@ Deno.serve(async (request) => {
 
   const { data: delivery, error: deliveryError } = await serviceClient
     .from("deliveries")
-    .select("id, order_id, courier_id, delivery_mode, origin_warehouse_id, origin_shop_id, pickup_latitude, pickup_longitude, status, orders!inner(customer_id, delivery_latitude, delivery_longitude)")
+    .select("id, order_id, delivery_request_id, courier_id, delivery_mode, origin_warehouse_id, origin_shop_id, pickup_latitude, pickup_longitude, status, orders(customer_id, delivery_latitude, delivery_longitude)")
     .eq("id", body.delivery_id)
     .maybeSingle();
   if (deliveryError) return json({ error: "delivery_lookup_failed" }, 500);
   if (!delivery) return json({ error: "delivery_not_found" }, 404);
 
   const order = Array.isArray(delivery.orders) ? delivery.orders[0] : delivery.orders;
-  const isOwner = order?.customer_id === user.id;
+  const { data: deliveryRequest, error: requestError } = delivery.delivery_request_id
+    ? await serviceClient.from("delivery_requests").select("id, customer_id, delivery_mode, delivery_latitude, delivery_longitude").eq("id", delivery.delivery_request_id).maybeSingle()
+    : { data: null, error: null };
+  if (requestError) return json({ error: "delivery_request_lookup_failed" }, 500);
+  const isOwner = order?.customer_id === user.id || deliveryRequest?.customer_id === user.id;
   const { data: profile } = await serviceClient.from("profiles").select("roles, is_active").eq("id", user.id).maybeSingle();
   const roles = Array.isArray(profile?.roles) ? profile.roles : [];
   const isAdmin = profile?.is_active === true && roles.includes("admin");
@@ -112,8 +116,8 @@ Deno.serve(async (request) => {
     await recordIncident(serviceClient, delivery.id, "missing_delivery_mode");
     return json({ error: "delivery_mode_required" }, 422);
   }
-  const destinationLat = coordinate(order?.delivery_latitude);
-  const destinationLng = coordinate(order?.delivery_longitude);
+  const destinationLat = coordinate(deliveryRequest?.delivery_latitude ?? order?.delivery_latitude);
+  const destinationLng = coordinate(deliveryRequest?.delivery_longitude ?? order?.delivery_longitude);
   if (originLat === null || originLng === null || destinationLat === null || destinationLng === null) {
     await recordIncident(serviceClient, delivery.id, originLat === null || originLng === null ? "missing_origin_coordinates" : "missing_destination_coordinates", {
       delivery_mode: delivery.delivery_mode ?? null,

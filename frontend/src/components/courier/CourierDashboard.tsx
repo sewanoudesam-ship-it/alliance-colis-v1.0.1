@@ -251,7 +251,7 @@ export default function CourierDashboard({ userId }: Props) {
           {active.map((d) => (
             <div key={d.id} className="ac-card ac-card--pad">
               <div className="ac-flex ac-justify-between ac-mb-8">
-                <span className="ac-row__title">Commande #{d.order_id.slice(0, 8).toUpperCase()}</span>
+                <span className="ac-row__title">{d.order_id ? `Commande #${d.order_id.slice(0, 8).toUpperCase()}` : `Course ${d.delivery_mode ?? "externe"}`}</span>
                 <span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[d.status]}</span>
               </div>
               <p className="ac-text-sm ac-mb-8">{d.delivery_address}</p>
@@ -273,7 +273,7 @@ export default function CourierDashboard({ userId }: Props) {
           {history.map((d) => (
             <div key={d.id} className="ac-row">
               <div className="ac-row__main">
-                <span className="ac-row__title">Commande #{d.order_id.slice(0, 8).toUpperCase()}</span>
+                <span className="ac-row__title">{d.order_id ? `Commande #${d.order_id.slice(0, 8).toUpperCase()}` : `Course ${d.delivery_mode ?? "externe"}`}</span>
                 <span className="ac-row__meta">{d.delivered_at ? formatDateShort(d.delivered_at) : ""}</span>
               </div>
               <span className="ac-badge ac-badge--neutral">{DELIVERY_STATUS_LABELS[d.status]}</span>

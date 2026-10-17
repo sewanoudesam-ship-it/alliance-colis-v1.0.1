@@ -57,17 +57,21 @@ Deno.serve(async (request) => {
 
   const { data: delivery, error: deliveryError } = await service
     .from("deliveries")
-    .select("id, courier_id, status, orders!inner(customer_id, delivery_latitude, delivery_longitude)")
+    .select("id, delivery_request_id, courier_id, status, orders(customer_id, delivery_latitude, delivery_longitude)")
     .eq("id", body.delivery_id)
     .maybeSingle();
   if (deliveryError) return json({ error: "delivery_lookup_failed" }, 500);
   if (!delivery) return json({ error: "delivery_not_found" }, 404);
 
   const order = Array.isArray(delivery.orders) ? delivery.orders[0] : delivery.orders;
+  const { data: deliveryRequest, error: requestError } = delivery.delivery_request_id
+    ? await service.from("delivery_requests").select("id, customer_id, delivery_latitude, delivery_longitude").eq("id", delivery.delivery_request_id).maybeSingle()
+    : { data: null, error: null };
+  if (requestError) return json({ error: "delivery_request_lookup_failed" }, 500);
   const { data: profile } = await service.from("profiles").select("roles, is_active").eq("id", auth.user.id).maybeSingle();
   const roles = Array.isArray(profile?.roles) ? profile.roles : [];
   const isAdmin = profile?.is_active === true && roles.includes("admin");
-  const isCustomer = order?.customer_id === auth.user.id;
+  const isCustomer = order?.customer_id === auth.user.id || deliveryRequest?.customer_id === auth.user.id;
   if (!isAdmin && !isCustomer && delivery.courier_id !== auth.user.id) return json({ error: "delivery_not_accessible" }, 403);
   if (!delivery.courier_id || !["accepted", "picked_up", "in_progress"].includes(String(delivery.status))) return json({ error: "delivery_not_in_progress" }, 409);
 
@@ -96,8 +100,8 @@ Deno.serve(async (request) => {
     return json({ error: "courier_position_stale", last_seen_at: presence.last_seen_at ?? null }, 409);
   }
 
-  const destinationLatitude = order?.delivery_latitude;
-  const destinationLongitude = order?.delivery_longitude;
+  const destinationLatitude = deliveryRequest?.delivery_latitude ?? order?.delivery_latitude;
+  const destinationLongitude = deliveryRequest?.delivery_longitude ?? order?.delivery_longitude;
   if (!validCoordinate(destinationLatitude, -90, 90) || !validCoordinate(destinationLongitude, -180, 180) || isPlaceholder(destinationLatitude, destinationLongitude)) {
     await recordIncident(service, delivery.id, "missing_destination_coordinates");
     await service.from("deliveries").update({ remaining_route_status: "unavailable" }).eq("id", delivery.id);
