@@ -34,6 +34,15 @@ export async function createDeliveryRequestDraft(input: DeliveryRequestDraftInpu
   return typeof data === "string" ? { success: true, requestId: data } : { success: false, error: "La demande n’a pas pu être créée." };
 }
 
+export async function setDeliveryRequestPayerPhone(requestId: string, payerPhone: string): Promise<{ success: boolean; error?: string }> {
+  const { error } = await supabase.rpc("set_delivery_request_payer_phone", {
+    p_request_id: requestId,
+    p_payer_phone: payerPhone.trim(),
+  });
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
 export async function quoteDeliveryRequest(requestId: string): Promise<{ success: boolean; distanceKm?: number; durationSeconds?: number; deliveryFee?: number; error?: string }> {
   const { data, error } = await supabase.functions.invoke("quote-delivery-request", { body: { delivery_request_id: requestId } });
   if (error) return { success: false, error: error.message };

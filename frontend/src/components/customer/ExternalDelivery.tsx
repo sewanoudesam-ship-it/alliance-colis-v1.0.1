@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { geocodeDeliveryAddress, reverseGeocodeDeliveryLocation } from "../../services/orderService";
-import { createDeliveryRequestDraft, quoteDeliveryRequest, type DeliveryRequestMode } from "../../services/deliveryRequestService";
+import { createDeliveryRequestDraft, quoteDeliveryRequest, setDeliveryRequestPayerPhone, type DeliveryRequestMode } from "../../services/deliveryRequestService";
 import { listDeliveryOriginShops } from "../../services/shopService";
 import { formatFCFA } from "../../utils/format";
 import type { Shop } from "../../types";
@@ -20,6 +20,7 @@ export default function ExternalDelivery() {
   const [pickup, setPickup] = useState<Point>(emptyPoint);
   const [destination, setDestination] = useState<Point>(emptyPoint);
   const [recipientPhone, setRecipientPhone] = useState("");
+  const [payerPhone, setPayerPhone] = useState("");
   const [instructions, setInstructions] = useState("");
   const [requestId, setRequestId] = useState<string | null>(null);
   const [quote, setQuote] = useState<{ distanceKm?: number; durationSeconds?: number; deliveryFee?: number } | null>(null);
@@ -59,9 +60,12 @@ export default function ExternalDelivery() {
     setError(null); setNotice(null); setQuote(null);
     if (mode === "L3" && !originShopId) { setError("Sélectionnez une boutique d’origine pour une course L3."); return; }
     if (!validPoint(pickup) || !validPoint(destination)) { setError("Les deux points doivent avoir une adresse, des coordonnées valides et une confirmation GPS."); return; }
+    if (!payerPhone.trim()) { setError("Saisissez le numéro Mobile Money qui sera débité pour cette course."); return; }
     setBusy(true);
     const draft = await createDeliveryRequestDraft({ deliveryMode: mode, pickupAddress: pickup.address, pickupLatitude: Number(pickup.latitude), pickupLongitude: Number(pickup.longitude), deliveryAddress: destination.address, deliveryLatitude: Number(destination.latitude), deliveryLongitude: Number(destination.longitude), recipientPhone, instructions, originShopId: mode === "L3" ? originShopId : undefined });
     if (!draft.success || !draft.requestId) { setBusy(false); setError(draft.error ?? "La demande n’a pas pu être créée."); return; }
+    const payer = await setDeliveryRequestPayerPhone(draft.requestId, payerPhone);
+    if (!payer.success) { setBusy(false); setError(payer.error ?? "Le numéro Mobile Money du payeur n’a pas pu être enregistré."); return; }
     const priced = await quoteDeliveryRequest(draft.requestId);
     setBusy(false);
     if (!priced.success) { setRequestId(draft.requestId); setError(priced.error ?? "Le devis serveur est indisponible."); return; }
@@ -102,7 +106,7 @@ export default function ExternalDelivery() {
       {mode === "L3" && <label className="ac-field ac-mt-8"><span className="ac-label">Boutique d’origine</span><select className="ac-input" value={originShopId} onChange={(event) => selectShop(event.target.value)}><option value="">Sélectionner une boutique</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}{shop.address ? ` · ${shop.address}` : ""}</option>)}</select></label>}
       <PointForm label="Point de récupération" point={pickup} locked={mode === "L3"} onChange={(patch) => updatePoint("pickup", patch)} onSearch={() => void searchPoint("pickup")} onCurrent={() => void locatePoint("pickup")} />
       <PointForm label="Point de livraison" point={destination} onChange={(patch) => updatePoint("destination", patch)} onSearch={() => void searchPoint("destination")} onCurrent={() => void locatePoint("destination")} />
-      <div className="ac-form-grid"><label className="ac-field"><span className="ac-label">Téléphone du destinataire</span><input className="ac-input" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" /></label><label className="ac-field"><span className="ac-label">Instructions</span><input className="ac-input" value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" /></label></div>
+      <div className="ac-form-grid"><label className="ac-field"><span className="ac-label">Téléphone du destinataire</span><input className="ac-input" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" /><small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small></label><label className="ac-field"><span className="ac-label">Numéro Mobile Money à débiter</span><input className="ac-input" value={payerPhone} onChange={(event) => setPayerPhone(event.target.value)} placeholder="07 XX XX XX XX" required /><small className="ac-help">Numéro du compte qui paie la course, selon l’opérateur choisi.</small></label></div><label className="ac-field ac-mt-8"><span className="ac-label">Instructions</span><input className="ac-input" value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" /></label>
       {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
       {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
       <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || (mode === "L3" && !originShopId)} onClick={() => void submit()}>{busy ? "Calcul du devis…" : "Obtenir le devis serveur"}</button>
