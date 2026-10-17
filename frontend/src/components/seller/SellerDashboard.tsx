@@ -12,6 +12,7 @@ import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
 import EditProduct from "./EditProduct";
 import ShopLocationSettings from "./ShopLocationSettings";
+import WalletPanel from "../shared/WalletPanel";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
 type Props = { userId: string };
@@ -38,6 +39,8 @@ export default function SellerDashboard({ userId }: Props) {
   const [itemFulfillments, setItemFulfillments] = useState<OrderItemFulfillment[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
   const [transactions, setTransactions] = useState<Awaited<ReturnType<typeof listWalletTransactions>>>([]);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [addingProduct, setAddingProduct] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
@@ -59,6 +62,20 @@ export default function SellerDashboard({ userId }: Props) {
 
   async function loadShop() {
     setShop(await getShopByOwner(userId));
+  }
+
+  async function loadWallet() {
+    setWalletLoading(true);
+    setWalletError(null);
+    const current = await getWallet();
+    if (!current) {
+      setWalletError("Le portefeuille n’a pas pu être chargé. Vérifiez votre session puis réessayez.");
+      setWalletLoading(false);
+      return;
+    }
+    setWallet(current);
+    setTransactions(await listWalletTransactions(current.id));
+    setWalletLoading(false);
   }
 
   useEffect(() => {
@@ -94,10 +111,7 @@ export default function SellerDashboard({ userId }: Props) {
       });
     }
     if (tab === "wallet") {
-      getWallet().then((w) => {
-        setWallet(w);
-        if (w?.id) listWalletTransactions(w.id).then(setTransactions);
-      });
+      window.setTimeout(() => void loadWallet(), 0);
     }
   }, [tab, shop, userId]);
 
@@ -284,34 +298,7 @@ export default function SellerDashboard({ userId }: Props) {
         </div>
       )}
 
-      {tab === "wallet" && wallet && (
-        <>
-          <div className="ac-stat-grid ac-mb-8">
-            <div className="ac-stat-card">
-              <div className="ac-stat-card__value">{formatFCFA(wallet.balance)}</div>
-              <div className="ac-stat-card__label">Solde disponible</div>
-            </div>
-            <div className="ac-stat-card">
-              <div className="ac-stat-card__value">Serveur</div>
-              <div className="ac-stat-card__label">Commissions déterminées par les règles V1</div>
-            </div>
-          </div>
-
-          <p className="ac-section-title">Historique</p>
-          <div className="ac-list">
-            {transactions.length === 0 && <p className="ac-text-sm">Aucune transaction pour le moment.</p>}
-            {transactions.map((t) => (
-              <div key={t.id} className="ac-row">
-                <div className="ac-row__main">
-                  <span className="ac-row__title">Mouvement wallet</span>
-                  <span className="ac-row__meta">{formatDateShort(t.created_at)}</span>
-                </div>
-                <strong style={{ color: "var(--success)" }}>+{formatFCFA(t.amount)}</strong>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
+      {tab === "wallet" && <WalletPanel wallet={wallet} transactions={transactions} loading={walletLoading} error={walletError} onRetry={() => void loadWallet()} />}
     </div>
   );
 }
