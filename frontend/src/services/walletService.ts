@@ -13,6 +13,32 @@ export type WalletTransaction = {
   created_at: string;
 };
 
+export type WalletSummary = {
+  wallet_id: string;
+  available_balance: number;
+  pending_balance: number;
+  updated_at: string;
+  pin_configured: boolean;
+};
+
+export type WithdrawalAccount = {
+  id: string;
+  slot: number;
+  network: "moov" | "mtn" | "orange" | "wave";
+  phone: string;
+  label?: string | null;
+  is_active: boolean;
+  created_at?: string;
+};
+
+export type WithdrawalRequest = {
+  request_id: string;
+  status: string;
+  amount: number;
+  network: string;
+  phone: string;
+};
+
 export async function getWallet(): Promise<Wallet | null> {
   const { data, error } = await supabase.rpc("get_or_create_role_wallet");
   if (error) {
@@ -49,4 +75,34 @@ export async function listWalletTransactions(walletId: string): Promise<WalletTr
     reason: row.description ?? null,
     created_at: row.created_at,
   })) as WalletTransaction[];
+}
+
+export async function getWalletSummary(): Promise<WalletSummary | null> {
+  const { data, error } = await supabase.rpc("get_wallet_financial_summary");
+  if (error) { console.error("getWalletSummary:", error.message); return null; }
+  const row = Array.isArray(data) ? data[0] : data;
+  return row ? { wallet_id: row.wallet_id, available_balance: Number(row.available_balance ?? 0), pending_balance: Number(row.pending_balance ?? 0), updated_at: row.updated_at, pin_configured: Boolean(row.pin_configured) } : null;
+}
+
+export async function listWithdrawalAccounts(): Promise<WithdrawalAccount[]> {
+  const { data, error } = await supabase.rpc("list_wallet_withdrawal_accounts");
+  if (error) { console.error("listWithdrawalAccounts:", error.message); return []; }
+  return (data ?? []) as WithdrawalAccount[];
+}
+
+export async function setWalletPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  const { error } = await supabase.rpc("set_wallet_pin", { p_pin: pin });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function saveWithdrawalAccount(slot: number, network: string, phone: string, label: string, pin: string): Promise<{ ok: boolean; error?: string }> {
+  const { error } = await supabase.rpc("upsert_wallet_withdrawal_account", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
+  return error ? { ok: false, error: error.message } : { ok: true };
+}
+
+export async function requestWalletWithdrawal(accountId: string, amount: number, pin: string): Promise<{ data: WithdrawalRequest | null; error?: string }> {
+  const { data, error } = await supabase.rpc("create_wallet_withdrawal", { p_account_id: accountId, p_amount: amount, p_pin: pin });
+  if (error) return { data: null, error: error.message };
+  const row = Array.isArray(data) ? data[0] : data;
+  return { data: row ? { request_id: row.request_id, status: row.status, amount: Number(row.amount), network: row.network, phone: row.phone } : null };
 }
