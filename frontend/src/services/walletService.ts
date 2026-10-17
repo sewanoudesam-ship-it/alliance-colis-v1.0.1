@@ -91,8 +91,17 @@ export async function listWithdrawalAccounts(): Promise<WithdrawalAccount[]> {
 }
 
 export async function setWalletPin(pin: string): Promise<{ ok: boolean; error?: string }> {
-  const { error } = await supabase.rpc("set_wallet_pin", { p_pin: pin });
-  return error ? { ok: false, error: error.message } : { ok: true };
+  const { data, error } = await supabase.rpc("set_wallet_pin", { p_pin: pin });
+  if (error) return { ok: false, error: error.message };
+  const row = Array.isArray(data) ? data[0] : data;
+  return row?.configured === true ? { ok: true } : { ok: false, error: "pin_configuration_unconfirmed" };
+}
+
+export async function getWalletPinStatus(): Promise<boolean | null> {
+  const { data, error } = await supabase.rpc("get_wallet_pin_status");
+  if (error) { console.error("getWalletPinStatus:", error.message); return null; }
+  const row = Array.isArray(data) ? data[0] : data;
+  return row ? Boolean(row.configured) : false;
 }
 
 export async function saveWithdrawalAccount(slot: number, network: string, phone: string, label: string, pin: string): Promise<{ ok: boolean; error?: string }> {

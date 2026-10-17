@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Wallet } from "../../types";
 import {
   getWalletSummary,
+  getWalletPinStatus,
   listWithdrawalAccounts,
   requestWalletWithdrawal,
   saveWithdrawalAccount,
@@ -26,6 +27,9 @@ function transactionLabel(transaction: WalletTransaction) {
 function friendlyError(error?: string) {
   if (!error) return "Une erreur est survenue. Réessayez.";
   if (error.includes("wallet_pin_required")) return "Configurez d’abord votre PIN wallet à 5 chiffres.";
+  if (error.includes("authentication_required")) return "Votre session a expiré. Déconnectez-vous puis reconnectez-vous avant de configurer le PIN.";
+  if (error.includes("wallet_role_required")) return "Ce compte n’a pas encore de portefeuille vendeur ou coursier actif.";
+  if (error.includes("pin_configuration_unconfirmed")) return "Le serveur n’a pas confirmé la configuration. Actualisez le portefeuille puis réessayez.";
   if (error.includes("wallet_pin_temporarily_locked")) return "PIN temporairement verrouillé après plusieurs erreurs. Réessayez dans 15 minutes.";
   if (error.includes("invalid_wallet_pin")) return "PIN incorrect. Vérifiez votre code à 5 chiffres.";
   if (error.includes("invalid_withdrawal_phone_prefix")) return "Le préfixe ne correspond pas au réseau choisi.";
@@ -52,10 +56,10 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
 
   const loadFinancialData = async () => {
-    const [summary, savedAccounts] = await Promise.all([getWalletSummary(), listWithdrawalAccounts()]);
+    const [summary, savedAccounts, pinStatus] = await Promise.all([getWalletSummary(), listWithdrawalAccounts(), getWalletPinStatus()]);
     if (summary) {
       setPendingBalance(summary.pending_balance);
-      setPinConfigured(summary.pin_configured);
+      setPinConfigured(pinStatus ?? summary.pin_configured);
     }
     setAccounts(savedAccounts);
   };
