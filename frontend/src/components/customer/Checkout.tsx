@@ -83,7 +83,10 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setError(null);
     setNotice(null);
     try {
-      const result = await geocodeDeliveryAddress(address);
+      const proximity = Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
+        ? { latitude: Number(latitude), longitude: Number(longitude) }
+        : undefined;
+      const result = await geocodeDeliveryAddress(address, proximity);
       if (!result.success) {
         setError(result.error ?? "Le repère n'a pas pu être recherché.");
         return;
