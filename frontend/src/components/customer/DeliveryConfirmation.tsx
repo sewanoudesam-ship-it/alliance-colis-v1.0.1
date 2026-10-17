@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BrowserQRCodeReader } from "@zxing/browser";
 import type { IScannerControls } from "@zxing/browser";
 import type { Delivery } from "../../types";
 import { confirmCustomerDelivery } from "../../services/deliveryService";
@@ -78,16 +77,19 @@ export default function DeliveryConfirmation({ delivery, onConfirmed }: Props) {
   useEffect(() => {
     if (!scanning || !videoRef.current) return undefined;
     let active = true;
-    const reader = new BrowserQRCodeReader();
-    void reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
-      if (!active || !result) return;
-      active = false;
-      controlsRef.current?.stop();
-      setScanning(false);
-      void submitToken(result.getText(), "qr");
-    }).then((controls) => {
-      if (active) controlsRef.current = controls;
-      else controls.stop();
+    void import("@zxing/browser").then(({ BrowserQRCodeReader }) => {
+      if (!active || !videoRef.current) return;
+      const reader = new BrowserQRCodeReader();
+      return reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
+        if (!active || !result) return;
+        active = false;
+        controlsRef.current?.stop();
+        setScanning(false);
+        void submitToken(result.getText(), "qr");
+      }).then((controls) => {
+        if (active) controlsRef.current = controls;
+        else controls.stop();
+      });
     }).catch(() => {
       if (active) {
         setScanning(false);

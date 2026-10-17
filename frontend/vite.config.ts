@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// https://vite.dev/config/
+// Les routes métier sont chargées à la demande dans l’application. Le
+// fractionnement natif de Vite est conservé afin de ne pas précharger les
+// bibliothèques lourdes (cartographie, scanner) sur chaque page.
 export default defineConfig({
   plugins: [react()],
   server: {
