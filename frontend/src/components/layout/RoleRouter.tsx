@@ -8,6 +8,7 @@ const KycScreen = lazy(() => import("../kyc/KycScreen"));
 const Marketplace = lazy(() => import("../customer/Marketplace"));
 const Cart = lazy(() => import("../customer/Cart"));
 const OrderTracking = lazy(() => import("../customer/OrderTracking"));
+const ExternalDelivery = lazy(() => import("../customer/ExternalDelivery"));
 const SellerDashboard = lazy(() => import("../seller/SellerDashboard"));
 const CourierDashboard = lazy(() => import("../courier/CourierDashboard"));
 
@@ -49,6 +50,8 @@ export default function RoleRouter({ profile, tab, onCartChanged, onPaymentConfi
       return <Suspense fallback={<DeferredRoleScreen />}><Cart userId={userId} onOrderPlaced={onCartChanged} onPaymentConfirmed={onPaymentConfirmed} /></Suspense>;
     case "tracking":
       return <Suspense fallback={<DeferredRoleScreen />}><OrderTracking userId={userId} initialOrderId={trackingOrderId} /></Suspense>;
+    case "delivery":
+      return <Suspense fallback={<DeferredRoleScreen />}><ExternalDelivery /></Suspense>;
     case "home":
     default:
       return <CustomerHome profile={profile} onOpenMarketplace={onOpenMarketplace} />;

@@ -30,8 +30,9 @@ const TABS: { id: TabType; label: string; icon: string }[] = [
   { id: "market", label: "Marketplace", icon: "🛍️" },
   { id: "cart", label: "Panier", icon: "🛒" },
   { id: "tracking", label: "Suivi", icon: "📦" },
+  { id: "delivery", label: "Course", icon: "↗" },
 ];
-const CUSTOMER_TABS = new Set<TabType>(["home", "market", "cart", "tracking"]);
+const CUSTOMER_TABS = new Set<TabType>(["home", "market", "cart", "tracking", "delivery"]);
 function readPublicNavigation() {
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab") as TabType | null;

@@ -222,3 +222,18 @@ export async function updateShopLocation(
   const shop = Array.isArray(data) ? data[0] : data;
   return { success: true, shop: shop as Shop };
 }
+
+export async function listDeliveryOriginShops(): Promise<Shop[]> {
+  const { data, error } = await supabase
+    .from("shops")
+    .select("id, owner_id, name, address, shop_lat, shop_lng, status")
+    .eq("status", "approved")
+    .not("shop_lat", "is", null)
+    .not("shop_lng", "is", null)
+    .order("name", { ascending: true });
+  if (error) {
+    console.error("listDeliveryOriginShops:", error.message);
+    return [];
+  }
+  return (data ?? []) as Shop[];
+}

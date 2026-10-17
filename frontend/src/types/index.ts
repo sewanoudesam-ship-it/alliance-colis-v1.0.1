@@ -24,7 +24,7 @@ export type Profile = {
   updated_at: string;
 };
 
-export type TabType = "home" | "market" | "cart" | "tracking";
+export type TabType = "home" | "market" | "cart" | "tracking" | "delivery";
 
 export type KycTarget = "seller" | "courier";
 export type KycStatus = "not_submitted" | "pending" | "approved" | "rejected";

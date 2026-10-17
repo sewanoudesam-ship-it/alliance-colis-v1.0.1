@@ -1,0 +1,47 @@
+import { supabase } from "../lib/supabase";
+
+export type DeliveryRequestMode = "L2" | "L3";
+
+export type DeliveryRequestDraftInput = {
+  deliveryMode: DeliveryRequestMode;
+  pickupAddress: string;
+  pickupLatitude: number;
+  pickupLongitude: number;
+  deliveryAddress: string;
+  deliveryLatitude: number;
+  deliveryLongitude: number;
+  recipientPhone?: string;
+  instructions?: string;
+  originShopId?: string;
+  orderId?: string;
+};
+
+export async function createDeliveryRequestDraft(input: DeliveryRequestDraftInput): Promise<{ success: boolean; requestId?: string; error?: string }> {
+  const { data, error } = await supabase.rpc("create_delivery_request_draft", {
+    p_delivery_mode: input.deliveryMode,
+    p_pickup_address: input.pickupAddress,
+    p_pickup_latitude: input.pickupLatitude,
+    p_pickup_longitude: input.pickupLongitude,
+    p_delivery_address: input.deliveryAddress,
+    p_delivery_latitude: input.deliveryLatitude,
+    p_delivery_longitude: input.deliveryLongitude,
+    p_recipient_phone: input.recipientPhone?.trim() || null,
+    p_instructions: input.instructions?.trim() || null,
+    p_origin_shop_id: input.originShopId ?? null,
+    p_order_id: input.orderId ?? null,
+  });
+  if (error) return { success: false, error: error.message };
+  return typeof data === "string" ? { success: true, requestId: data } : { success: false, error: "La demande n’a pas pu être créée." };
+}
+
+export async function quoteDeliveryRequest(requestId: string): Promise<{ success: boolean; distanceKm?: number; durationSeconds?: number; deliveryFee?: number; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("quote-delivery-request", { body: { delivery_request_id: requestId } });
+  if (error) return { success: false, error: error.message };
+  if (!data?.success) return { success: false, error: data?.error ?? "Le devis de course est indisponible." };
+  return {
+    success: true,
+    distanceKm: typeof data.distance_km === "number" ? data.distance_km : undefined,
+    durationSeconds: typeof data.duration_seconds === "number" ? data.duration_seconds : undefined,
+    deliveryFee: typeof data.delivery_fee === "number" ? data.delivery_fee : undefined,
+  };
+}
