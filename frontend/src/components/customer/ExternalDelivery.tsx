@@ -4,6 +4,7 @@ import { createDeliveryRequestDraft, quoteDeliveryRequest, type DeliveryRequestM
 import { listDeliveryOriginShops } from "../../services/shopService";
 import { formatFCFA } from "../../utils/format";
 import type { Shop } from "../../types";
+import { createFeexPayDeliveryPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 
 type Point = { address: string; latitude: string; longitude: string; confirmed: boolean };
 function emptyPoint(): Point { return { address: "", latitude: "", longitude: "", confirmed: false }; }
@@ -25,6 +26,8 @@ export default function ExternalDelivery() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
 
   useEffect(() => { if (mode === "L3") void listDeliveryOriginShops().then(setShops); }, [mode]);
 
@@ -65,8 +68,23 @@ export default function ExternalDelivery() {
     setRequestId(draft.requestId); setQuote(priced); setNotice("Devis serveur obtenu. Aucun dispatch n’est déclenché à cette étape.");
   }
 
+  async function pay() {
+    if (!requestId || !quote || busy) return;
+    setBusy(true); setError(null); setNotice(null);
+    const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
+    setBusy(false);
+    if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
+    setPaymentStatus(result.status ?? "pending");
+    setNotice(result.status === "paid" ? "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé." : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
+  }
+
   function updatePoint(kind: "pickup" | "destination", patch: Partial<Point>) {
-    if (kind === "pickup") setPickup((current) => ({ ...current, ...patch, confirmed: false })); else setDestination((current) => ({ ...current, ...patch, confirmed: false }));
+    const nextPoint = (current: Point): Point => ({
+      ...current,
+      ...patch,
+      confirmed: Object.prototype.hasOwnProperty.call(patch, "confirmed") ? Boolean(patch.confirmed) : false,
+    });
+    if (kind === "pickup") setPickup(nextPoint); else setDestination(nextPoint);
   }
 
   function selectShop(shopId: string) {
@@ -88,7 +106,7 @@ export default function ExternalDelivery() {
       {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
       {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
       <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || (mode === "L3" && !originShopId)} onClick={() => void submit()}>{busy ? "Calcul du devis…" : "Obtenir le devis serveur"}</button>
-      {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><div className="ac-alert ac-alert--warning ac-mt-8">Le paiement sécurisé et la création opérationnelle de la mission seront activés après validation du contrat de paiement L2/L3. Aucun coursier n’est proposé depuis cet écran.</div></div>}
+      {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><label className="ac-field ac-mt-8"><span className="ac-label">Opérateur Mobile Money</span><select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || paymentStatus === "paid"}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></label>{paymentStatus !== "paid" && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}{paymentStatus && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Statut du paiement : {paymentStatus === "paid" ? "confirmé" : "en attente de confirmation"}. Le dispatch reste exclusivement administrateur.</div>}</div>}
     </div>
   </div>;
 }
