@@ -1,7 +1,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import {
+  fetchVerifiedProviderStatus,
+  isProviderCancellation,
+  isProviderFailure,
+  isProviderSuccess,
+  normalizeProviderStatus,
+} from "../_shared/feexpay.ts";
 
 const ALLOWED_NETWORKS = new Set(["mtn_ci", "moov_ci", "orange_ci", "wave_ci"]);
-
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
   headers: {
@@ -12,48 +18,76 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   },
 });
 
+type Claim = {
+  payment_id: string;
+  payment_status: string;
+  transaction_reference: string | null;
+  amount: number;
+  should_create: boolean;
+  reconciliation_required: boolean;
+};
+
 function isUuid(value: unknown): value is string {
-  return typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
 function normalizeIvoryCoastPhone(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const digits = value.replace(/\D/g, "");
   if (digits.startsWith("225") && digits.length === 13) return digits;
-  // FeexPay attend le format ivoirien international avec les 10 chiffres
-  // nationaux conservés : 0500000000 devient 2250500000000.
   if (digits.length === 10 && digits.startsWith("0")) return `225${digits}`;
   if (digits.length === 9) return `2250${digits}`;
   return null;
 }
 
-function providerStatus(value: unknown): string {
-  return typeof value === "string" ? value.trim().toUpperCase() : "UNKNOWN";
-}
-
-async function providerStatusIsConfirmed(apiKey: string, baseUrl: string, reference: string): Promise<boolean> {
-  const response = await fetch(`${baseUrl}/api/transactions/public/single/status/${encodeURIComponent(reference)}`, {
-    headers: { Authorization: `Bearer ${apiKey}` },
-  });
-  if (!response.ok) return false;
-  try {
-    const body = await response.json() as Record<string, unknown>;
-    return ["SUCCESSFUL", "SUCCESS", "PAID"].includes(providerStatus(body.status));
-  } catch {
-    return false;
-  }
-}
-
 async function authenticatedUser(request: Request) {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   if (!token) return null;
-  const client = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
+  const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
   const { data } = await client.auth.getUser(token);
   return data.user ?? null;
+}
+
+async function claimPayment(supabase: ReturnType<typeof createClient<any>>, orderId: string, userId: string, network: string) {
+  const { data, error } = await supabase.rpc("claim_feexpay_payment", {
+    p_order_id: orderId,
+    p_delivery_request_id: null,
+    p_user_id: userId,
+    p_network: network,
+  });
+  if (error) return { row: null as Claim | null, error };
+  return { row: (Array.isArray(data) ? data[0] : data) as Claim | null, error: null };
+}
+
+async function updatePayment(
+  supabase: ReturnType<typeof createClient<any>>,
+  paymentId: string,
+  patch: Record<string, unknown>,
+) {
+  const { error } = await supabase.from("payments").update({ ...patch, updated_at: new Date().toISOString() })
+    .eq("id", paymentId)
+    .neq("status", "paid");
+  return error;
+}
+
+async function confirmedPayment(
+  supabase: ReturnType<typeof createClient<any>>,
+  paymentId: string,
+  reference: string,
+  amount: number,
+  callbackInfo: string,
+  status: string,
+) {
+  const { data, error } = await supabase.rpc("confirm_feexpay_payment", {
+    p_payment_id: paymentId,
+    p_reference: reference,
+    p_amount: amount,
+    p_callback_info: callbackInfo,
+    p_provider_status: status,
+  });
+  if (error) return { outcome: "confirmation_failed", error: error.message };
+  const row = Array.isArray(data) ? data[0] : data;
+  return { outcome: typeof row?.outcome === "string" ? row.outcome : "confirmation_unconfirmed", error: null };
 }
 
 Deno.serve(async (request) => {
@@ -65,132 +99,121 @@ Deno.serve(async (request) => {
 
   const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
-  const configuredDefaultNetwork = Deno.env.get("FEEXPAY_NETWORK")?.trim() || "mtn_ci";
-  if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(configuredDefaultNetwork)) {
-    return json({ error: "feexpay_not_configured" }, 503);
-  }
-  // Une clé sandbox FeexPay commence par test_key_. Si aucune URL n’est
-  // explicitement configurée, sélectionner l’API sandbox évite un 401 dû à
-  // l’envoi d’une clé test vers l’API live.
+  const defaultNetwork = Deno.env.get("FEEXPAY_NETWORK")?.trim() || "mtn_ci";
+  if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(defaultNetwork)) return json({ error: "feexpay_not_configured" }, 503);
   const configuredBaseUrl = Deno.env.get("FEEXPAY_BASE_URL")?.trim();
-  const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_")
-    ? "https://sandbox-api.feexpay.me"
-    : "https://api-v2.feexpay.me");
+  const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_") ? "https://sandbox-api.feexpay.me" : "https://api-v2.feexpay.me");
 
   let body: { order_id?: unknown; network?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return json({ error: "invalid_json" }, 400);
-  }
-  const orderId = body.order_id;
-  if (!isUuid(orderId)) return json({ error: "order_id_required" }, 400);
+  try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  if (!isUuid(body.order_id)) return json({ error: "order_id_required" }, 400);
   if (body.network !== undefined && (typeof body.network !== "string" || !ALLOWED_NETWORKS.has(body.network))) {
     return json({ error: "unsupported_network" }, 400);
   }
-  // Le réseau choisi par le client est transmis tel quel à FeexPay. Aucun
-  // réseau valide ne retombe silencieusement sur MTN ou sur la configuration
-  // par défaut : cela éviterait un débit sur le mauvais opérateur.
-  const network = (body.network as string | undefined) ?? configuredDefaultNetwork;
+  const orderId = body.order_id;
+  const network = (body.network as string | undefined) ?? defaultNetwork;
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
-  const supabase = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
-
-  const { data: order, error: orderError } = await supabase
-    .from("orders")
+  const { data: order, error: orderError } = await supabase.from("orders")
     .select("id,customer_id,total_amount,customer_phone,status")
     .eq("id", orderId)
     .maybeSingle();
   if (orderError) return json({ error: "order_lookup_failed" }, 500);
   if (!order || order.customer_id !== user.id) return json({ error: "order_not_found" }, 404);
-  if (!["pending", "payment_pending"].includes(String(order.status))) {
-    return json({ error: "order_not_payable", status: order.status }, 409);
-  }
-
+  if (!["pending", "payment_pending"].includes(String(order.status))) return json({ error: "order_not_payable", status: order.status }, 409);
   const phoneNumber = normalizeIvoryCoastPhone(order.customer_phone);
   if (!phoneNumber) return json({ error: "valid_ivory_coast_phone_required" }, 400);
 
-  const { data: existing, error: existingError } = await supabase
-    .from("payments")
-    .select("id,status,transaction_reference,amount,payment_method")
-    .eq("order_id", orderId)
-    .eq("user_id", user.id)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (existingError) return json({ error: "payment_lookup_failed" }, 500);
-  if (existing?.status === "paid") {
-    return json({ success: true, status: "paid", payment_id: existing.id, reference: existing.transaction_reference });
-  }
-  if (["pending", "processing"].includes(String(existing?.status)) && existing?.transaction_reference) {
-    if (await providerStatusIsConfirmed(apiKey, baseUrl, existing.transaction_reference)) {
-      const { error: confirmationError } = await supabase
-        .from("payments")
-        .update({
-          status: "paid",
-          paid_at: new Date().toISOString(),
-          provider_response: { provider: "feexpay", reference: existing.transaction_reference, status: "SUCCESSFUL", reconciled_by: "create_payment_retry" },
-        })
-        .eq("id", existing.id)
-        .neq("status", "paid");
-      if (confirmationError) return json({ error: "payment_confirmation_failed" }, 500);
-      return json({ success: true, status: "paid", payment_id: existing.id, reference: existing.transaction_reference });
-    }
-    return json({ success: true, status: "pending", payment_id: existing.id, reference: existing.transaction_reference });
+  let claimResult = await claimPayment(supabase, orderId, user.id, network);
+  if (claimResult.error || !claimResult.row) return json({ error: "payment_attempt_claim_failed" }, 500);
+  let claim = claimResult.row;
+
+  if (claim.payment_status === "paid") {
+    return json({ success: true, status: "paid", payment_id: claim.payment_id, reference: claim.transaction_reference });
   }
 
-  const amount = Number(order.total_amount);
+  if (!claim.should_create && claim.transaction_reference) {
+    const providerCheck = await fetchVerifiedProviderStatus(apiKey, baseUrl, claim.transaction_reference, Number(claim.amount), orderId);
+    if (!providerCheck.valid) {
+      await updatePayment(supabase, claim.payment_id, {
+        status: "reconciliation_pending",
+        provider_response: {
+          provider: "feexpay", network, reference: claim.transaction_reference,
+          state: "reconciliation_pending", reason: providerCheck.reason,
+        },
+      });
+      return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference: claim.transaction_reference });
+    }
+
+    if (isProviderSuccess(providerCheck.status)) {
+      const confirmation = await confirmedPayment(supabase, claim.payment_id, providerCheck.reference, providerCheck.amount, providerCheck.callbackInfo, providerCheck.status);
+      if (confirmation.outcome === "duplicate_payment_conflict") {
+        return json({ success: true, status: "reconciliation_pending", error: "payment_duplicate_conflict", payment_id: claim.payment_id, reference: claim.transaction_reference });
+      }
+      if (confirmation.outcome === "confirmed" || confirmation.outcome === "already_confirmed") {
+        return json({ success: true, status: "paid", payment_id: claim.payment_id, reference: claim.transaction_reference });
+      }
+      return json({ success: true, status: "reconciliation_pending", error: "payment_confirmation_unconfirmed", payment_id: claim.payment_id, reference: claim.transaction_reference });
+    }
+
+    if (isProviderFailure(providerCheck.status) || isProviderCancellation(providerCheck.status)) {
+      const terminalStatus = isProviderCancellation(providerCheck.status) ? "cancelled" : "failed";
+      const terminalUpdate = await updatePayment(supabase, claim.payment_id, {
+        status: terminalStatus,
+        provider_response: {
+          provider: "feexpay", network, reference: providerCheck.reference,
+          status: providerCheck.status, amount: providerCheck.amount,
+          callback_info: providerCheck.callbackInfo,
+          provider_status_verified: true,
+          reconciled_by: "feexpay_status_api",
+        },
+      });
+      if (terminalUpdate) return json({ error: "payment_terminal_status_save_failed", payment_id: claim.payment_id }, 500);
+      claimResult = await claimPayment(supabase, orderId, user.id, network);
+      if (claimResult.error || !claimResult.row) return json({ error: "payment_attempt_claim_failed" }, 500);
+      claim = claimResult.row;
+      if (!claim.should_create) {
+        return json({ success: true, status: claim.payment_status, payment_id: claim.payment_id, reference: claim.transaction_reference });
+      }
+    } else {
+      const pendingUpdate = await updatePayment(supabase, claim.payment_id, {
+        status: providerCheck.status === "PENDING" ? "pending" : "reconciliation_pending",
+        provider_response: {
+          provider: "feexpay", network, reference: providerCheck.reference,
+          status: providerCheck.status, amount: providerCheck.amount,
+          callback_info: providerCheck.callbackInfo,
+          provider_status_verified: true,
+          reconciled_by: "feexpay_status_api",
+        },
+      });
+      if (pendingUpdate) return json({ error: "payment_status_save_failed", payment_id: claim.payment_id }, 500);
+      return json({ success: true, status: providerCheck.status === "PENDING" ? "pending" : "reconciliation_pending", payment_id: claim.payment_id, reference: claim.transaction_reference });
+    }
+  } else if (!claim.should_create) {
+    // A legacy failed/cancelled row without a verifiable external reference is
+    // deliberately held; it is never treated as permission to send another Payin.
+    return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference: claim.transaction_reference });
+  }
+
+  const amount = Number(claim.amount);
   if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: "invalid_order_amount" }, 500);
 
-  let paymentId = existing?.id ?? null;
-  if (paymentId && ["pending", "processing"].includes(String(existing?.status))) {
-    const { error: resetError } = await supabase
-      .from("payments")
-      .update({ status: "pending", payment_method: network, provider_response: { provider: "feexpay", network } })
-      .eq("id", paymentId);
-    if (resetError) return json({ error: "payment_prepare_failed" }, 500);
-  } else {
-    const { data: payment, error: paymentError } = await supabase
-      .from("payments")
-      .insert({
-        order_id: orderId,
-        user_id: user.id,
-        provider: "feexpay",
-        amount,
-        status: "pending",
-        payment_method: network,
-        provider_response: { provider: "feexpay", network },
-      })
-      .select("id")
-      .single();
-    if (paymentError || !payment) return json({ error: "payment_create_failed" }, 500);
-    paymentId = payment.id;
-  }
-
+  // The RPC creates one durable local attempt before any external network call.
+  // FeexPay documents callback_info as metadata, not as an idempotency key.
   let providerResponse: Response;
   try {
     providerResponse = await fetch(`${baseUrl}/api/transactions/public/requesttopay/${network}`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        shop: shopId,
-        amount,
-        phoneNumber,
-        callback_info: orderId,
-      }),
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ shop: shopId, amount, phoneNumber, callback_info: orderId }),
+      signal: AbortSignal.timeout(20000),
     });
-  } catch (error) {
-    console.error("feexpay_network_error", error);
-    await supabase
-      .from("payments")
-      .update({ status: "failed", provider_response: { provider: "feexpay", network, error: "provider_unreachable" } })
-      .eq("id", paymentId);
-    return json({ error: "feexpay_unreachable", payment_id: paymentId }, 502);
+  } catch {
+    await updatePayment(supabase, claim.payment_id, {
+      status: "reconciliation_pending",
+      provider_response: { provider: "feexpay", network, callback_info: orderId, state: "reconciliation_pending", reason: "provider_response_unknown" },
+    });
+    return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id });
   }
 
   let providerBody: Record<string, unknown> = {};
@@ -198,58 +221,61 @@ Deno.serve(async (request) => {
     const parsed = await providerResponse.json();
     if (parsed && typeof parsed === "object") providerBody = parsed as Record<string, unknown>;
   } catch {
-    providerBody = { message: "invalid_provider_json" };
+    providerBody = {};
   }
+  const reference = typeof providerBody.reference === "string" && providerBody.reference.trim() ? providerBody.reference.trim() : null;
+  const status = normalizeProviderStatus(providerBody.status);
 
-  const reference = typeof providerBody.reference === "string" ? providerBody.reference : null;
-  const status = providerStatus(providerBody.status);
-  const mappedStatus = !providerResponse.ok || ["FAILED", "FAILURE"].includes(status) ? "failed" : "pending";
-  const confirmed = reference && ["SUCCESSFUL", "SUCCESS", "PAID"].includes(status)
-    ? await providerStatusIsConfirmed(apiKey, baseUrl, reference)
-    : false;
-  const finalStatus = confirmed ? "paid" : mappedStatus;
-
-  const { error: updateError } = await supabase
-    .from("payments")
-    .update({
-      transaction_reference: reference,
-      status: finalStatus,
-      paid_at: finalStatus === "paid" ? new Date().toISOString() : null,
-      provider_response: {
-        provider: "feexpay",
-        network,
-        status: providerBody.status ?? null,
-        message: typeof providerBody.message === "string" ? providerBody.message : null,
-        reference,
-        http_status: providerResponse.status,
-      },
-    })
-    .eq("id", paymentId);
-  if (updateError) {
-    console.error("feexpay_payment_update_failed", {
-      paymentId,
-      providerStatus: providerResponse.status,
-      providerState: status,
-      finalStatus,
-      reference,
-      error: updateError.message,
+  if (!reference) {
+    await updatePayment(supabase, claim.payment_id, {
+      status: "reconciliation_pending",
+      provider_response: { provider: "feexpay", network, callback_info: orderId, status, http_status: providerResponse.status, state: "reconciliation_pending", reason: "provider_reference_missing" },
     });
-    return json({ error: "payment_update_failed" }, 500);
+    return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, provider_status: providerResponse.status });
   }
 
-  if (!providerResponse.ok || !reference) {
-    const providerMessage = typeof providerBody.message === "string" ? providerBody.message.toLowerCase() : "";
-    const networkNotConfigured = providerResponse.status === 404 && providerMessage.includes("channel") && providerMessage.includes("not configured");
-    return json({
-      success: false,
-      error: providerResponse.status === 401
-        ? "feexpay_unauthorized"
-        : networkNotConfigured ? "feexpay_network_not_configured" : "feexpay_request_failed",
-      network,
-      payment_id: paymentId,
-      provider_status: providerResponse.status,
-    }, 502);
+  const referenceUpdate = await updatePayment(supabase, claim.payment_id, {
+    transaction_reference: reference,
+    status: "reconciliation_pending",
+    provider_response: { provider: "feexpay", network, reference, callback_info: orderId, status, http_status: providerResponse.status, state: "provider_response_received" },
+  });
+  if (referenceUpdate) {
+    return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, error: "payment_reference_persistence_unconfirmed" });
   }
 
-  return json({ success: true, status: finalStatus, payment_id: paymentId, reference });
+  if (isProviderSuccess(status) || isProviderFailure(status) || isProviderCancellation(status)) {
+    const check = await fetchVerifiedProviderStatus(apiKey, baseUrl, reference, amount, orderId);
+    if (check.valid && isProviderSuccess(check.status)) {
+      const confirmation = await confirmedPayment(supabase, claim.payment_id, check.reference, check.amount, check.callbackInfo, check.status);
+      if (confirmation.outcome === "confirmed" || confirmation.outcome === "already_confirmed") {
+        return json({ success: true, status: "paid", payment_id: claim.payment_id, reference });
+      }
+      const outcome = confirmation.outcome === "duplicate_payment_conflict" ? "payment_duplicate_conflict" : "payment_confirmation_unconfirmed";
+      return json({ success: true, status: "reconciliation_pending", error: outcome, payment_id: claim.payment_id, reference });
+    }
+    if (check.valid && (isProviderFailure(check.status) || isProviderCancellation(check.status))) {
+      const terminalStatus = isProviderCancellation(check.status) ? "cancelled" : "failed";
+      const terminalUpdate = await updatePayment(supabase, claim.payment_id, {
+        status: terminalStatus,
+        provider_response: {
+          provider: "feexpay", network, reference: check.reference,
+          status: check.status, amount: check.amount, callback_info: check.callbackInfo,
+          provider_status_verified: true, reconciled_by: "feexpay_status_api",
+        },
+      });
+      if (terminalUpdate) return json({ error: "payment_terminal_status_save_failed", payment_id: claim.payment_id }, 500);
+      return json({ success: false, status: terminalStatus, payment_id: claim.payment_id, reference, error: "feexpay_payment_not_completed" });
+    }
+  }
+
+  if (providerResponse.ok && status === "PENDING") {
+    const pendingUpdate = await updatePayment(supabase, claim.payment_id, {
+      status: "pending",
+      provider_response: { provider: "feexpay", network, reference, callback_info: orderId, status, http_status: providerResponse.status },
+    });
+    if (pendingUpdate) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, error: "payment_update_unconfirmed" });
+    return json({ success: true, status: "pending", payment_id: claim.payment_id, reference });
+  }
+
+  return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, provider_status: providerResponse.status });
 });

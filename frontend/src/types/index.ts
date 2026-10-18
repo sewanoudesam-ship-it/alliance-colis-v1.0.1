@@ -222,11 +222,12 @@ export type ShopPreparation = {
 export type NotificationType = "system" | "order" | "payment" | "delivery" | "wallet" | "withdrawal" | "kyc" | "shop" | "product";
 
 export type PaymentProvider = "feexpay";
-export type PaymentStatus = "pending" | "processing" | "paid" | "failed" | "cancelled" | "refunded";
+export type PaymentStatus = "pending" | "processing" | "reconciliation_pending" | "paid" | "failed" | "cancelled" | "refunded";
 
 export type Payment = {
   id: string;
-  order_id: string;
+  order_id: string | null;
+  delivery_request_id?: string | null;
   user_id: string;
   provider: PaymentProvider;
   transaction_reference?: string | null;

@@ -53,7 +53,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
       <div className="ac-card ac-card--pad ac-text-center">
         <img className="ac-visual-kit ac-visual-kit--status" src={brandVisuals.paymentFailed} alt="Illustration d’un paiement annulé" loading="lazy" decoding="async" />
         <h3 className="ac-mb-8">Paiement annulé</h3>
-        <p className="ac-text-sm ac-mb-8">La commande reste en attente. Vous pourrez relancer le paiement depuis votre parcours de commande.</p>
+        <p className="ac-text-sm ac-mb-8">Ce retour ne confirme pas l’absence de débit. Consultez le suivi de la commande avant toute nouvelle tentative.</p>
         <button className="ac-btn ac-btn--primary" onClick={onDone}>Continuer</button>
       </div>
     );
@@ -62,6 +62,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
   if (order === undefined) return <div className="ac-skeleton" style={{ height: 200 }} />;
 
   const isPaid = order?.status === "paid" && payment?.status === "paid";
+  const isReconciliationPending = payment?.status === "reconciliation_pending";
   const isFailed = ["failed", "cancelled", "refunded", "expired"].includes(payment?.status ?? "") ||
     ["cancelled", "refunded"].includes(order?.status ?? "");
   const isServerSyncPending = payment?.status === "paid" && order?.status !== "paid";
@@ -73,7 +74,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
     <div className="ac-card ac-card--pad ac-text-center">
       <img className="ac-visual-kit ac-visual-kit--status" src={paymentVisual} alt={paymentVisualAlt} loading="lazy" decoding="async" />
       <h3 className="ac-mb-8">
-        {isPaid ? "Paiement confirmé" : isFailed ? "Échec du paiement" : isServerSyncPending ? "Mise à jour en cours" : "Paiement en cours de confirmation…"}
+        {isPaid ? "Paiement confirmé" : isFailed ? "Échec du paiement" : isReconciliationPending ? "Vérification du paiement requise" : isServerSyncPending ? "Mise à jour en cours" : "Paiement en cours de confirmation…"}
       </h3>
       {order ? (
         <p className="ac-text-sm ac-mb-8">
@@ -88,6 +89,8 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
           ? "La commande peut maintenant suivre le traitement normal de livraison."
           : isFailed
             ? "Le paiement a échoué. Vous pouvez revenir au suivi pour réessayer sans recréer votre commande."
+            : isReconciliationPending
+              ? "Le résultat FeexPay n’est pas confirmé. Aucun nouveau paiement ne sera lancé automatiquement. Consultez le suivi et attendez le rapprochement avant toute nouvelle tentative."
           : "Nous finalisons la confirmation de votre paiement. Cela peut prendre quelques secondes."}
       </p>
       <button className="ac-btn ac-btn--primary" onClick={onDone}>Continuer</button>
