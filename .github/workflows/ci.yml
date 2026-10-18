@@ -52,6 +52,7 @@ jobs:
           supabase/functions/feexpay-create-delivery-payment/index.ts
           supabase/functions/feexpay-webhook/index.ts
           supabase/functions/reject-kyc-and-notify/index.ts
+          supabase/functions/reject-product-and-notify/index.ts
           supabase/functions/send-kyc-status-email/index.ts
           supabase/functions/_shared/feexpay.ts
 

@@ -8,7 +8,8 @@ Les secrets de paiement restent exclusivement côté serveur Supabase et ne doiv
 | --- | --- | --- |
 | `automatic-order-fulfillment` | Active | Traitement normal du fulfillment après confirmation serveur |
 | `send-web-push` | Active | Envoi des notifications push natives |
-| `reject-kyc-and-notify` | Active | Refus KYC ou produit avec email obligatoire avant mise à jour du statut |
+| `reject-kyc-and-notify` | Active | Décision produit contrôlée côté base; le statut est enregistré avant l’envoi email, dont le résultat est retourné séparément |
+| `reject-product-and-notify` | Retirée (410) | Ancienne URL de rejet direct; ne doit plus muter de données et doit rester en tombstone pendant la période de compatibilité |
 | `send-kyc-status-email` | Active | Worker idempotent de la file email KYC via Resend |
 
 ## Emails automatiques des nouveaux dossiers KYC
@@ -34,16 +35,17 @@ doivent être conservés dans Supabase Vault sous des noms dédiés, par exemple
 `claim_pending_kyc_email_logs`, avec `FOR UPDATE SKIP LOCKED`, afin d'empêcher deux
 exécutions concurrentes de traiter le même email.
 
-## Refus KYC — email obligatoire
+## Décisions KYC et rejet produit
 
-L’administration doit utiliser `reject-kyc-and-notify` pour refuser un dossier KYC ou un
-produit. Pour un KYC, la fonction cible directement `profiles.email`. Pour un produit,
-elle suit `products.shop_id → shops.owner_id → profiles.email` et persiste la note dans
-`products.rejection_reason`. Dans les deux cas, elle exige un JWT valide, vérifie le
-rôle `admin`, exige une note non vide, envoie le message via Resend depuis
-`contact@alliancecolis.com`, puis seulement après succès passe l’élément à `rejected`.
-En cas d’échec de configuration ou d’envoi email, l’élément reste `pending` et le
-frontend affiche une erreur ; aucun rejet silencieux n’est accepté.
+Les décisions KYC passent par `review_kyc_case` ou `review_legacy_kyc_document`, qui
+vérifient l’Admin actif et les transitions autorisées. Le rejet produit passe par
+`admin_transition_product_status`, appelé par `reject-kyc-and-notify` après authentification
+et contrôle du profil Admin actif. Dans les deux cas, la décision métier est enregistrée
+avant l’envoi email. Le résultat indique séparément si l’email est envoyé; un échec de
+Resend ne doit ni annuler la décision ni être présenté comme si elle n’avait pas été prise.
+
+L’ancienne fonction `reject-product-and-notify` est neutralisée par une réponse `410 Gone`.
+Elle ne doit plus être utilisée ni contenir de clé `service_role` ou de mise à jour directe.
 
 Secrets obligatoires dans les secrets Supabase du projet production :
 
@@ -80,17 +82,17 @@ feexpay-create-payment
 
 Cette fonction doit :
 
-1. vérifier l’utilisateur authentifié ;
-2. vérifier que la commande appartient à cet utilisateur ;
-3. relire le montant depuis `orders` ;
-4. créer ou réutiliser un paiement `pending` dans `payments` ;
-5. appeler FeexPay uniquement depuis le serveur ;
-6. enregistrer la référence fournisseur sans exposer de secret ;
-7. retourner uniquement l’état, la référence FeexPay et l’identifiant interne nécessaires au frontend.
+1. vérifier l’utilisateur authentifié et la propriété de la commande/course ;
+2. relire le montant côté serveur ;
+3. créer atomiquement une seule tentative durable avant l’appel fournisseur ;
+4. appeler FeexPay uniquement côté serveur ;
+5. vérifier référence, montant, `callback_info` et état auprès de l’API FeexPay avant confirmation ;
+6. conserver `reconciliation_pending` et bloquer la relance lorsque le résultat est ambigu ;
+7. retourner uniquement l’état, la référence et l’identifiant interne nécessaires au frontend.
 
 La confirmation du paiement est traitée par `feexpay-webhook`, endpoint serveur idempotent. L’URL à déclarer dans le tableau de bord FeexPay est `https://cyhegnomrlzdbeepfnia.supabase.co/functions/v1/feexpay-webhook`. FeexPay envoie un POST JSON contenant notamment `reference`, `amount`, `status`, `callback_info` et `env`. Le webhook relit le statut réel auprès de FeexPay avant toute confirmation ; le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
 
-Chaque callback est dédupliqué par `event_key = feexpay:<reference>:<status>`. Un retry identique réutilise la ligne existante et ne recrée ni confirmation, ni fulfillment, ni livraison. Les statuts inconnus sont conservés non traités et retournent `422` afin de permettre un diagnostic et un retry après correction du contrat fournisseur.
+Chaque callback est dédupliqué par `event_key = feexpay:<reference>:<status>`. Un retry identique réutilise la ligne existante. Le webhook ne fait pas confiance au seul payload entrant: il relit l’état auprès de l’API FeexPay et la confirmation finale passe par le RPC serveur. Un statut fournisseur inconnu, un timeout ou une incohérence restent en rapprochement; ils n’autorisent pas un retry de paiement.
 
 ## Secrets
 
