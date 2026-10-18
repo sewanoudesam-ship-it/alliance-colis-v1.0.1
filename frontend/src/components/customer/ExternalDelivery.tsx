@@ -77,9 +77,14 @@ export default function ExternalDelivery() {
     setBusy(true); setError(null); setNotice(null);
     const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
     setBusy(false);
+    if (result.status) setPaymentStatus(result.status);
     if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
     setPaymentStatus(result.status ?? "pending");
-    setNotice(result.status === "paid" ? "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé." : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
+    setNotice(result.status === "paid"
+      ? "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé."
+      : result.status === "reconciliation_pending"
+        ? result.error ?? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement et consultez le suivi."
+        : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
   }
 
   function updatePoint(kind: "pickup" | "destination", patch: Partial<Point>) {
@@ -110,7 +115,7 @@ export default function ExternalDelivery() {
       {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
       {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
       <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || (mode === "L3" && !originShopId)} onClick={() => void submit()}>{busy ? "Calcul du devis…" : "Obtenir le devis serveur"}</button>
-      {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><label className="ac-field ac-mt-8"><span className="ac-label">Opérateur Mobile Money</span><select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || paymentStatus === "paid"}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></label>{paymentStatus !== "paid" && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}{paymentStatus && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Statut du paiement : {paymentStatus === "paid" ? "confirmé" : "en attente de confirmation"}. Le dispatch reste exclusivement administrateur.</div>}</div>}
+      {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><label className="ac-field ac-mt-8"><span className="ac-label">Opérateur Mobile Money</span><select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || paymentStatus === "paid" || paymentStatus === "pending" || paymentStatus === "processing" || paymentStatus === "reconciliation_pending"}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></label>{!['paid', 'pending', 'processing', 'reconciliation_pending'].includes(paymentStatus ?? '') && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}{paymentStatus && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Statut du paiement : {paymentStatus === "paid" ? "confirmé" : paymentStatus === "reconciliation_pending" ? "vérification nécessaire — ne pas repayer" : paymentStatus === "failed" || paymentStatus === "cancelled" ? "échec confirmé — une nouvelle tentative est possible" : "en attente de confirmation"}. Le dispatch reste exclusivement administrateur.</div>}</div>}
     </div>
   </div>;
 }

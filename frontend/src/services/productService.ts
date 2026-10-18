@@ -86,23 +86,31 @@ export async function updateProduct(productId: string, payload: {
     .eq("id", productId)
     .maybeSingle();
   if (currentError || !current) return { success: false, error: "Ce produit n'est plus accessible." };
-
-  const nextStatus = current.status === "approved" ? "pending" : current.status;
-  const { error } = await supabase
-    .from("products")
-    .update({ ...payload, status: nextStatus })
-    .eq("id", productId);
-  return error ? { success: false, error: "Impossible d’enregistrer les modifications." } : { success: true };
+  const { data, error } = await supabase.rpc("seller_update_product", {
+    p_product_id: productId,
+    p_expected_status: current.status,
+    p_name: payload.name,
+    p_description: payload.description ?? null,
+    p_price: payload.price,
+    p_image_url: payload.image_url ?? null,
+  });
+  if (error || !data) return { success: false, error: "Modification non confirmée. Actualisez la fiche avant de réessayer." };
+  return { success: true };
 }
 
 export async function updateProductStatus(productId: string, status: ProductStatus): Promise<boolean> {
-  const { error } = await supabase.from("products").update({ status }).eq("id", productId);
-  return !error;
+  const { data: current, error: currentError } = await supabase.from("products").select("status").eq("id", productId).maybeSingle();
+  if (currentError || !current) return false;
+  const { data, error } = await supabase.rpc("seller_transition_product_status", {
+    p_product_id: productId,
+    p_expected_status: current.status,
+    p_new_status: status,
+  });
+  return !error && Boolean(data);
 }
 
 export async function deleteProduct(productId: string): Promise<boolean> {
-  const { error } = await supabase.from("products").update({ status: "deleted" }).eq("id", productId);
-  return !error;
+  return updateProductStatus(productId, "deleted");
 }
 
 /** Admin : produits en attente de validation avant apparition sur le marketplace. */
@@ -120,7 +128,13 @@ export async function listPendingProducts(): Promise<Product[]> {
 }
 
 export async function approveProduct(productId: string): Promise<boolean> {
-  return updateProductStatus(productId, "approved");
+  const { data, error } = await supabase.rpc("admin_transition_product_status", {
+    p_product_id: productId,
+    p_expected_status: "pending",
+    p_new_status: "approved",
+    p_reason: null,
+  });
+  return !error && Boolean(data);
 }
 
 /** Vendeur : envoie un brouillon ou un produit rejeté dans la file de validation admin. */
@@ -128,19 +142,17 @@ export async function submitProductForReview(productId: string): Promise<boolean
   return updateProductStatus(productId, "pending");
 }
 
-export async function rejectProduct(productId: string, reason: string): Promise<{ success: boolean; error?: string }> {
+export async function rejectProduct(productId: string, reason: string): Promise<{ success: boolean; emailSent?: boolean; error?: string }> {
   const trimmedReason = reason.trim();
-  if (!trimmedReason) return { success: false, error: "Le motif du rejet est obligatoire pour informer le propriétaire par email." };
+  if (!trimmedReason) return { success: false, error: "Le motif du rejet est obligatoire." };
 
   const { data, error } = await supabase.functions.invoke("reject-kyc-and-notify", {
     body: { entity_type: "product", product_id: productId, reason: trimmedReason },
   });
   if (error) {
     console.error("rejectProduct:", error.message);
-    return { success: false, error: "Le produit n'a pas été rejeté : l'email obligatoire n'a pas pu être envoyé." };
+    return { success: false, error: "La réponse du serveur est incertaine. Actualisez la file produits avant de réessayer." };
   }
-  if (!data?.success || data.email_sent !== true) {
-    return { success: false, error: "Le produit n'a pas été rejeté : confirmation d'envoi email absente." };
-  }
-  return { success: true };
+  if (!data?.success) return { success: false, error: "Le statut du produit n’a pas été confirmé." };
+  return { success: true, emailSent: data.email_sent === true };
 }

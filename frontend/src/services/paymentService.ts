@@ -1,7 +1,15 @@
 import { supabase } from "../lib/supabase";
 import type { Payment } from "../types";
 
-export type FeexPayPaymentResult = { success: boolean; paymentId?: string; reference?: string; status?: string; error?: string; providerStatus?: number };
+export type FeexPayPaymentResult = {
+  success: boolean;
+  paymentId?: string;
+  reference?: string;
+  status?: string;
+  error?: string;
+  providerStatus?: number;
+};
+
 export const FEEXPAY_NETWORKS = [
   { value: "mtn_ci", label: "MTN Mobile Money", hint: "Numéro MTN Côte d’Ivoire" },
   { value: "moov_ci", label: "Moov Money", hint: "Numéro Moov Côte d’Ivoire" },
@@ -10,22 +18,88 @@ export const FEEXPAY_NETWORKS = [
 ] as const;
 export type FeexPayNetwork = typeof FEEXPAY_NETWORKS[number]["value"];
 
+type ErrorDetails = { error?: unknown; payment_id?: unknown; reference?: unknown; status?: unknown; provider_status?: unknown };
+
+const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
+  unauthorized: "Votre session a expiré. Reconnectez-vous avant de reprendre le paiement.",
+  order_lookup_failed: "La commande n'a pas pu être vérifiée. Réessayez dans quelques instants.",
+  order_not_found: "Cette commande n'est pas accessible avec votre compte client.",
+  order_not_payable: "Cette commande n'est plus éligible au paiement.",
+  delivery_request_not_payable: "Cette demande de course n'est plus éligible au paiement.",
+  valid_ivory_coast_phone_required: "Le numéro Mobile Money ivoirien associé à la commande est invalide.",
+  valid_payer_phone_required: "Saisissez un numéro Mobile Money ivoirien valide à débiter pour cette course.",
+  unsupported_network: "Cet opérateur Mobile Money n'est pas supporté.",
+  feexpay_network_not_configured: "Cet opérateur n'est pas encore activé sur le compte de paiement.",
+  feexpay_not_configured: "Le paiement Mobile Money est temporairement indisponible.",
+  payment_attempt_claim_failed: "La tentative ne peut pas être préparée de façon sûre. Vérifiez le suivi avant toute nouvelle action.",
+  payment_confirmation_failed: "FeexPay n’a pas encore pu être rapproché. Ne lancez pas un autre paiement.",
+  payment_confirmation_unconfirmed: "FeexPay n’a pas encore pu être rapproché. Ne lancez pas un autre paiement.",
+  payment_terminal_status_save_failed: "Le résultat fournisseur n’a pas pu être enregistré. Ne relancez pas le paiement.",
+  payment_reference_persistence_unconfirmed: "La demande FeexPay est en cours de rapprochement. Ne relancez pas le paiement.",
+  payment_duplicate_conflict: "Un autre paiement de cette commande ou course est déjà confirmé. N’effectuez aucun nouveau paiement et contactez le support.",
+  payment_update_unconfirmed: "Le statut de votre paiement reste à vérifier. Ne lancez pas un autre paiement.",
+  feexpay_payment_not_completed: "FeexPay a confirmé que cette tentative n’a pas abouti. Vous pouvez réessayer depuis cette même commande ou course.",
+  invalid_delivery_amount: "Le montant du devis n’est pas valide. Contactez le support avant de payer.",
+};
+
+function errorMessage(code: unknown, fallback: string): string | undefined {
+  if (typeof code !== "string" || !code) return undefined;
+  return PAYMENT_ERROR_MESSAGES[code] ?? fallback;
+}
+
+async function readInvocationError(error: unknown): Promise<ErrorDetails> {
+  const response = (error as { context?: Response } | null)?.context;
+  if (!(response instanceof Response)) return {};
+  try {
+    const body = await response.clone().json();
+    return body && typeof body === "object" ? body as ErrorDetails : {};
+  } catch {
+    return {};
+  }
+}
+
+function stringField(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function numberField(value: unknown): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
 export async function createFeexPayPayment(orderId: string, network: FeexPayNetwork): Promise<FeexPayPaymentResult> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-payment", { body: { order_id: orderId, network } });
   if (error) {
     console.error("createFeexPayPayment:", error.message);
-    let details: { error?: unknown; payment_id?: unknown; provider_status?: unknown } = {};
-    const response = (error as { context?: Response }).context;
-    if (response instanceof Response) { try { const body = await response.clone().json(); if (body && typeof body === "object") details = body as typeof details; } catch { /* proxy may not return JSON */ } }
-    const messages: Record<string, string> = { unauthorized: "Votre session a expiré. Reconnectez-vous avant de reprendre le paiement.", order_lookup_failed: "La commande n'a pas pu être vérifiée. Réessayez dans quelques instants.", order_not_found: "Cette commande n'est pas accessible avec votre compte client.", order_not_payable: "Cette commande n'est plus éligible au paiement.", valid_ivory_coast_phone_required: "Le numéro Mobile Money ivoirien associé à la commande est invalide.", valid_payer_phone_required: "Saisissez un numéro Mobile Money ivoirien valide à débiter pour cette course.", unsupported_network: "Cet opérateur Mobile Money n'est pas supporté.", feexpay_network_not_configured: "Cet opérateur n'est pas encore activé sur le compte de paiement.", feexpay_not_configured: "Le paiement Mobile Money est temporairement indisponible.", feexpay_unreachable: "Le service Mobile Money est momentanément injoignable.", feexpay_request_failed: "FeexPay n'a pas accepté la demande de paiement.", payment_create_failed: "La tentative de paiement n'a pas pu être préparée.", payment_update_failed: "Votre demande a bien été prise en compte, mais sa confirmation prend plus de temps." };
-    const code = typeof details.error === "string" ? details.error : "";
-    return { success: false, paymentId: typeof details.payment_id === "string" ? details.payment_id : undefined, error: messages[code] ?? "Le paiement n'a pas pu être lancé." , providerStatus: typeof details.provider_status === "number" ? details.provider_status : undefined };
+    const details = await readInvocationError(error);
+    const code = stringField(details.error);
+    const uncertain = new Set(["payment_confirmation_failed", "payment_confirmation_unconfirmed", "payment_terminal_status_save_failed", "payment_status_save_failed", "payment_reconciliation_save_failed", "payment_failure_update_failed", "payment_reference_link_failed"]);
+    return {
+      success: false,
+      paymentId: stringField(details.payment_id),
+      reference: stringField(details.reference),
+      status: stringField(details.status) ?? (uncertain.has(code ?? "") ? "reconciliation_pending" : undefined),
+      error: errorMessage(code, "La réponse du paiement est incertaine. Vérifiez le suivi avant toute nouvelle action."),
+      providerStatus: numberField(details.provider_status),
+    };
   }
-  return { success: data?.success === true, paymentId: typeof data?.payment_id === "string" ? data.payment_id : undefined, reference: typeof data?.reference === "string" ? data.reference : undefined, status: typeof data?.status === "string" ? data.status : undefined, error: typeof data?.error === "string" ? data.error : undefined, providerStatus: typeof data?.provider_status === "number" ? data.provider_status : undefined };
+  const code = stringField(data?.error);
+  return {
+    success: data?.success === true,
+    paymentId: stringField(data?.payment_id),
+    reference: stringField(data?.reference),
+    status: stringField(data?.status),
+    error: errorMessage(code, "Le paiement n’a pas abouti."),
+    providerStatus: numberField(data?.provider_status),
+  };
 }
 
 export async function getPaymentForOrder(orderId: string): Promise<Payment | null> {
-  const { data, error } = await supabase.from("payments").select("*").eq("order_id", orderId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await supabase.from("payments")
+    .select("*")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   if (error) { console.error("getPaymentForOrder:", error.message); return null; }
   return data as Payment | null;
 }
@@ -34,12 +108,26 @@ export async function createFeexPayDeliveryPayment(deliveryRequestId: string, ne
   const { data, error } = await supabase.functions.invoke("feexpay-create-delivery-payment", { body: { delivery_request_id: deliveryRequestId, network } });
   if (error) {
     console.error("createFeexPayDeliveryPayment:", error.message);
-    let details: { error?: unknown } = {};
-    const response = (error as { context?: Response }).context;
-    if (response instanceof Response) { try { const body = await response.clone().json(); if (body && typeof body === "object") details = body as typeof details; } catch { /* proxy may not return JSON */ } }
-    const code = typeof details.error === "string" ? details.error : "";
-    const messages: Record<string, string> = { valid_payer_phone_required: "Saisissez un numéro Mobile Money ivoirien valide à débiter pour cette course.", delivery_request_not_payable: "Cette demande de course n'est plus éligible au paiement.", feexpay_not_configured: "Le paiement Mobile Money est temporairement indisponible.", feexpay_request_failed: "FeexPay n'a pas accepté la demande de paiement." };
-    return { success: false, error: messages[code] ?? "Le paiement de la course n’a pas pu être lancé. Réessayez depuis cette même demande." };
+    const details = await readInvocationError(error);
+    const code = stringField(details.error);
+    const uncertain = new Set(["payment_confirmation_failed", "payment_confirmation_unconfirmed", "payment_terminal_status_save_failed", "payment_status_save_failed", "payment_reconciliation_save_failed", "payment_failure_update_failed", "payment_reference_link_failed"]);
+    return {
+      success: false,
+      paymentId: stringField(details.payment_id),
+      reference: stringField(details.reference),
+      status: stringField(details.status) ?? (uncertain.has(code ?? "") ? "reconciliation_pending" : undefined),
+      error: errorMessage(code, "Le paiement de la course est incertain. Vérifiez le suivi avant toute nouvelle action."),
+      providerStatus: numberField(details.provider_status),
+    };
   }
-  return { success: data?.success === true, paymentId: typeof data?.payment_id === "string" ? data.payment_id : undefined, reference: typeof data?.reference === "string" ? data.reference : undefined, status: typeof data?.status === "string" ? data.status : undefined, deliveryId: typeof data?.delivery_id === "string" ? data.delivery_id : undefined, error: typeof data?.error === "string" ? data.error : undefined };
+  const code = stringField(data?.error);
+  return {
+    success: data?.success === true,
+    paymentId: stringField(data?.payment_id),
+    reference: stringField(data?.reference),
+    status: stringField(data?.status),
+    deliveryId: stringField(data?.delivery_id),
+    error: errorMessage(code, "Le paiement de la course n’a pas abouti."),
+    providerStatus: numberField(data?.provider_status),
+  };
 }

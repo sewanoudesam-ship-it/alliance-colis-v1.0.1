@@ -173,6 +173,12 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     try {
       const payment = await createFeexPayPayment(createdOrder.id, paymentNetwork);
       if (!payment.success) {
+        if (payment.status === "reconciliation_pending") {
+          setPaymentReference(payment.reference);
+          setPaymentLocked(true);
+          setNotice(payment.error ?? "Le résultat FeexPay est incertain. Ne relancez pas le paiement et consultez le suivi de commande.");
+          return;
+        }
         setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Actualisez le suivi avant de réessayer.");
         return;
       }
@@ -183,6 +189,8 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         await clearCart(userId);
         onPaymentConfirmed?.(createdOrder.id);
         setPaymentSuccess(true);
+      } else if (payment.status === "reconciliation_pending") {
+        setNotice(payment.error ?? "FeexPay n’a pas encore confirmé le résultat. Ne relancez pas le paiement et consultez le suivi de commande.");
       } else {
         setNotice("Votre paiement est en cours. Validez la demande sur votre téléphone, puis consultez le suivi de votre commande.");
       }
@@ -322,7 +330,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
                   {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}
                   {!paymentLocked && <button className="ac-btn ac-btn--danger" disabled={processing} onClick={() => void handleCancel()}>Annuler ma commande</button>}
                 </div>
-                {paymentLocked && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement.</div>}
+                {paymentLocked && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice ?? "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
               </>
               )}
               <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={onSuccess}>Voir mes commandes</button>

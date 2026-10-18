@@ -1,0 +1,61 @@
+name: Frontend CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check and build
+        run: npm run build
+
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Format and lint FeexPay guards
+        working-directory: .
+        run: |
+          deno fmt --check supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts
+          deno lint supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts
+
+      - name: Type-check modified Edge Functions
+        working-directory: .
+        run: >-
+          deno check --node-modules-dir=auto
+          supabase/functions/feexpay-create-payment/index.ts
+          supabase/functions/feexpay-create-delivery-payment/index.ts
+          supabase/functions/feexpay-webhook/index.ts
+          supabase/functions/reject-kyc-and-notify/index.ts
+          supabase/functions/reject-product-and-notify/index.ts
+          supabase/functions/send-kyc-status-email/index.ts
+          supabase/functions/_shared/feexpay.ts
+
+      - name: Test FeexPay verification guards
+        working-directory: .
+        run: deno test supabase/functions/_shared/feexpay_test.ts

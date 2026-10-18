@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getKycSignedUrl, listKycCases, reviewAdminKyc, type AdminKycItem } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
-import { listProfiles, adminSetRole } from "../../services/profileService";
+import { listProfiles } from "../../services/profileService";
 import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
 import { assignDeliveryCourier, autoDispatchDelivery, listAllActiveDeliveries, listLogisticsQueue } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
@@ -13,7 +13,7 @@ import WarehouseSettings from "./WarehouseSettings";
 import AdminAnalytics from "./AdminAnalytics";
 import AdminWithdrawals from "./AdminWithdrawals";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
-import type { Shop, Product, Profile, Delivery, UserRole, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
+import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 
 export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
@@ -115,24 +115,31 @@ export default function AdminDashboard({ tab }: Props) {
 
   async function handleRejectKyc(doc: AdminKycItem) {
     if (!rejectComment.trim()) {
-      flashError("Le motif du refus est obligatoire : il sera envoyé directement à l'utilisateur par email.");
+      flashError("Le motif du refus est obligatoire : la notification email sera mise en file après l’enregistrement.");
       return;
     }
     setBusyId(doc.id);
-    const result = await reviewAdminKyc(doc, "needs_correction", rejectComment);
+    const decision = doc.source === "legacy" ? "rejected" : "needs_correction";
+    const result = await reviewAdminKyc(doc, decision, rejectComment);
     setBusyId(null);
     setRejectingId(null);
     setRejectComment("");
     if (!result.success) { flashError(result.error ?? "Échec du refus."); return; }
-    flashSuccess(`Correction demandée pour le dossier ${doc.requested_role === "seller" ? "vendeur" : "coursier"}.`);
+    flashSuccess(doc.source === "legacy"
+      ? `Dossier historique ${doc.requested_role === "seller" ? "vendeur" : "coursier"} refusé. La notification email est mise en file.`
+      : `Correction demandée pour le dossier ${doc.requested_role === "seller" ? "vendeur" : "coursier"}. La notification email est mise en file.`);
     refresh();
   }
 
   async function handleShopStatus(shop: Shop, status: Shop["status"]) {
+    const reason = status === "rejected" || status === "suspended"
+      ? window.prompt(status === "rejected" ? "Motif obligatoire du rejet de la boutique :" : "Motif obligatoire de la suspension de la boutique :")?.trim()
+      : undefined;
+    if ((status === "rejected" || status === "suspended") && !reason) return;
     setBusyId(shop.id);
-    const ok = await setShopStatus(shop.id, status);
+    const result = await setShopStatus(shop.id, shop.status, status, reason);
     setBusyId(null);
-    if (!ok) { flashError(`Échec de la mise à jour du statut de "${shop.name}".`); return; }
+    if (!result.success) { flashError(result.error ?? `Échec de la mise à jour du statut de "${shop.name}".`); refresh(); return; }
     flashSuccess(`Statut de "${shop.name}" mis à jour.`);
     refresh();
   }
@@ -157,16 +164,8 @@ export default function AdminDashboard({ tab }: Props) {
     setRejectingProductId(null);
     setRejectProductComment("");
     if (!result.success) { flashError(result.error ?? "Échec du rejet produit."); return; }
-    flashSuccess("Produit refusé et note envoyée par email depuis contact@alliancecolis.com.");
-    refresh();
-  }
-
-  async function handleSetRole(profile: Profile, role: UserRole) {
-    setBusyId(profile.id);
-    const ok = await adminSetRole(profile.id, role);
-    setBusyId(null);
-    if (!ok) { flashError(`Échec de la mise à jour du rôle de "${profile.full_name}".`); return; }
-    flashSuccess(`Rôle de "${profile.full_name}" mis à jour.`);
+    if (result.emailSent) flashSuccess("Produit refusé et email transmis au propriétaire.");
+    else flashError("Produit refusé, mais l’email n’est pas confirmé. Contactez le propriétaire par la procédure manuelle.");
     refresh();
   }
 
@@ -260,7 +259,7 @@ export default function AdminDashboard({ tab }: Props) {
               <p className="ac-text-sm ac-mb-8">{doc.source === "legacy" ? "1 pièce" : `${doc.documents?.length ?? 0} pièce(s)`} · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
               <div className="ac-flex ac-gap-8 ac-flex-wrap">{doc.source === "legacy" ? <a className="ac-badge ac-badge--neutral" href={doc.legacyDocument.document_url} target="_blank" rel="noreferrer">Voir {doc.legacyDocument.document_type} ↗</a> : (doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
               {rejectingId === doc.id ? (
-                <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : il sera envoyé à l'utilisateur par email" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Refuser et envoyer l'email</button></div></div>
+                <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : la notification email sera mise en file" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Enregistrer le refus</button></div></div>
               ) : (
                 <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>{doc.source === "legacy" ? "Refuser" : "Demander une correction"}</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
               )}
@@ -273,7 +272,17 @@ export default function AdminDashboard({ tab }: Props) {
 
       {!loading && tab === "products" && <div className="ac-list">{products.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📦</div><div className="ac-empty__title">Aucun produit en attente</div></div>}{products.map((product) => <div key={product.id} className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-mb-8"><div><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {product.shops?.name}</span></div>{rejectingProductId !== product.id && <div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === product.id} onClick={() => setRejectingProductId(product.id)}>Refuser</button><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === product.id} onClick={() => handleApproveProduct(product)}>Valider</button></div>}</div>{rejectingProductId === product.id && <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Note obligatoire : elle sera envoyée au propriétaire par email" value={rejectProductComment} onChange={(e) => setRejectProductComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => { setRejectingProductId(null); setRejectProductComment(""); }}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === product.id || !rejectProductComment.trim()} onClick={() => handleRejectProduct(product)}>Refuser et envoyer l'email</button></div></div>}</div>)}</div>}
 
-      {!loading && tab === "users" && <div className="ac-list">{profiles.map((profile) => <div key={profile.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{profile.full_name}</span><span className="ac-row__meta">{profile.email} · {profile.phone}</span></div><select className="ac-select" value={profile.roles.find((role) => role !== "customer") ?? "customer"} disabled={busyId === profile.id} onChange={(e) => handleSetRole(profile, e.target.value as UserRole)}><option value="customer">Client</option><option value="seller_pending">Vendeur (en attente)</option><option value="seller">Vendeur</option><option value="courier_pending">Coursier (en attente)</option><option value="courier">Coursier</option><option value="admin">Admin</option></select></div>)}</div>}
+      {!loading && tab === "users" && <div className="ac-list">
+        <div className="ac-alert ac-alert--info">Les rôles vendeur et coursier sont attribués exclusivement par la décision KYC enregistrée.</div>
+        {profiles.map((profile) => <div key={profile.id} className="ac-row">
+          <div className="ac-row__main">
+            <span className="ac-row__title">{profile.full_name}</span>
+            <span className="ac-row__meta">{profile.email} · {profile.phone}</span>
+            <span className="ac-row__meta">Rôles : {profile.roles.join(", ") || "aucun"}</span>
+          </div>
+          <span className={`ac-badge ${profile.is_active ? "ac-badge--success" : "ac-badge--neutral"}`}>{profile.is_active ? "Actif" : "Désactivé"}</span>
+        </div>)}
+      </div>}
 
       {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleAutoDispatch(delivery)}>Proposer au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.full_name}</option>)}</select></>}</div></div>)}</div>}
 

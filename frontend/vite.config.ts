@@ -1,22 +1,24 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// Les routes métier sont chargées à la demande dans l’application. Le
-// fractionnement natif de Vite est conservé afin de ne pas précharger les
-// bibliothèques lourdes (cartographie, scanner) sur chaque page.
+const configuredHosts = (value: string | undefined) =>
+  value?.split(',').map((host) => host.trim()).filter(Boolean) ?? []
+
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Nécessaire pour GitHub Codespaces / Docker / accès réseau distant :
-    // sans "host: true", Vite n'écoute que sur localhost et le port forwarding
-    // de Codespaces ne peut rien afficher (page blanche / "connection refused").
-    host: true,
-    allowedHosts: true,
+    // Pas d’exposition réseau ni de confiance aveugle au Host header par défaut.
+    // Pour un tunnel autorisé, définir VITE_DEV_HOST=0.0.0.0 et une liste
+    // exacte VITE_DEV_ALLOWED_HOSTS séparée par des virgules.
+    host: process.env.VITE_DEV_HOST ?? '127.0.0.1',
+    allowedHosts: configuredHosts(process.env.VITE_DEV_ALLOWED_HOSTS),
     port: 5173,
     strictPort: true,
   },
   preview: {
-    host: true,
+    host: process.env.VITE_PREVIEW_HOST ?? '127.0.0.1',
+    allowedHosts: configuredHosts(process.env.VITE_PREVIEW_ALLOWED_HOSTS),
     port: 4173,
+    strictPort: true,
   },
 })

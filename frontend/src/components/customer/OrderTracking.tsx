@@ -141,7 +141,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   }
 
   if (selected) {
-    const paymentInProgress = ["pending", "processing"].includes(selectedPayment?.status ?? "");
+    const paymentInProgress = ["pending", "processing", "reconciliation_pending"].includes(selectedPayment?.status ?? "");
     const canShowPayment = ["payment_pending", "pending"].includes(selected.status) && selectedPayment?.status !== "paid" && !paymentInProgress;
     // L’annulation est volontairement masquée dès qu’un enregistrement de paiement
     // existe. Le RPC reste l’autorité finale en cas d’état obsolète ou ambigu.
@@ -164,7 +164,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
         {actionError && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">{actionError}</div>}
         {actionNotice && <div className="ac-alert ac-alert--success ac-mb-8" role="status">{actionNotice}</div>}
-        {selectedPayment?.status === "failed" && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">Échec du paiement. Vous pouvez réessayer depuis cette commande.</div>}
+        {selectedPayment?.status === "failed" && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">Cette tentative est marquée en échec. Une nouvelle tentative ne sera proposée qu’après vérification du statut fournisseur.</div>}
 
         {(canShowPayment || canShowCancel) && (
           <div className="ac-card ac-card--pad ac-mb-8">
@@ -180,7 +180,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
           </div>
         )}
 
-        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement.</div>}
+        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">{selectedPayment?.status === "reconciliation_pending" ? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement; le suivi reste bloqué jusqu’au rapprochement." : "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}
