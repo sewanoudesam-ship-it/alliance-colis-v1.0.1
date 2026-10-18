@@ -17,25 +17,25 @@ export async function getKycOverview(userId: string): Promise<KycOverview> {
 export async function getLatestKycCase(userId: string, target: KycTarget): Promise<KycCase | null> {
   const { data, error } = await supabase.from("kyc_cases").select("*, documents:kyc_case_documents(*)").eq("user_id", userId).eq("requested_role", target).order("created_at", { ascending: false }).limit(1).maybeSingle();
   if (error) throw new Error(error.message);
-  return (data as KycCase | null) ?? null;
+  const latest = (data as KycCase | null) ?? null;
+  return latest?.status === "rejected" ? null : latest;
 }
 
-export async function createKycDraft(userId: string, target: KycTarget): Promise<KycCase> {
-  const existing = await getLatestKycCase(userId, target);
-  if (existing) return existing;
-  const { data, error } = await supabase.from("kyc_cases").insert({ user_id: userId, requested_role: target, status: "draft" }).select("*").single();
+export async function createKycDraft(_userId: string, target: KycTarget): Promise<KycCase> {
+  const { data, error } = await supabase.rpc("create_kyc_case_draft", { p_requested_role: target });
   if (error) throw new Error(error.message);
+  if (!data) throw new Error("KYC_DRAFT_NOT_CONFIRMED");
   return data as KycCase;
 }
 
 export async function updateKycCase(caseId: string, fields: Partial<Pick<KycCase, "vehicle_type" | "residence_area" | "emergency_contact_name" | "emergency_contact_relation" | "emergency_contact_phone" | "shop_commune" | "shop_neighborhood" | "shop_address" | "shop_employee_count">>): Promise<boolean> {
-  const { error } = await supabase.from("kyc_cases").update(fields).eq("id", caseId);
-  return !error;
+  const { data, error } = await supabase.from("kyc_cases").update(fields).eq("id", caseId).select("id").maybeSingle();
+  return !error && Boolean(data?.id);
 }
 
 export async function addKycDocument(caseId: string, documentType: string, filePath: string): Promise<boolean> {
   const { data: latest } = await supabase.from("kyc_case_documents").select("version").eq("case_id", caseId).eq("document_type", documentType).order("version", { ascending: false }).limit(1).maybeSingle();
-  const { error } = await supabase.from("kyc_case_documents").insert({ case_id: caseId, document_type: documentType, file_path: filePath, status: "submitted", version: ((latest as { version?: number } | null)?.version ?? 0) + 1 });
+  const { error } = await supabase.from("kyc_case_documents").insert({ case_id: caseId, document_type: documentType, file_path: filePath, version: ((latest as { version?: number } | null)?.version ?? 0) + 1 });
   return !error;
 }
 
@@ -80,15 +80,20 @@ export async function reviewKycCase(caseId: string, decision: "approved" | "need
   if (error) return { success: false, error: error.message };
   // L'enregistrement de la décision reste acquis même si Resend est temporairement indisponible.
   // Le worker reprend alors les lignes pending lors de sa prochaine exécution.
-  const { error: dispatchError } = await supabase.functions.invoke("send-kyc-status-email", { body: { source: "admin_review" } });
-  if (dispatchError) console.warn("reviewKycCase: email worker deferred", dispatchError.message);
+  await dispatchKycStatusEmail();
   return { success: true };
+}
+
+async function dispatchKycStatusEmail() {
+  const { error } = await supabase.functions.invoke("send-kyc-status-email", { body: { source: "admin_review" } });
+  if (error) console.warn("dispatchKycStatusEmail: worker deferred", error.message);
 }
 
 export async function reviewAdminKyc(item: AdminKycItem, decision: "approved" | "needs_correction" | "rejected", reason?: string): Promise<{ success: boolean; error?: string }> {
   if (item.source === "case") return reviewKycCase(item.id, decision, reason);
   if (decision === "approved") return approveKyc(item.legacyDocument);
-  return rejectKyc(item.legacyDocument, reason ?? "Document non conforme.");
+  if (decision === "rejected") return rejectKyc(item.legacyDocument, reason ?? "Document non conforme.");
+  return { success: false, error: "KYC_LEGACY_CORRECTION_NOT_SUPPORTED" };
 }
 
 // Compatibilité avec les anciens composants administratifs pendant la migration.
@@ -98,11 +103,6 @@ export async function getLatestKyc(userId: string, target: KycTarget): Promise<K
   return (data as KycDocument | null) ?? null;
 }
 
-export async function submitKyc(payload: { user_id: string; target: KycTarget; document_type: string; document_url: string }): Promise<{ success: boolean; error?: string }> {
-  const { error } = await supabase.from("kyc_documents").insert({ user_id: payload.user_id, requested_role: payload.target, document_type: payload.document_type, document_url: payload.document_url, status: "pending" });
-  return error ? { success: false, error: error.message } : { success: true };
-}
-
 export async function listKyc(status: KycStatus = "pending"): Promise<KycDocument[]> {
   const { data, error } = await supabase.from("kyc_documents").select("*").eq("status", status).order("created_at", { ascending: true }).limit(100);
   if (error) throw new Error(error.message);
@@ -110,14 +110,18 @@ export async function listKyc(status: KycStatus = "pending"): Promise<KycDocumen
 }
 
 export async function approveKyc(doc: KycDocument): Promise<{ success: boolean; error?: string }> {
-  const { data: authData } = await supabase.auth.getUser();
-  const { error } = await supabase.from("kyc_documents").update({ status: "approved", reviewed_by: authData.user?.id ?? null, reviewed_at: new Date().toISOString() }).eq("id", doc.id).eq("status", "pending");
-  return error ? { success: false, error: error.message } : { success: true };
+  const { data, error } = await supabase.rpc("review_legacy_kyc_document", { p_document_id: doc.id, p_decision: "approved", p_reason: null });
+  if (error) return { success: false, error: error.message };
+  if (!data?.id) return { success: false, error: "KYC_DECISION_NOT_CONFIRMED" };
+  await dispatchKycStatusEmail();
+  return { success: true };
 }
 
 export async function rejectKyc(doc: KycDocument, comment: string): Promise<{ success: boolean; error?: string }> {
-  const { data, error } = await supabase.functions.invoke("reject-kyc-and-notify", { body: { document_id: doc.id, reason: comment.trim() } });
-  if (error || !data?.success) return { success: false, error: error?.message ?? "Le refus n'a pas été enregistré." };
+  const { data, error } = await supabase.rpc("review_legacy_kyc_document", { p_document_id: doc.id, p_decision: "rejected", p_reason: comment.trim() });
+  if (error) return { success: false, error: error.message };
+  if (!data?.id) return { success: false, error: "KYC_DECISION_NOT_CONFIRMED" };
+  await dispatchKycStatusEmail();
   return { success: true };
 }
 

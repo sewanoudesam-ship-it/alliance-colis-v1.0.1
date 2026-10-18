@@ -93,8 +93,8 @@ Deno.serve(async (request) => {
   if (token !== workerToken) {
     const { data: authData, error: authError } = await adminClient.auth.getUser(token);
     if (authError || !authData.user) return json({ error: "invalid_authorization" }, 401);
-    const { data: profile } = await adminClient.from("profiles").select("roles").eq("id", authData.user.id).maybeSingle();
-    if (!profile?.roles?.includes("admin")) return json({ error: "administrator_required" }, 403);
+    const { data: profile } = await adminClient.from("profiles").select("roles,is_active").eq("id", authData.user.id).maybeSingle();
+    if (!profile?.is_active || !profile.roles?.includes("admin")) return json({ error: "administrator_required" }, 403);
   }
 
   const { data: pending, error: pendingError } = await adminClient.rpc("claim_pending_kyc_email_logs", { p_limit: 10 });
@@ -109,6 +109,9 @@ Deno.serve(async (request) => {
     const { data: kycCase } = notification?.reference_id
       ? await adminClient.from("kyc_cases").select("requested_role, status").eq("id", notification.reference_id).maybeSingle() as { data: KycCase | null }
       : { data: null as KycCase | null };
+    const { data: legacyKyc } = notification?.reference_id && !kycCase
+      ? await adminClient.from("kyc_documents").select("requested_role, status").eq("id", notification.reference_id).maybeSingle() as { data: KycCase | null }
+      : { data: null as KycCase | null };
     const email = recipient?.email?.trim();
     if (!email) {
       await adminClient.from("notification_logs").update({ status: "failed", error_message: "recipient_email_missing", locked_at: null }).eq("id", item.id);
@@ -118,8 +121,8 @@ Deno.serve(async (request) => {
 
     const content = buildEmailContent(
       recipient?.full_name?.trim() || "Bonjour",
-      kycCase?.requested_role ?? "courier",
-      kycCase?.status,
+      kycCase?.requested_role ?? legacyKyc?.requested_role ?? "courier",
+      kycCase?.status ?? (legacyKyc?.status === "pending" ? "under_review" : legacyKyc?.status),
       notification?.message?.trim() ?? "",
     );
     const response = await fetch("https://api.resend.com/emails", {

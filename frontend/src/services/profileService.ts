@@ -38,29 +38,36 @@ export async function requestRoleUpgrade(userId: string, target: KycTarget): Pro
   const roles = (profile?.roles ?? []) as UserRole[];
   const activeRole = target === "seller" ? "seller" : "courier";
   const incompatibleRole = target === "seller" ? "courier" : "seller";
+  const incompatiblePendingRole = target === "seller" ? "courier_pending" : "seller_pending";
   if (roles.includes(activeRole)) {
     return { success: false, target, status: "approved", error: `Votre compte possède déjà le rôle ${target === "seller" ? "vendeur" : "coursier"}.` };
   }
-  if (roles.includes(incompatibleRole)) {
+  if (roles.includes(incompatibleRole) || roles.includes(incompatiblePendingRole)) {
     return { success: false, target, error: "Les rôles vendeur et coursier sont incompatibles pour la V1." };
   }
 
-  const { data: existing, error } = await supabase
-    .from("kyc_documents")
-    .select("status")
-    .eq("user_id", userId)
-    .eq("requested_role", target)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const [modernResult, legacyResult] = await Promise.all([
+    supabase.from("kyc_cases").select("status").eq("user_id", userId).eq("requested_role", target).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("kyc_documents").select("status").eq("user_id", userId).eq("requested_role", target).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  if (modernResult.error || legacyResult.error) {
+    const message = modernResult.error?.message ?? legacyResult.error?.message;
+    return { success: false, error: `Impossible de vérifier votre demande KYC : ${message}` };
+  }
 
-  if (error) return { success: false, error: `Impossible de vérifier votre demande KYC : ${error.message}` };
-  if (!existing) return { success: true, target, status: "none" };
-
-  const status = existing.status as RoleUpgradeResult["status"];
-  if (status === "pending") return { success: true, target, status: "pending" };
-  if (status === "approved") return { success: true, target, status: "approved" };
-  return { success: true, target, status: "rejected" };
+  const modernStatus = modernResult.data?.status as string | undefined;
+  const legacyStatus = legacyResult.data?.status as string | undefined;
+  if (legacyStatus === "pending") return { success: false, target, status: "pending", error: "Un dossier historique est déjà en cours d’examen. N’envoyez pas de nouvelle demande." };
+  if (modernStatus === "approved" || legacyStatus === "approved") {
+    return { success: false, target, status: "approved", error: "Un dossier KYC est marqué approuvé, mais le rôle correspondant n’est pas actif. Contactez l’administration pour réconciliation." };
+  }
+  if (modernStatus === "submitted" || modernStatus === "under_review" || modernStatus === "needs_correction" || legacyStatus === "pending") {
+    return { success: true, target, status: "pending" };
+  }
+  if (modernStatus === "rejected" || legacyStatus === "rejected") return { success: true, target, status: "rejected" };
+  // Un statut moderne inconnu n’autorise pas l’ouverture d’une seconde demande.
+  if (modernStatus && modernStatus !== "draft") return { success: true, target, status: "pending" };
+  return { success: true, target, status: "none" };
 }
 
 export async function listProfiles(role?: UserRole): Promise<Profile[]> {
@@ -72,19 +79,6 @@ export async function listProfiles(role?: UserRole): Promise<Profile[]> {
     throw new Error(error.message);
   }
   return (data ?? []) as Profile[];
-}
-
-/** Admin : remplace l'ensemble des rôles par un tableau conforme au contrat. */
-export async function adminSetRole(userId: string, role: UserRole): Promise<boolean> {
-  const { error } = await supabase.rpc("admin_set_profile_role", {
-    p_user_id: userId,
-    p_role: role,
-  });
-  if (error) {
-    console.error("adminSetRole:", error.message);
-    return false;
-  }
-  return true;
 }
 
 export async function updateAvatar(userId: string, avatarUrl: string): Promise<{ success: boolean; error?: string }> {
