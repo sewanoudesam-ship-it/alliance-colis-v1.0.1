@@ -58,7 +58,6 @@ export async function createShop(payload: {
     
     name: payload.name,
     
-    status: "pending",
     
   };
   
@@ -132,20 +131,27 @@ export async function listFeaturedShops(): Promise<Shop[]> {
   return (data ?? []) as Shop[];
 }
 
-export async function setShopStatus(shopId: string, status: ShopStatus): Promise<boolean> {
-  
-  const { error } = await supabase.from("shops").update({ status }).eq("id", shopId);
-  
-  if (error) {
-    
-    console.error("setShopStatus:", error.message);
-    
-    return false;
-    
+export async function setShopStatus(shopId: string, expectedStatus: ShopStatus, status: ShopStatus, reason?: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("admin_transition_shop_status", {
+    p_shop_id: shopId,
+    p_expected_status: expectedStatus,
+    p_new_status: status,
+    p_reason: reason?.trim() || null,
+  });
+  if (error || !data) {
+    console.error("setShopStatus:", error?.message ?? "no row returned");
+    const code = error?.message ?? "";
+    const messages: Record<string, string> = {
+      admin_required: "Cette opération est réservée à un administrateur actif.",
+      shop_status_conflict: "Le statut de la boutique a changé. Actualisez la page avant de réessayer.",
+      shop_transition_not_allowed: "Cette transition de statut n’est pas autorisée.",
+      shop_transition_reason_required: "Un motif est requis pour un rejet ou une suspension.",
+      shop_not_found: "La boutique n’existe plus ou n’est pas accessible.",
+    };
+    const known = Object.entries(messages).find(([key]) => code.includes(key));
+    return { success: false, error: known?.[1] ?? "Le changement de statut n’a pas été confirmé." };
   }
-  
-  return true;
-  
+  return { success: true };
 }
 
 
