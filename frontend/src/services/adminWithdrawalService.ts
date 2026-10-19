@@ -56,8 +56,15 @@ async function edgeErrorMessage(error: unknown): Promise<string> {
 export async function launchFeexPayPayout(
   requestId: string,
 ): Promise<{ ok: boolean; error?: string; status?: string }> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (sessionError || !accessToken) {
+    return { ok: false, error: "admin_session_required" };
+  }
+
   const { data, error } = await supabase.functions.invoke("feexpay-create-payout", {
     body: { request_id: requestId },
+    headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (error) return { ok: false, error: await edgeErrorMessage(error) };
   const status = typeof data?.status === "string"
