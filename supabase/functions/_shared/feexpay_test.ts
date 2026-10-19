@@ -35,12 +35,14 @@ Deno.test("valide l’hôte FeexPay selon la clé et l’environnement", () => {
     "the official production host must be accepted",
   );
 
-  for (const [key, baseUrl, environment] of [
-    ["test_key_sandbox", "https://api-v2.feexpay.me", undefined],
-    ["live_key_production", "https://sandbox-api.feexpay.me", undefined],
-    ["live_key_production", "https://attacker.example", undefined],
-    ["test_key_sandbox", "https://sandbox-api.feexpay.me", "production"],
-  ] as const) {
+  for (
+    const [key, baseUrl, environment] of [
+      ["test_key_sandbox", "https://api-v2.feexpay.me", undefined],
+      ["live_key_production", "https://sandbox-api.feexpay.me", undefined],
+      ["live_key_production", "https://attacker.example", undefined],
+      ["test_key_sandbox", "https://sandbox-api.feexpay.me", "production"],
+    ] as const
+  ) {
     let rejected = false;
     try {
       resolveProviderBaseUrlFromApiKey(key, baseUrl, environment);
