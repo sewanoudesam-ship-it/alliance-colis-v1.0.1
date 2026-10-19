@@ -41,8 +41,8 @@ jobs:
       - name: Format and lint FeexPay guards
         working-directory: .
         run: |
-          deno fmt --check supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts
-          deno lint supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts
+          deno fmt --check supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/feexpay-create-payout/index.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/index.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts
+          deno lint supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts
 
       - name: Type-check modified Edge Functions
         working-directory: .
@@ -51,6 +51,8 @@ jobs:
           supabase/functions/feexpay-create-payment/index.ts
           supabase/functions/feexpay-create-delivery-payment/index.ts
           supabase/functions/feexpay-webhook/index.ts
+          supabase/functions/feexpay-create-payout/index.ts
+          supabase/functions/feexpay-payout-webhook/index.ts
           supabase/functions/reject-kyc-and-notify/index.ts
           supabase/functions/reject-product-and-notify/index.ts
           supabase/functions/send-kyc-status-email/index.ts

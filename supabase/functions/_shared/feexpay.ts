@@ -3,6 +3,11 @@ export type ProviderSnapshot = {
   status?: unknown;
   amount?: unknown;
   callback_info?: unknown;
+  phoneNumber?: unknown;
+  phone_number?: unknown;
+  phone?: unknown;
+  reason?: unknown;
+  responsemsg?: unknown;
 };
 
 export type ProviderStatusCheck =
@@ -20,6 +25,26 @@ export type ProviderStatusCheck =
       | "provider_status_invalid"
       | "provider_reference_mismatch"
       | "provider_amount_mismatch"
+      | "provider_callback_mismatch";
+  };
+
+export type ProviderPayoutStatusCheck =
+  | {
+    valid: true;
+    status: string;
+    amount: number;
+    reference: string;
+    phone: string;
+    snapshot: ProviderSnapshot;
+  }
+  | {
+    valid: false;
+    reason:
+      | "provider_status_unavailable"
+      | "provider_status_invalid"
+      | "provider_reference_mismatch"
+      | "provider_amount_mismatch"
+      | "provider_phone_mismatch"
       | "provider_callback_mismatch";
   };
 
@@ -94,4 +119,126 @@ export async function fetchVerifiedProviderStatus(
     reference,
     callbackInfo: snapshot.callback_info,
   };
+}
+
+export function normalizeCIPayoutPhone(value: unknown): string | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const digits = String(value).replace(/\D/g, "");
+  if (/^225(01|05|07)[0-9]{8}$/.test(digits)) return digits;
+  if (/^(01|05|07)[0-9]{8}$/.test(digits)) return `225${digits}`;
+  return null;
+}
+
+export function toFeexPayCIPayoutPhone(value: unknown): string | null {
+  return normalizeCIPayoutPhone(value);
+}
+
+export async function fetchVerifiedPayoutStatus(
+  apiKey: string,
+  baseUrl: string,
+  reference: string,
+  expectedAmount: number,
+  expectedPhone: string,
+  expectedCallbackInfo?: string,
+): Promise<ProviderPayoutStatusCheck> {
+  let response: Response;
+  try {
+    response = await fetch(
+      `${baseUrl}/api/payouts/status/public/${encodeURIComponent(reference)}`,
+      {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(12000),
+      },
+    );
+  } catch {
+    return { valid: false, reason: "provider_status_unavailable" };
+  }
+  if (!response.ok) {
+    return { valid: false, reason: "provider_status_unavailable" };
+  }
+
+  let snapshot: ProviderSnapshot;
+  try {
+    snapshot = await response.json() as ProviderSnapshot;
+  } catch {
+    return { valid: false, reason: "provider_status_invalid" };
+  }
+
+  if (
+    typeof snapshot.reference !== "string" || snapshot.reference !== reference
+  ) {
+    return { valid: false, reason: "provider_reference_mismatch" };
+  }
+  const amount = Number(snapshot.amount);
+  if (!Number.isSafeInteger(amount) || amount !== expectedAmount) {
+    return { valid: false, reason: "provider_amount_mismatch" };
+  }
+
+  const providerPhone = normalizeCIPayoutPhone(
+    snapshot.phoneNumber ?? snapshot.phone_number ?? snapshot.phone,
+  );
+  const normalizedExpectedPhone = normalizeCIPayoutPhone(expectedPhone);
+  if (
+    !providerPhone || !normalizedExpectedPhone ||
+    providerPhone !== normalizedExpectedPhone
+  ) {
+    return { valid: false, reason: "provider_phone_mismatch" };
+  }
+  if (
+    expectedCallbackInfo && snapshot.callback_info !== undefined &&
+    snapshot.callback_info !== null &&
+    (typeof snapshot.callback_info !== "string" ||
+      snapshot.callback_info !== expectedCallbackInfo)
+  ) {
+    return { valid: false, reason: "provider_callback_mismatch" };
+  }
+
+  return {
+    valid: true,
+    status: normalizeProviderStatus(snapshot.status),
+    amount,
+    reference,
+    phone: providerPhone,
+    snapshot,
+  };
+}
+
+export function resolveProviderBaseUrl(
+  environmentValue: string | undefined,
+  configuredValue: string | undefined,
+): string {
+  const environment = environmentValue?.trim().toLowerCase();
+  const configured = configuredValue?.trim();
+  if (environment !== "sandbox" && environment !== "production") {
+    throw new Error("feexpay_environment_required");
+  }
+  if (!configured) throw new Error("feexpay_base_url_required");
+
+  let parsed: URL;
+  try {
+    parsed = new URL(configured);
+  } catch {
+    throw new Error("feexpay_base_url_invalid");
+  }
+  if (
+    parsed.protocol !== "https:" || parsed.username || parsed.password ||
+    parsed.search || parsed.hash || !["", "/"].includes(parsed.pathname)
+  ) {
+    throw new Error("feexpay_base_url_invalid");
+  }
+
+  const expectedHost = environment === "sandbox"
+    ? "sandbox-api.feexpay.me"
+    : "api-v2.feexpay.me";
+  if (parsed.hostname.toLowerCase() !== expectedHost) {
+    throw new Error("feexpay_environment_mismatch");
+  }
+  return parsed.origin;
+}
+
+export function providerBaseUrl(): string {
+  return resolveProviderBaseUrl(
+    Deno.env.get("FEEXPAY_ENVIRONMENT"),
+    Deno.env.get("FEEXPAY_BASE_URL"),
+  );
 }

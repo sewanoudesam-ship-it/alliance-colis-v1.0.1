@@ -23,20 +23,47 @@ export async function listAdminWithdrawals(status = "all"): Promise<AdminWithdra
   return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount ?? 0) })) as AdminWithdrawal[];
 }
 
-export async function reviewAdminWithdrawal(id: string, status: "processing" | "paid" | "rejected" | "failed", reason?: string, providerReference?: string): Promise<{ ok: boolean; error?: string }> {
+export async function reviewAdminWithdrawal(
+  id: string,
+  status: "processing" | "rejected",
+  reason?: string,
+): Promise<{ ok: boolean; error?: string }> {
   const { error } = await supabase.rpc("review_wallet_withdrawal", {
     p_request_id: id,
     p_to_status: status,
     p_reason: reason || null,
-    p_provider_reference: providerReference || null,
+    p_provider_reference: null,
   });
   return error ? { ok: false, error: error.message } : { ok: true };
 }
 
-export async function launchFeexPayPayout(requestId: string): Promise<{ ok: boolean; error?: string; status?: string }> {
+async function edgeErrorMessage(error: unknown): Promise<string> {
+  const context = (error as { context?: unknown } | null)?.context;
+  if (context instanceof Response) {
+    try {
+      const payload: unknown = await context.clone().json();
+      if (payload && typeof payload === "object" && "error" in payload) {
+        const message = (payload as { error?: unknown }).error;
+        if (typeof message === "string") return message;
+      }
+    } catch {
+      // Fall through to the Supabase Functions error message.
+    }
+  }
+  return error instanceof Error ? error.message : "payout_request_failed";
+}
+
+export async function launchFeexPayPayout(
+  requestId: string,
+): Promise<{ ok: boolean; error?: string; status?: string }> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-payout", {
     body: { request_id: requestId },
   });
-  if (error) return { ok: false, error: error.message };
-  return { ok: true, status: typeof data?.status === "string" ? data.status : undefined };
+  if (error) return { ok: false, error: await edgeErrorMessage(error) };
+  const status = typeof data?.status === "string"
+    ? data.status
+    : typeof data?.result?.status === "string"
+    ? data.result.status
+    : undefined;
+  return { ok: true, status };
 }
