@@ -5,12 +5,11 @@
 --   livraison : coursier 81 %, Alliance Colis = solde restant (19 % à l’arrondi) ;
 --   disponibilité : coursier +10 min, vendeur +24 h après confirmation réussie.
 --
--- Une vente vendeur = une commande DISTINCT liée à la boutique, au statut
--- delivered/completed. Pour le calcul de la vente en cours, l’ordre de livraison
--- actuel est compté une fois même si la commande n’a pas encore atteint un statut
--- terminal. Les commandes pending, payment_pending, cancelled ou refunded sont
--- exclues. Aucun wallet, paiement, mouvement, payout programmé, commande,
--- livraison, compteur ou transaction historique n’est recalculé ni réécrit.
+-- Une vente vendeur = une commande DISTINCT liée à la boutique qui possède une
+-- livraison confirmée (status='delivered', completed=true, confirmed_at renseigné).
+-- Le trigger AFTER voit la livraison courante; plusieurs livraisons d’une même
+-- commande ne comptent qu’une fois. Aucun wallet, paiement, mouvement, payout
+-- programmé, commande, livraison, compteur ou transaction historique n’est réécrit.
 
 BEGIN;
 
@@ -262,38 +261,16 @@ BEGIN
       CONTINUE;
     END IF;
 
-    SELECT count(DISTINCT o.id)::integer
+    -- Compter des commandes, pas des lignes de livraison : une commande reste
+    -- une seule vente même si elle comporte plusieurs livraisons.
+    SELECT count(DISTINCT d.order_id)::integer
       INTO v_sales_count
-    FROM public.order_items AS oi
-    JOIN public.orders AS o ON o.id = oi.order_id
+    FROM public.deliveries AS d
+    JOIN public.order_items AS oi ON oi.order_id = d.order_id
     WHERE oi.shop_id = v_shop.shop_id
-      AND o.status::text IN ('delivered', 'completed');
-
-    -- Inclure la vente en cours si le statut de la commande n’a pas encore été
-    -- avancé vers delivered/completed. Les commandes non payées, annulées ou
-    -- remboursées échouent volontairement au lieu d’obtenir un taux par défaut.
-    IF NOT EXISTS (
-      SELECT 1
-      FROM public.order_items AS oi
-      JOIN public.orders AS o ON o.id = oi.order_id
-      WHERE oi.shop_id = v_shop.shop_id
-        AND oi.order_id = NEW.order_id
-        AND o.status::text IN ('delivered', 'completed')
-    ) THEN
-      IF EXISTS (
-        SELECT 1
-        FROM public.orders AS o
-        WHERE o.id = NEW.order_id
-          AND o.status::text IN (
-            'paid', 'preparing', 'waiting_courier', 'courier_assigned',
-            'picked_up', 'in_delivery'
-          )
-      ) THEN
-        v_sales_count := v_sales_count + 1;
-      ELSE
-        RAISE EXCEPTION 'seller_payout_order_not_eligible';
-      END IF;
-    END IF;
+      AND d.status = 'delivered'::public.delivery_status
+      AND d.completed IS TRUE
+      AND d.confirmed_at IS NOT NULL;
 
     v_rate := public.get_seller_commission_rate(v_sales_count);
     v_seller_amount := pg_catalog.round(v_shop.gross_amount * (1 - v_rate / 100), 2);

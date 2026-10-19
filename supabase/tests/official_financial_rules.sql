@@ -90,8 +90,10 @@ BEGIN
      OR pg_catalog.strpos(v_schedule_definition, '10 minutes') = 0
      OR pg_catalog.strpos(v_schedule_definition, '24 hours') = 0
      OR pg_catalog.strpos(v_schedule_definition, 'v_shop.commission_rate') > 0
-     OR pg_catalog.strpos(v_schedule_definition, 'seller_payout_order_not_eligible') = 0
-     OR pg_catalog.strpos(v_schedule_definition, '''delivered'', ''completed''') = 0 THEN
+     OR pg_catalog.strpos(v_schedule_definition, 'count(DISTINCT d.order_id)') = 0
+     OR pg_catalog.strpos(v_schedule_definition, 'd.status = ''delivered''::public.delivery_status') = 0
+     OR pg_catalog.strpos(v_schedule_definition, 'd.completed IS TRUE') = 0
+     OR pg_catalog.strpos(v_schedule_definition, 'd.confirmed_at IS NOT NULL') = 0 THEN
     RAISE EXCEPTION 'financial_rules_test_failed: deferred_payout_path_is_stale';
   END IF;
 END;
