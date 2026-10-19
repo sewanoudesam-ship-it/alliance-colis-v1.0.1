@@ -39,6 +39,67 @@ export function isProviderCancellation(status: string): boolean {
   return ["CANCELLED", "CANCELED"].includes(status);
 }
 
+export function resolveProviderBaseUrl(
+  environmentValue: string | undefined,
+  configuredValue: string | undefined,
+): string {
+  const environment = environmentValue?.trim().toLowerCase();
+  const configured = configuredValue?.trim();
+  if (environment !== "sandbox" && environment !== "production") {
+    throw new Error("feexpay_environment_required");
+  }
+  if (!configured) throw new Error("feexpay_base_url_required");
+
+  let parsed: URL;
+  try {
+    parsed = new URL(configured);
+  } catch {
+    throw new Error("feexpay_base_url_invalid");
+  }
+  if (
+    parsed.protocol !== "https:" || parsed.username || parsed.password ||
+    parsed.search || parsed.hash || !["", "/"].includes(parsed.pathname)
+  ) {
+    throw new Error("feexpay_base_url_invalid");
+  }
+
+  const expectedHost = environment === "sandbox"
+    ? "sandbox-api.feexpay.me"
+    : "api-v2.feexpay.me";
+  if (parsed.hostname.toLowerCase() !== expectedHost) {
+    throw new Error("feexpay_environment_mismatch");
+  }
+  return parsed.origin;
+}
+
+export function resolveProviderBaseUrlFromApiKey(
+  apiKey: string,
+  configuredValue: string | undefined,
+  environmentValue?: string,
+): string {
+  if (!apiKey.trim()) throw new Error("feexpay_api_key_required");
+
+  const inferredEnvironment = apiKey.startsWith("test_key_")
+    ? "sandbox"
+    : "production";
+  const configuredEnvironment = environmentValue?.trim().toLowerCase();
+  if (
+    configuredEnvironment &&
+    configuredEnvironment !== inferredEnvironment
+  ) {
+    throw new Error("feexpay_key_environment_mismatch");
+  }
+
+  const environment = configuredEnvironment ?? inferredEnvironment;
+  const defaultUrl = environment === "sandbox"
+    ? "https://sandbox-api.feexpay.me"
+    : "https://api-v2.feexpay.me";
+  return resolveProviderBaseUrl(
+    environment,
+    configuredValue?.trim() || defaultUrl,
+  );
+}
+
 export async function fetchVerifiedProviderStatus(
   apiKey: string,
   baseUrl: string,

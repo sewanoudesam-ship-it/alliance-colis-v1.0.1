@@ -10,6 +10,8 @@ import {
   resolveProviderBaseUrlFromApiKey,
   toFeexPayCIPayoutPhone,
 } from "./feexpay.ts";
+import { resolveProviderBaseUrlFromApiKey as resolvePaymentBaseUrl } from "../feexpay-create-payment/_shared/feexpay.ts";
+import { resolveProviderBaseUrlFromApiKey as resolveDeliveryBaseUrl } from "../feexpay-create-delivery-payment/_shared/feexpay.ts";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -50,6 +52,23 @@ Deno.test("valide l’hôte FeexPay selon la clé et l’environnement", () => {
       rejected = true;
     }
     assert(rejected, `must reject ${baseUrl} for ${key}`);
+  }
+});
+
+Deno.test("les paquets payin refusent les hôtes FeexPay hors allow-list", () => {
+  for (const resolveBaseUrl of [resolvePaymentBaseUrl, resolveDeliveryBaseUrl]) {
+    assert(
+      resolveBaseUrl("test_key_sandbox", undefined) ===
+        "https://sandbox-api.feexpay.me",
+      "packaged payin handlers must use the sandbox host for test keys",
+    );
+    let rejected = false;
+    try {
+      resolveBaseUrl("test_key_sandbox", "https://attacker.example");
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, "packaged payin handlers must reject unknown hosts");
   }
 });
 
