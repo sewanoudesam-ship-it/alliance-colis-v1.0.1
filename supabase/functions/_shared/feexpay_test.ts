@@ -56,7 +56,9 @@ Deno.test("valide l’hôte FeexPay selon la clé et l’environnement", () => {
 });
 
 Deno.test("les paquets payin refusent les hôtes FeexPay hors allow-list", () => {
-  for (const resolveBaseUrl of [resolvePaymentBaseUrl, resolveDeliveryBaseUrl]) {
+  for (
+    const resolveBaseUrl of [resolvePaymentBaseUrl, resolveDeliveryBaseUrl]
+  ) {
     assert(
       resolveBaseUrl("test_key_sandbox", undefined) ===
         "https://sandbox-api.feexpay.me",
