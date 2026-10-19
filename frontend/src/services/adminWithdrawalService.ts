@@ -32,3 +32,11 @@ export async function reviewAdminWithdrawal(id: string, status: "processing" | "
   });
   return error ? { ok: false, error: error.message } : { ok: true };
 }
+
+export async function launchFeexPayPayout(requestId: string): Promise<{ ok: boolean; error?: string; status?: string }> {
+  const { data, error } = await supabase.functions.invoke("feexpay-create-payout", {
+    body: { request_id: requestId },
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, status: typeof data?.status === "string" ? data.status : undefined };
+}

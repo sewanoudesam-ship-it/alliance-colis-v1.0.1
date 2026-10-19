@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatFCFA, formatDateShort } from "../../utils/format";
-import { listAdminWithdrawals, reviewAdminWithdrawal, type AdminWithdrawal } from "../../services/adminWithdrawalService";
+import { launchFeexPayPayout, listAdminWithdrawals, reviewAdminWithdrawal, type AdminWithdrawal } from "../../services/adminWithdrawalService";
 
 const NETWORK_LABELS: Record<string, string> = { moov: "Moov Money", mtn: "MTN Mobile Money", orange: "Orange Money", wave: "Wave" };
 const STATUS_LABELS: Record<AdminWithdrawal["status"], string> = { pending: "À traiter", processing: "En traitement", paid: "Payé", rejected: "Rejeté", failed: "Échec — clôturé" };
@@ -19,7 +19,7 @@ export default function AdminWithdrawals() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionId, setActionId] = useState<string | null>(null);
-  const [action, setAction] = useState<"processing" | "paid" | "rejected" | "failed" | null>(null);
+  const [action, setAction] = useState<"processing" | "launch" | "paid" | "rejected" | "failed" | null>(null);
   const [reason, setReason] = useState("");
   const [providerReference, setProviderReference] = useState("");
   const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
@@ -58,6 +58,14 @@ export default function AdminWithdrawals() {
 
   async function submitAction(item: AdminWithdrawal) {
     if (!action) return;
+    if (action === "launch") {
+      const result = await launchFeexPayPayout(item.id);
+      if (!result.ok) { setNotice({ type: "danger", text: errorLabel(result.error) }); return; }
+      setNotice({ type: "success", text: result.status === "reconciliation_pending" ? "Payout lancé ; confirmation FeexPay en attente." : "Payout lancé et contrôlé par FeexPay." });
+      cancelAction();
+      await refresh();
+      return;
+    }
     if ((action === "rejected" || action === "failed") && !reason.trim()) {
       setNotice({ type: "danger", text: "Le motif est obligatoire pour cette décision." });
       return;
@@ -125,10 +133,11 @@ export default function AdminWithdrawals() {
             </div>
             {item.rejection_reason && <div className="ac-alert ac-alert--warning ac-mt-8"><strong>Motif :</strong> {item.rejection_reason}</div>}
             {editing ? <div className="ac-admin-withdrawal-card__form">
-              <strong>{action === "paid" ? "Confirmer le paiement" : action === "processing" ? "Passer en traitement" : action === "rejected" ? "Rejeter la demande" : "Déclarer l’échec"}</strong>
+              <strong>{action === "launch" ? "Lancer le Payout FeexPay" : action === "paid" ? "Confirmer le paiement" : action === "processing" ? "Passer en traitement" : action === "rejected" ? "Rejeter la demande" : "Déclarer l’échec"}</strong>
               {(action === "rejected" || action === "failed") && <textarea className="ac-input" rows={3} placeholder="Motif obligatoire" value={reason} onChange={(event) => setReason(event.target.value)} />}
               {action === "paid" && <input className="ac-input" placeholder="Référence du prestataire obligatoire" value={providerReference} onChange={(event) => setProviderReference(event.target.value)} />}
               {action === "processing" && <p className="ac-text-sm">Le montant reste réservé. Le paiement ne sera pas considéré comme effectué avant la référence du prestataire.</p>}
+              {action === "launch" && <p className="ac-text-sm">L’appel Moov sera vérifié par le statut fournisseur. Une réponse inconnue reste en réconciliation, jamais en payé.</p>}
               <div className="ac-flex ac-gap-8">
                 <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => void submitAction(item)}>Confirmer</button>
                 <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={cancelAction}>Annuler</button>
@@ -139,6 +148,7 @@ export default function AdminWithdrawals() {
                 <button type="button" className="ac-btn ac-btn--danger ac-btn--sm" onClick={() => startAction(item, "rejected")}>Rejeter</button>
               </>}
               {item.status === "processing" && <>
+                <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "launch")}>Lancer Payout FeexPay</button>
                 <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "paid")}>Confirmer payé</button>
                 <button type="button" className="ac-btn ac-btn--danger ac-btn--sm" onClick={() => startAction(item, "failed")}>Déclarer échec</button>
               </>}
