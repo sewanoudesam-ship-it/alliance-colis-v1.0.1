@@ -11,7 +11,7 @@ FEEXPAY_ENVIRONMENT=sandbox
 FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me
 FEEXPAY_API_KEY=<clé privée Sandbox FeexPay>
 FEEXPAY_SHOP_ID=<Shop ID public du même compte Sandbox>
-FEEXPAY_NETWORK=moov_ci
+FEEXPAY_NETWORKS=mtn_ci,moov_ci,orange_ci,wave_ci
 ```
 
 `FEEXPAY_API_KEY` ne doit jamais être ajoutée au dépôt Git, au frontend, dans Cloudflare Pages ou dans un message. La clé doit être celle du tableau de bord **Sandbox** et doit commencer par le format de clé Sandbox attendu par FeexPay.
@@ -19,6 +19,8 @@ FEEXPAY_NETWORK=moov_ci
 Le `FEEXPAY_SHOP_ID` doit provenir du même compte FeexPay Sandbox que la clé. Une clé d’un compte et un Shop ID d’un autre compte provoquent des erreurs difficiles à interpréter.
 
 Le code utilise explicitement `FEEXPAY_BASE_URL` lorsqu’elle est définie. Cette variable est donc recommandée même si la détection automatique par préfixe de clé existe encore.
+
+`FEEXPAY_NETWORKS` est une liste séparée par des virgules. Les quatre valeurs doivent être écrites exactement ainsi : `mtn_ci,moov_ci,orange_ci,wave_ci`. Le frontend permet ensuite de sélectionner le réseau au moment du Payin. L’ancien secret singulier `FEEXPAY_NETWORK` reste accepté pour compatibilité, mais `FEEXPAY_NETWORKS` est prioritaire.
 
 ## 2. URLs à déclarer dans FeexPay Sandbox
 

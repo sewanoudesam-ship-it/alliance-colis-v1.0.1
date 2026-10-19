@@ -5,9 +5,15 @@ import {
   isProviderFailure,
   isProviderSuccess,
   normalizeProviderStatus,
-} from "../_shared/feexpay.ts";
+} from "./_shared/feexpay.ts";
 
 const ALLOWED_NETWORKS = new Set(["mtn_ci", "moov_ci", "orange_ci", "wave_ci"]);
+function configuredNetworks(): Set<string> | null {
+  const raw = Deno.env.get("FEEXPAY_NETWORKS")?.trim() || Deno.env.get("FEEXPAY_NETWORK")?.trim();
+  if (!raw) return new Set(ALLOWED_NETWORKS);
+  const values = raw.split(",").map((value) => value.trim()).filter(Boolean);
+  return values.length > 0 && values.every((value) => ALLOWED_NETWORKS.has(value)) ? new Set(values) : null;
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
   headers: {
@@ -99,19 +105,19 @@ Deno.serve(async (request) => {
 
   const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
-  const defaultNetwork = Deno.env.get("FEEXPAY_NETWORK")?.trim() || "mtn_ci";
-  if (!apiKey || !shopId || !ALLOWED_NETWORKS.has(defaultNetwork)) return json({ error: "feexpay_not_configured" }, 503);
+  const enabledNetworks = configuredNetworks();
+  if (!apiKey || !shopId || !enabledNetworks || enabledNetworks.size === 0) return json({ error: "feexpay_not_configured" }, 503);
   const configuredBaseUrl = Deno.env.get("FEEXPAY_BASE_URL")?.trim();
   const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_") ? "https://sandbox-api.feexpay.me" : "https://api-v2.feexpay.me");
 
   let body: { order_id?: unknown; network?: unknown };
   try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
   if (!isUuid(body.order_id)) return json({ error: "order_id_required" }, 400);
-  if (body.network !== undefined && (typeof body.network !== "string" || !ALLOWED_NETWORKS.has(body.network))) {
+  if (body.network !== undefined && (typeof body.network !== "string" || !enabledNetworks.has(body.network))) {
     return json({ error: "unsupported_network" }, 400);
   }
   const orderId = body.order_id;
-  const network = (body.network as string | undefined) ?? defaultNetwork;
+  const network = (body.network as string | undefined) ?? [...enabledNetworks][0];
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
   const { data: order, error: orderError } = await supabase.from("orders")
