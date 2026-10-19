@@ -1,9 +1,13 @@
 import {
+  fetchVerifiedPayoutStatus,
   fetchVerifiedProviderStatus,
   isProviderCancellation,
   isProviderFailure,
   isProviderSuccess,
+  normalizeCIPayoutPhone,
   normalizeProviderStatus,
+  resolveProviderBaseUrl,
+  toFeexPayCIPayoutPhone,
 } from "./feexpay.ts";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -35,7 +39,7 @@ Deno.test("normalise et classe les statuts sans élargir la liste des succès", 
 });
 
 Deno.test(
-  "FeexPay status lookup accepts only the exact reference, integer amount and callback",
+  "FeexPay Payin status lookup accepts only the exact reference, integer amount and callback",
   async () => {
     const originalFetch = globalThis.fetch;
     const expectedUrl =
@@ -160,6 +164,220 @@ Deno.test(
         "ref/123",
         2500,
         "order-1",
+      );
+      assert(
+        !unavailable.valid &&
+          unavailable.reason === "provider_status_unavailable",
+        "network errors must be unavailable, never success",
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  },
+);
+
+Deno.test("normalise les numéros de bénéficiaire Moov CI au format FeexPay", () => {
+  assert(
+    toFeexPayCIPayoutPhone("0140317901") === "2250140317901",
+    "local Moov CI number must gain the 225 country code",
+  );
+  assert(
+    normalizeCIPayoutPhone("+225 01 40317901") === "2250140317901",
+    "international phone formats must normalize consistently",
+  );
+  assert(
+    toFeexPayCIPayoutPhone("0212345678") === null,
+    "unsupported prefixes must never be sent to FeexPay",
+  );
+});
+
+Deno.test("isole les bases d’API Sandbox et Production FeexPay", () => {
+  assert(
+    resolveProviderBaseUrl("sandbox", "https://sandbox-api.feexpay.me/") ===
+      "https://sandbox-api.feexpay.me",
+    "sandbox must resolve only to the sandbox host",
+  );
+  assert(
+    resolveProviderBaseUrl("production", "https://api-v2.feexpay.me") ===
+      "https://api-v2.feexpay.me",
+    "production must resolve only to the production host",
+  );
+
+  for (
+    const [environment, url] of [
+      ["sandbox", "https://api-v2.feexpay.me"],
+      ["production", "https://sandbox-api.feexpay.me"],
+      ["sandbox", "http://sandbox-api.feexpay.me"],
+    ]
+  ) {
+    let rejected = false;
+    try {
+      resolveProviderBaseUrl(environment, url);
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, `${environment} must reject ${url}`);
+  }
+});
+
+Deno.test(
+  "FeexPay Payout status lookup verifies reference, integer amount and beneficiary",
+  async () => {
+    const originalFetch = globalThis.fetch;
+    const expectedUrl =
+      "https://sandbox-api.feexpay.me/api/payouts/status/public/ref%2F123";
+    const cases: Array<{
+      name: string;
+      response: () => Response;
+      expectedReason?: string;
+      expectedValid?: boolean;
+    }> = [
+      {
+        name: "valid successful Moov CI payout",
+        response: () =>
+          new Response(
+            JSON.stringify({
+              reference: "ref/123",
+              amount: 20000,
+              phoneNumber: "2250140317901",
+              callback_info: "attempt-1",
+              status: "SUCCESSFUL",
+            }),
+            { status: 200 },
+          ),
+        expectedValid: true,
+      },
+      {
+        name: "callback mismatch",
+        response: () =>
+          new Response(
+            JSON.stringify({
+              reference: "ref/123",
+              amount: 20000,
+              phoneNumber: "2250140317901",
+              callback_info: "another-attempt",
+              status: "SUCCESSFUL",
+            }),
+            { status: 200 },
+          ),
+        expectedReason: "provider_callback_mismatch",
+      },
+      {
+        name: "reference mismatch",
+        response: () =>
+          new Response(
+            JSON.stringify({
+              reference: "other",
+              amount: 20000,
+              phoneNumber: "2250140317901",
+              status: "SUCCESSFUL",
+            }),
+            { status: 200 },
+          ),
+        expectedReason: "provider_reference_mismatch",
+      },
+      {
+        name: "amount mismatch",
+        response: () =>
+          new Response(
+            JSON.stringify({
+              reference: "ref/123",
+              amount: 19999,
+              phoneNumber: "2250140317901",
+              status: "SUCCESSFUL",
+            }),
+            { status: 200 },
+          ),
+        expectedReason: "provider_amount_mismatch",
+      },
+      {
+        name: "wrong beneficiary",
+        response: () =>
+          new Response(
+            JSON.stringify({
+              reference: "ref/123",
+              amount: 20000,
+              phoneNumber: "2250500000000",
+              status: "SUCCESSFUL",
+            }),
+            { status: 200 },
+          ),
+        expectedReason: "provider_phone_mismatch",
+      },
+      {
+        name: "missing beneficiary",
+        response: () =>
+          new Response(
+            JSON.stringify({
+              reference: "ref/123",
+              amount: 20000,
+              status: "SUCCESSFUL",
+            }),
+            { status: 200 },
+          ),
+        expectedReason: "provider_phone_mismatch",
+      },
+      {
+        name: "provider unavailable",
+        response: () => new Response("unavailable", { status: 503 }),
+        expectedReason: "provider_status_unavailable",
+      },
+      {
+        name: "malformed provider body",
+        response: () => new Response("not-json", { status: 200 }),
+        expectedReason: "provider_status_invalid",
+      },
+    ];
+
+    try {
+      for (const testCase of cases) {
+        let requestUrl = "";
+        let authorization = "";
+        globalThis.fetch = (input, init) => {
+          requestUrl = String(input);
+          authorization = new Headers(init?.headers).get("Authorization") ?? "";
+          return Promise.resolve(testCase.response());
+        };
+        const result = await fetchVerifiedPayoutStatus(
+          "unit-test-key",
+          "https://sandbox-api.feexpay.me",
+          "ref/123",
+          20000,
+          "0140317901",
+          "attempt-1",
+        );
+        assert(
+          requestUrl === expectedUrl,
+          `${testCase.name}: unexpected Payout status endpoint`,
+        );
+        assert(
+          authorization === "Bearer unit-test-key",
+          `${testCase.name}: missing bearer auth`,
+        );
+        if (testCase.expectedValid) {
+          assert(result.valid, `${testCase.name}: expected valid response`);
+          assert(result.status === "SUCCESSFUL", "status must be normalized");
+          assert(
+            result.phone === "2250140317901",
+            "beneficiary must be normalized",
+          );
+        } else {
+          assert(!result.valid, `${testCase.name}: expected rejection`);
+          assert(
+            result.reason === testCase.expectedReason,
+            `${testCase.name}: wrong rejection reason: ${result.reason}`,
+          );
+        }
+      }
+
+      globalThis.fetch = () => Promise.reject(new Error("network timeout"));
+      const unavailable = await fetchVerifiedPayoutStatus(
+        "unit-test-key",
+        "https://sandbox-api.feexpay.me",
+        "ref/123",
+        20000,
+        "0140317901",
+        "attempt-1",
       );
       assert(
         !unavailable.valid &&
