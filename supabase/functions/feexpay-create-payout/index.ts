@@ -95,6 +95,15 @@ Deno.serve(async (request) => {
   });
   const actor = await getAdminUser(request, service);
   if (!actor) return json({ error: "admin_required" }, 403);
+  const userToken = request.headers.get("Authorization")?.replace(
+    /^Bearer\s+/i,
+    "",
+  ).trim();
+  if (!userToken) return json({ error: "admin_required" }, 403);
+  const rpcClient = createClient(supabaseUrl, serviceRole, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${userToken}` } },
+  });
 
   let body: { request_id?: unknown };
   try {
@@ -117,7 +126,7 @@ Deno.serve(async (request) => {
     return json({ error: "feexpay_environment_misconfigured" }, 503);
   }
 
-  const { data: start, error: startError } = await service.rpc(
+  const { data: start, error: startError } = await rpcClient.rpc(
     "start_feexpay_payout",
     {
       p_request_id: body.request_id,
