@@ -1,0 +1,210 @@
+# Alliance Colis V1 — Feuille de route et checklist de passage en production
+
+**Statut de cette feuille de route :** plan de travail, pas une autorisation de déploiement.  
+**Source de vérité métier :** [cahier des charges V1.0.1](./ALLIANCE_COLIS_V1_SPECIFICATION_REFERENCE.md).  
+**Base de départ :** audit technique du 19 octobre 2026 et état local du dépôt au 19 octobre 2026.  
+**Décision actuelle :** **NO-GO production** jusqu’à la clôture documentée des portes P0 ci-dessous.
+
+Cette feuille de route reprend des pratiques d’ingénierie utilisées par les organisations qui opèrent des systèmes à paiements : changements traçables, séparation des environnements, permissions minimales, tests reproductibles, validation progressive, observabilité et plan de retour arrière. Elle ne modifie pas les règles métier d’Alliance Colis.
+
+## 1. Règles de gouvernance à préserver
+
+- [ ] Garder le cahier des charges V1.0.1 comme référence métier unique. En cas de divergence entre une implémentation, un ancien document ou une règle codée en dur et le cahier, ouvrir une correction traçable; ne pas modifier la règle par interprétation technique.
+- [ ] Ne pas changer les règles commerciales sans validation explicite du responsable métier.
+- [ ] Effectuer les calculs financiers côté serveur; le frontend affiche les montants renvoyés par les services autorisés et ne devient pas une seconde source de calcul.
+- [ ] Faire passer tout changement de schéma par une migration versionnée, revue et testée.
+- [ ] Ne pas recalculer automatiquement les transactions, paiements, mouvements de wallet ou décisions historiques.
+- [ ] Séparer le travail local, la validation en préproduction et le déploiement production. Une migration préparée ou un test réussi n’est pas une autorisation de publier.
+- [ ] Conserver pour chaque porte de validation une preuve datée : commit, résultat de CI, version de migration, requêtes de contrôle, scénarios E2E et marqueur de déploiement.
+
+## 2. État de préparation déjà connu
+
+- [x] Le cahier des charges fourni a été copié à l’identique dans le dépôt et référencé dans le README.
+- [x] Une migration locale versionnée et un test SQL de régression ont été préparés pour le barème vendeur et le partage 81/19.
+- [x] Le schéma consolidé local a été corrigé pour ne pas réintroduire les anciens seuils dans son flux historique.
+- [x] Le parsing statique PostgreSQL des fichiers SQL a réussi.
+- [ ] Les tests SQL n’ont pas encore été exécutés contre une base PostgreSQL de test.
+- [ ] La migration n’a pas été appliquée à Supabase, en préproduction ou en production.
+- [ ] Aucune validation E2E FeexPay ou payout réel/Sandbox n’est acquise par cette préparation.
+- [ ] La production reste bloquée par les constats P0 de l’audit : frontend public en retard, callback FeexPay non démontré, payout Sandbox non finalisé et durcissement de sécurité restant à prouver.
+
+## 3. Feuille de route par portes de validation
+
+### Porte 0 — Geler le périmètre et nommer les responsables
+
+**Objectif :** sécuriser une définition commune de « prêt pour la production » avant les changements.
+
+- [ ] Désigner un responsable métier pour valider les règles commerciales et les exceptions.
+- [ ] Désigner un propriétaire technique pour l’application et un propriétaire opérationnel des paiements et rapprochements.
+- [ ] Confirmer l’environnement cible de chaque étape : local, test, préproduction/Sandbox et production/Live.
+- [ ] Créer une version de release et figer le commit candidat; toute modification ultérieure doit repasser par CI et revue.
+- [ ] Confirmer que le lancement initial couvre seulement les parcours convenus dans le cahier des charges; tenir les fonctionnalités incomplètes hors périmètre plutôt que de modifier leur règle.
+- [ ] Tenir un registre des décisions métier et des risques acceptés; aucun risque financier ou de sécurité P0 ne peut être réputé accepté implicitement.
+
+**Critère de sortie :** périmètre, responsables, commit candidat et critères de GO sont enregistrés.
+
+### Porte 1 — Rendre le build et la livraison reproductibles
+
+**Objectif :** savoir précisément quel code est testé et quel code sert le domaine public.
+
+- [ ] Synchroniser la branche de release avec le commit approuvé; vérifier les différences entre dépôt, CI et environnement de déploiement.
+- [ ] Exécuter lint, build, tests frontend, contrôles Deno/type-check des Edge Functions et tests SQL sur le commit candidat.
+- [ ] Rendre la CI bloquante sur les erreurs de lint, build, typage, migration et tests financiers.
+- [ ] Vérifier les variables d’environnement par environnement sans afficher ni copier de secret dans les journaux.
+- [ ] Identifier le projet Cloudflare Pages réellement associé au domaine `alliancecolis.com`, la branche de build et la procédure de rollback.
+- [ ] Produire un marqueur de déploiement avec commit, date et identifiant de build; le faire correspondre au bundle produit.
+- [ ] Documenter qui peut fusionner, publier, revenir en arrière et accéder aux secrets de production.
+
+**Critère de sortie :** build CI vert et méthode de déploiement/rollback reproductible sur préproduction.
+
+### Porte 2 — Appliquer les règles financières sans toucher à l’historique
+
+**Objectif :** une seule implémentation active des règles officielles, vérifiée avant tout lancement.
+
+#### Barème et définition d’une vente
+
+- [ ] Faire valider par le responsable métier la définition opérationnelle préparée : une vente correspond à une commande distincte de la boutique avec livraison réussie (`delivered` ou `completed`); la vente traitée est comptée une fois même si la commande n’a pas encore atteint son statut terminal.
+- [ ] Vérifier le comportement de cette définition dans les cas commande multi-boutiques, livraison échouée, annulation, remboursement, paiement non confirmé et livraison confirmée avant mise à jour finale de la commande.
+- [ ] Vérifier les limites exactes : 0 et 9 ventes → commission Alliance Colis de 5 %; 10 et 24 → 8 %; 25 et plus → 10 %.
+- [ ] Préserver la base commerciale actuellement utilisée pour le calcul vendeur; confirmer avec le responsable métier que le montant issu des articles (actuellement `SUM(order_items.subtotal)`) reste la base prévue, sans y inclure arbitrairement la livraison.
+- [ ] Rechercher chaque chemin actif qui calcule, stocke ou expose le taux : règles SQL, fonction de commission, trigger vendeur, règlement différé, Edge Functions et frontend.
+- [ ] Vérifier que `shops.commission_rate` et `shops.total_sales` ne peuvent pas remplacer le calcul autoritatif lorsqu’ils sont dénormalisés ou incohérents.
+
+#### Répartition livraison et disponibilité
+
+- [ ] Tester le partage sur des montants entiers et décimaux : 81 % pour le coursier, part Alliance Colis déterminée par le reliquat arrondi, somme exacte égale au montant de référence.
+- [ ] Vérifier qu’aucun chemin de clôture ne crédite le coursier immédiatement; son gain ne devient retirable que 10 minutes après la fin réussie et confirmée.
+- [ ] Vérifier que la part Alliance Colis est comptabilisée de manière idempotente et rapprochable.
+- [ ] Vérifier que le vendeur devient retirable 24 heures après la livraison réussie, avec le taux appliqué à la vente concernée.
+- [ ] Vérifier que les demandes de retrait sont limitées au solde disponible; les montants en cours ou réservés ne sont pas réutilisables.
+
+#### Migration et traitement de l’existant
+
+- [ ] Relire la migration locale `20261019214000_align_official_financial_rules.sql` avec un reviewer base de données et finance.
+- [ ] Exécuter ses assertions de seuils et d’arrondi sur une base de test migrée; le parsing statique seul ne remplace pas un test d’exécution.
+- [ ] Vérifier le plan de migration, les dépendances des triggers, les permissions, les contraintes et les éventuels verrous.
+- [ ] Comparer la configuration active avant/après sur une base de test et prouver que seules les règles de configuration et les définitions des chemins futurs changent.
+- [ ] Inventorier les `scheduled_wallet_payouts` déjà créés avec les anciennes règles; les conserver sans réécriture automatique conformément au cahier et faire approuver séparément le traitement comptable de toute exception.
+- [ ] Ne pas modifier automatiquement les wallet balances, transactions, paiements, ordres, livraisons, payouts déjà planifiés, anciens taux enregistrés ou compteurs historiques.
+- [ ] Préparer une sauvegarde, un point de restauration et une procédure de correction manuelle auditée avant toute exécution distante.
+- [ ] Appliquer d’abord la migration dans l’environnement de test/préproduction autorisé; contrôler les résultats et le rollback.
+- [ ] Demander une autorisation explicite distincte avant application en production.
+
+**Critère de sortie :** tous les tests financiers passent en base de test, les exceptions historiques sont documentées et aucune écriture rétroactive non autorisée n’a lieu.
+
+### Porte 3 — Sécurité, identité et permissions
+
+**Objectif :** aucun chemin public ne peut contourner l’authentification métier ou les contrôles financiers.
+
+- [ ] Révoquer l’exécution `anon` des fonctions `SECURITY DEFINER` financières qui ne sont pas destinées aux clients; accorder seulement aux rôles requis.
+- [ ] Revoir les fonctions exécutables par `authenticated` et tester chacune avec un JWT client non administrateur.
+- [ ] Vérifier les privilèges de tables sensibles, RLS, policies et rôles `anon`, `authenticated`, vendeur, coursier, administrateur et `service_role`.
+- [ ] Vérifier que les tables wallet, retraits, comptes bénéficiaires, audit financier, callbacks et tentatives de payout ne sont accessibles qu’aux rôles nécessaires.
+- [ ] Exécuter les tests RLS avec des comptes distincts et prouver qu’un utilisateur ne peut ni consulter ni modifier les données d’un autre rôle.
+- [ ] Activer et tester la protection Supabase Auth contre les mots de passe compromis selon la politique de sécurité convenue.
+- [ ] Confirmer la validation de signature/secret, du statut fournisseur, du montant, de la devise, de la référence et de l’idempotence sur les callbacks FeexPay.
+- [ ] Vérifier la séparation des secrets Sandbox/Live, leur rotation éventuelle et l’absence de secrets dans le frontend, les logs et le dépôt.
+- [ ] Rejouer le Security Advisor Supabase et traiter tous les avis critiques/hauts; documenter les écarts restants avec leur propriétaire et échéance.
+
+**Critère de sortie :** tests de permissions verts, aucun privilège public financier non justifié, aucun avis critique ouvert sans décision formelle.
+
+### Porte 4 — Paiements, webhooks, payouts et rapprochement
+
+**Objectif :** démontrer toute la chaîne asynchrone, y compris les cas incertains et les répétitions.
+
+- [ ] En Sandbox, créer un paiement contrôlé depuis un compte test et conserver la référence fournisseur ainsi que les réponses expurgées des secrets.
+- [ ] Vérifier qu’un callback réel atteint l’Edge Function puis crée une trace dans `payment_webhooks`.
+- [ ] Prouver la chaîne callback → validation serveur → paiement → commande → fulfillment.
+- [ ] Rejouer exactement le même événement et démontrer qu’il ne crée ni double paiement, ni double commande, ni double mouvement de wallet.
+- [ ] Tester les réponses fournisseur réussies, refusées, en attente, invalides, répétées, hors ordre et en timeout/réseau incertain.
+- [ ] Tester un payout Sandbox jusqu’à un état final cohérent, avec référence fournisseur et réponse enregistrée; `reconciliation_pending` ne doit jamais être présenté comme un paiement réussi.
+- [ ] Tester l’idempotence du callback payout et de la procédure de réconciliation.
+- [ ] Vérifier l’état des transactions incertaines avant toute nouvelle tentative et démontrer qu’aucun double paiement ne peut être initié.
+- [ ] Établir les procédures opératoires pour les callbacks absents, l’état fournisseur inconnu, les références manquantes et les erreurs de rapprochement.
+- [ ] Ne pas activer FeexPay Live avant validation métier, financière, sécurité et exploitation.
+
+**Critère de sortie :** preuves reproductibles de succès, échec, répétition et réconciliation, en Sandbox avec données de test.
+
+### Porte 5 — Parcours E2E et logistique
+
+**Objectif :** tester les transitions réelles avec des rôles distincts, pas seulement des fonctions isolées.
+
+- [ ] Exécuter un parcours complet avec comptes client, vendeur, coursier et administrateur distincts.
+- [ ] Parcours L1 : catalogue → panier → commande → paiement → préparation → dispatch → acceptation coursier → livraison confirmée → règlement vendeur/coursier.
+- [ ] Parcours L2 : création d’une demande de colis externe, devis, paiement, dispatch, suivi et clôture.
+- [ ] Parcours L3 : livraison depuis une boutique, origine correcte, devis, suivi et clôture.
+- [ ] Tester recherche d’adresse, géocodage, confirmation du pin, devis Mapbox, distance, tarif et snapshot d’itinéraire.
+- [ ] Tester permissions GPS, refus de localisation, coordonnées invalides, absence de réseau et reprise de session.
+- [ ] Tester annulation, échec de livraison, incident, refus d’offre, absence de coursier, nouvelle tentative contrôlée et confirmation client.
+- [ ] Vérifier que les statuts commande/livraison ne divergent pas et que les transitions interdites sont refusées côté serveur.
+- [ ] Classer les coordonnées historiques manquantes ou `(0,0)` et les itinéraires `not_calculated`; ne pas les réparer par un backfill implicite.
+- [ ] Capturer une preuve SQL minimale de chaque transition financière et logistique du parcours E2E.
+
+**Critère de sortie :** les parcours convenus passent de bout en bout et les échecs attendus sont sûrs, visibles et récupérables.
+
+### Porte 6 — Frontend public, compatibilité et qualité d’usage
+
+**Objectif :** le domaine sert exactement la version testée et le parcours est compréhensible sur les appareils cibles.
+
+- [ ] Publier en préproduction depuis le commit candidat exact.
+- [ ] Vérifier par HTTP que l’index référence le nouveau bundle et que le marqueur de déploiement correspond au commit.
+- [ ] Vérifier le domaine, HTTPS, DNS, headers de cache, ressources statiques, erreurs console et intégration aux bonnes clés Sandbox/Live.
+- [ ] Tester les parcours sur mobiles et navigateurs pris en charge, y compris états de chargement, erreurs, reprise, accessibilité clavier et formulaires.
+- [ ] Confirmer que les affichages de wallet distinguent solde disponible, en cours et réservé; vérifier que les demandes de retrait ne dépassent jamais le disponible.
+- [ ] S’assurer qu’aucun frontend ne recalcule les commissions ou la répartition de livraison avec une règle divergente.
+- [ ] Tester l’actualisation après paiement, retour fournisseur, livraison et mouvement du wallet.
+- [ ] Faire valider les textes d’erreur, de paiement en attente, de payout en réconciliation et de confirmation de livraison.
+
+**Critère de sortie :** build public identifié, fonctionnel, cohérent avec l’environnement et vérifié depuis le domaine cible.
+
+### Porte 7 — Données, sauvegarde et exploitation
+
+**Objectif :** pouvoir détecter, diagnostiquer et restaurer un incident sans bricolage de données.
+
+- [ ] Vérifier une sauvegarde Supabase récente et réaliser un exercice de restauration contrôlé.
+- [ ] Documenter les migrations appliquées, le commit correspondant et l’écart éventuel entre dépôt et schéma distant.
+- [ ] Définir les alertes de disponibilité frontend/API, erreurs Edge Functions, callbacks, cron de règlement, échecs de payout et anomalies de soldes.
+- [ ] Définir des seuils d’alerte et un responsable de réponse; ne pas journaliser secrets, PIN, données de carte ou informations personnelles inutiles.
+- [ ] Préparer des tableaux de rapprochement : paiements, webhooks, paiements sans callback, payouts incertains, retraits, soldes et mouvements.
+- [ ] Préparer des runbooks pour incident paiement, webhook absent, payout incertain, rollback de frontend, migration échouée et restauration.
+- [ ] Vérifier les quotas, limites, budgets, fréquence des tâches cron, rétention des logs et capacité attendue.
+- [ ] Traiter les améliorations de performance P2 de l’audit (index de clés étrangères, policies `auth.*`, tables de sauvegarde) selon le risque et les mesures, sans retarder la correction d’un P0 financier/sécurité.
+
+**Critère de sortie :** sauvegarde/restauration démontrée, observabilité opérationnelle et procédures accessibles à l’équipe de garde.
+
+### Porte 8 — Répétition générale et décision GO/NO-GO
+
+- [ ] Rejouer l’ensemble du parcours de release à blanc depuis le commit candidat : CI → migration test → E2E → build → publication préproduction → vérifications HTTP.
+- [ ] Vérifier que le plan de rollback restaure la version frontend précédente et que les migrations sont compatibles avec le plan de retour arrière.
+- [ ] Vérifier qu’aucun P0 de l’audit ne reste ouvert : bundle public, preuve webhook, payout Sandbox, permissions `SECURITY DEFINER` et protection Auth.
+- [ ] Vérifier que les règles 5/8/10, 81/19, 10 min, 24 h et retrait sur disponible ont chacune une preuve de test.
+- [ ] Présenter les risques résiduels, les exceptions historiques et les limites de validation au responsable métier et à l’exploitation.
+- [ ] Obtenir l’accord explicite du responsable métier, du responsable technique et du responsable financier/exploitation.
+- [ ] Autoriser séparément l’activation des moyens de paiement Live et le déploiement du frontend en production.
+
+**GO uniquement si toutes les cases bloquantes sont cochées et les preuves sont attachées au dossier de release.** Sinon, rester en Sandbox et reporter le lancement.
+
+### Porte 9 — Lancement progressif et stabilisation
+
+- [ ] Déployer le frontend avec un marqueur de commit et vérifier immédiatement le hash du bundle servi par le domaine.
+- [ ] Ouvrir progressivement le trafic ou les parcours selon les capacités disponibles; ne pas exposer un parcours financier non testé.
+- [ ] Surveiller les premiers paiements, callbacks, commandes, livraisons, règles de commission, soldes et retraits avec rapprochement rapproché.
+- [ ] Définir un seuil d’arrêt automatique ou manuel en cas d’écart de montant, double mouvement, callback manquant ou hausse d’échecs.
+- [ ] Ne pas corriger les historiques par SQL improvisé; toute régularisation financière doit être validée, journalisée et rapprochée.
+- [ ] Tenir une revue de stabilisation après lancement, consigner les incidents et ne lancer les chantiers P2 qu’après sécurisation des flux critiques.
+
+## 4. Conditions finales de GO
+
+Le lancement commercial n’est autorisé que lorsque les éléments suivants sont prouvés et archivés :
+
+1. Le domaine public sert le commit réellement testé.
+2. La migration financière et ses tests passent sur une base de test/préproduction.
+3. Les règles métier sont exactes et une seule source de vérité pilote les calculs actifs.
+4. Les chemins paiement et payout ont été éprouvés en Sandbox, y compris webhook absent/répété, échec et réconciliation.
+5. Les permissions, RLS et fonctions sensibles sont testées par rôle et les alertes critiques sont levées.
+6. Le parcours E2E client → vendeur → coursier → administrateur est réussi.
+7. Les données historiques incohérentes sont classées sans recalcul automatique.
+8. Sauvegarde, restauration, monitoring et rollback sont opérationnels.
+9. Les responsables métier, technique et financier/exploitation ont donné leur approbation explicite.
+
+**Décision à l’instant de rédaction : NO-GO.** Le présent document organise le travail de sortie du NO-GO; il ne constitue ni une validation de conformité ni une autorisation de mise en production.

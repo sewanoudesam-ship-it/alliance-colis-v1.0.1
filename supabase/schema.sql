@@ -605,7 +605,8 @@ declare
   sales_count integer;
   commission_rate numeric(5,2);
   net_amount numeric(12,2);
-  courier_commission_rate numeric(5,2) := 25.00;
+  -- Part d'Alliance Colis sur la livraison : le coursier reçoit 81 %.
+  courier_commission_rate numeric(5,2) := 19.00;
   courier_net numeric(12,2);
 begin
   for payout in
@@ -618,7 +619,11 @@ begin
       insert into wallets (user_id) values (seller_id) on conflict (user_id) do nothing;
       select id, total_sales_count into seller_wallet_id, sales_count from wallets where user_id = seller_id;
 
-      commission_rate := case when sales_count < 10 then 5.00 when sales_count < 25 then 8.00 else 10.00 end;
+      -- sales_count précède ce crédit : inclure la vente courante pour appliquer
+      -- exactement les tranches officielles 0–9, 10–24 et 25+.
+      commission_rate := case when sales_count + 1 <= 9 then 5.00
+                              when sales_count + 1 <= 24 then 8.00
+                              else 10.00 end;
       net_amount := round(ord.items_total * (1 - commission_rate / 100.0));
 
       update wallets set balance = balance + net_amount, total_sales_count = total_sales_count + 1, updated_at = now()
