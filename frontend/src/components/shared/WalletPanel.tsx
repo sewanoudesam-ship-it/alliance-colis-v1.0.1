@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Wallet } from "../../types";
 import {
   getWalletSummary,
@@ -54,23 +54,60 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
+  const refreshInProgress = useRef(false);
+  const onRetryRef = useRef(onRetry);
 
-  const loadFinancialData = async () => {
+  const loadFinancialData = useCallback(async () => {
     const [summary, savedAccounts, pinStatus] = await Promise.all([getWalletSummary(), listWithdrawalAccounts(), getWalletPinStatus()]);
     if (summary) {
       setPendingBalance(summary.pending_balance);
       setPinConfigured(pinStatus ?? summary.pin_configured);
     }
     setAccounts(savedAccounts);
-  };
+  }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void loadFinancialData(), 0);
-    return () => window.clearTimeout(timer);
-  }, [wallet?.id]);
+    onRetryRef.current = onRetry;
+  }, [onRetry]);
+
+  const refreshWallet = useCallback(async () => {
+    if (refreshInProgress.current) return;
+    refreshInProgress.current = true;
+    try {
+      await loadFinancialData();
+      onRetryRef.current();
+    } finally {
+      refreshInProgress.current = false;
+    }
+  }, [loadFinancialData]);
+
+  useEffect(() => {
+    void refreshWallet();
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refreshWallet();
+    };
+    const timer = window.setInterval(refreshWhenVisible, 60_000);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    window.addEventListener("focus", refreshWhenVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      window.removeEventListener("focus", refreshWhenVisible);
+    };
+  }, [wallet?.id, refreshWallet]);
 
   const selectedAccount = useMemo(() => accounts.find((account) => account.id === selectedAccountId) ?? accounts[0], [accounts, selectedAccountId]);
   const available = wallet?.balance ?? 0;
+  const availabilityHint = wallet?.wallet_type === "courier"
+    ? "Disponibilité prévue 10 minutes après la fin réussie de la livraison."
+    : wallet?.wallet_type === "seller"
+      ? "Disponibilité prévue 24 heures après la fin réussie de la livraison."
+      : "Disponibilité selon les règles applicables à votre portefeuille.";
+  const financialPolicy = wallet?.wallet_type === "courier"
+    ? "Votre part est de 81 % des frais de livraison; Alliance Colis conserve 19 %. Les gains deviennent disponibles 10 minutes après la fin réussie de la livraison."
+    : wallet?.wallet_type === "seller"
+      ? "La commission prélevée par Alliance Colis est de 5 % pour 0 à 9 commandes livrées, 8 % pour 10 à 24 et 10 % à partir de 25. Les gains deviennent disponibles 24 heures après la fin réussie de la livraison; la base de calcul suit les règles commerciales applicables."
+      : null;
 
   async function handleSetPin() {
     if (!/^\d{5}$/.test(pin) || pin !== pinConfirm) { setNotice({ type: "danger", text: "Le PIN doit contenir 5 chiffres identiques dans les deux champs." }); return; }
@@ -91,7 +128,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     if (!Number.isFinite(value) || value <= 0) { setNotice({ type: "danger", text: "Saisissez un montant de retrait valide." }); return; }
     setBusy(true); const result = await requestWalletWithdrawal(selectedAccount.id, value, pin); setBusy(false);
     if (result.error || !result.data) { setNotice({ type: "danger", text: friendlyError(result.error) }); return; }
-    setAmount(""); setPin(""); await loadFinancialData(); onRetry(); setNotice({ type: "success", text: "Demande enregistrée. Vos fonds sont réservés et seront traités par l’administration." });
+    setAmount(""); setPin(""); await refreshWallet(); setNotice({ type: "success", text: "Demande enregistrée. Vos fonds sont réservés et seront traités par l’administration." });
   }
 
   if (loading && !wallet) return <div className="ac-card ac-card--pad"><p className="ac-text-sm">Chargement du portefeuille…</p></div>;
@@ -101,12 +138,13 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   return <div className="ac-wallet">
     <div className="ac-wallet__hero">
       <div><span className="ac-wallet__eyebrow">Portefeuille professionnel</span><h2 className="ac-wallet__title">Vos gains, organisés et sécurisés</h2><p className="ac-wallet__sub">Les montants en cours deviennent disponibles selon le délai de règlement prévu.</p></div>
-      <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { void loadFinancialData(); onRetry(); }} disabled={busy}>Actualiser</button>
+      <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { void refreshWallet(); }} disabled={busy}>Actualiser</button>
     </div>
     <div className="ac-wallet__balances">
-      <div className="ac-wallet-balance ac-wallet-balance--pending"><span>Solde en cours</span><strong>{formatFCFA(pendingBalance)}</strong><small>Règlements en attente de disponibilité</small></div>
+      <div className="ac-wallet-balance ac-wallet-balance--pending"><span>Solde en cours</span><strong>{formatFCFA(pendingBalance)}</strong><small>{availabilityHint}</small></div>
       <div className="ac-wallet-balance ac-wallet-balance--available"><span>Solde disponible</span><strong>{formatFCFA(available)}</strong><small>Montant retirable maintenant</small></div>
     </div>
+    {financialPolicy && <div className="ac-alert ac-alert--info ac-mt-8" role="note"><strong>Règles de rémunération</strong><p className="ac-text-sm ac-mt-8">{financialPolicy}</p></div>}
     <div className="ac-wallet__actions"><button type="button" className={`ac-btn ${panel === "overview" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("overview")}>Vue d’ensemble</button><button type="button" className={`ac-btn ${panel === "withdraw" ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => setPanel("withdraw")}>Retirer mes gains</button></div>
     {notice && <div className={`ac-alert ac-alert--${notice.type === "success" ? "success" : "danger"}`} role="status">{notice.text}</div>}
 
@@ -119,6 +157,6 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
 
     <div className="ac-wallet__accounts ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-items-center"><div><div className="ac-section-title">Comptes de réception</div><p className="ac-text-sm">Jusqu’à 4 comptes Mobile Money autorisés.</p></div><span className="ac-badge ac-badge--info">{accounts.length}/4</span></div><div className="ac-wallet__account-list">{[1, 2, 3, 4].map((accountSlot) => { const account = accounts.find((item) => item.slot === accountSlot); return <div className="ac-wallet-account" key={accountSlot}><span className="ac-wallet-account__slot">{accountSlot}</span>{account ? <div className="ac-wallet-account__main"><strong>{NETWORK_LABELS[account.network]}</strong><span>{account.phone}{account.label ? ` · ${account.label}` : ""}</span></div> : <span className="ac-text-sm">Compte non configuré</span>}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { setSlot(accountSlot); if (account) { setNetwork(account.network); setPhone(account.phone); setLabel(account.label ?? ""); } }}>Configurer</button></div>; })}</div><div className="ac-wallet__account-form"><div className="ac-form-grid"><select className="ac-select" value={network} onChange={(event) => setNetwork(event.target.value as Network)}><option value="moov">Moov Money</option><option value="mtn">MTN Mobile Money</option><option value="orange">Orange Money</option><option value="wave">Wave</option></select><input className="ac-input" inputMode="tel" placeholder="Numéro de réception" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><p className="ac-text-sm">{NETWORK_HINTS[network]}</p><div className="ac-form-grid"><input className="ac-input" placeholder="Nom du compte (facultatif)" value={label} onChange={(event) => setLabel(event.target.value)} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--dark" onClick={() => void handleSaveAccount()} disabled={busy || !phone}>Enregistrer le compte {slot}</button><p className="ac-text-xs">La compatibilité opérateur/numéro est contrôlée côté serveur. Le PIN ne quitte jamais cette opération sécurisée.</p></div></div>
 
-    {panel === "overview" && <><div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><p className="ac-section-title">Activité récente</p><span className="ac-text-xs">Mis à jour automatiquement</span></div><div className="ac-list">{transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}{transactions.map((transaction) => { const positive = transaction.transaction_type !== "debit"; return <div key={transaction.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{transactionLabel(transaction)}</span><span className="ac-row__meta">{transaction.reason || ""} · {formatDateShort(transaction.created_at)}</span></div><strong style={{ color: positive ? "var(--success)" : "var(--danger)" }}>{positive ? "+" : "−"}{formatFCFA(Math.abs(transaction.amount))}</strong></div>; })}</div></>}
+    {panel === "overview" && <><div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><p className="ac-section-title">Activité récente</p><span className="ac-text-xs">Actualisation auto chaque minute et au retour sur l’écran</span></div><div className="ac-list">{transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}{transactions.map((transaction) => { const positive = transaction.transaction_type !== "debit"; return <div key={transaction.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{transactionLabel(transaction)}</span><span className="ac-row__meta">{transaction.reason || ""} · {formatDateShort(transaction.created_at)}</span></div><strong style={{ color: positive ? "var(--success)" : "var(--danger)" }}>{positive ? "+" : "−"}{formatFCFA(Math.abs(transaction.amount))}</strong></div>; })}</div></>}
   </div>;
 }

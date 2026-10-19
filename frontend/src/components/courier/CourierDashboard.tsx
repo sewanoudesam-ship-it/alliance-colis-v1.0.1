@@ -75,23 +75,28 @@ export default function CourierDashboard({ userId }: Props) {
     navigateWithParams({ workspace: "professional", section: nextTab });
   }
 
+  async function refreshWallet() {
+    setWalletLoading(true);
+    setWalletError(null);
+    try {
+      const currentWallet = await getWallet();
+      if (!currentWallet) {
+        setWalletError("Le portefeuille n’a pas pu être chargé. Vérifiez votre session puis réessayez.");
+        return;
+      }
+      setWallet(currentWallet);
+      setTransactions(await listWalletTransactions(currentWallet.id));
+    } finally {
+      setWalletLoading(false);
+    }
+  }
+
   async function refresh() {
     setLoading(true);
     setOffers(await listCourierDispatchOffers());
     if (tab === "active") setActive(await listCourierMissions(userId));
     if (tab === "history") setHistory(await listCourierHistory(userId));
-    if (tab === "wallet") {
-      setWalletLoading(true);
-      setWalletError(null);
-      const currentWallet = await getWallet();
-      if (!currentWallet) {
-        setWalletError("Le portefeuille n’a pas pu être chargé. Vérifiez votre session puis réessayez.");
-      } else {
-        setWallet(currentWallet);
-        setTransactions(await listWalletTransactions(currentWallet.id));
-      }
-      setWalletLoading(false);
-    }
+    if (tab === "wallet") await refreshWallet();
     setLoading(false);
   }
 
@@ -326,7 +331,7 @@ export default function CourierDashboard({ userId }: Props) {
         </div>
       )}
 
-      {!loading && tab === "wallet" && <WalletPanel wallet={wallet} transactions={transactions} loading={walletLoading} error={walletError} onRetry={() => void refresh()} />}
+      {!loading && tab === "wallet" && <WalletPanel wallet={wallet} transactions={transactions} loading={walletLoading} error={walletError} onRetry={() => void refreshWallet()} />}
     </div>
   );
 }

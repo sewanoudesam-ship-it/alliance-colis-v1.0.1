@@ -46,6 +46,26 @@ BEGIN
     RAISE EXCEPTION 'financial_rules_test_failed: active_commission_configuration';
   END IF;
 
+  -- Le compteur agrégé d’une boutique correspond aux commandes distinctes
+  -- possédant une livraison terminée et confirmée.
+  IF EXISTS (
+    SELECT 1
+    FROM public.shops AS s
+    CROSS JOIN LATERAL (
+      SELECT count(DISTINCT d.order_id)::integer AS successful_sales
+      FROM public.deliveries AS d
+      JOIN public.order_items AS oi ON oi.order_id = d.order_id
+      WHERE oi.shop_id = s.id
+        AND d.status = 'delivered'::public.delivery_status
+        AND d.completed IS TRUE
+        AND d.confirmed_at IS NOT NULL
+    ) AS expected
+    WHERE s.total_sales IS DISTINCT FROM expected.successful_sales
+       OR s.commission_rate IS DISTINCT FROM public.get_seller_commission_rate(expected.successful_sales)
+  ) THEN
+    RAISE EXCEPTION 'financial_rules_test_failed: shop_sales_count_sync';
+  END IF;
+
   -- Exemples officiels : commission Alliance, puis part nette vendeur.
   IF pg_catalog.round(10000 * public.get_seller_commission_rate(5) / 100, 2) <> 500.00
      OR pg_catalog.round(10000 * (1 - public.get_seller_commission_rate(5) / 100), 2) <> 9500.00

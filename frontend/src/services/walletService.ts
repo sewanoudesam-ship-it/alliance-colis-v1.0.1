@@ -49,6 +49,7 @@ export async function getWallet(): Promise<Wallet | null> {
   return row ? {
     id: row.id,
     user_id: row.user_id,
+    wallet_type: row.wallet_type as Wallet["wallet_type"],
     balance: Number(row.balance ?? 0),
     total_sales_count: 0,
     updated_at: row.updated_at,

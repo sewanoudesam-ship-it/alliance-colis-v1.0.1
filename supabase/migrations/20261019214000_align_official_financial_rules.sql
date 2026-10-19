@@ -8,8 +8,9 @@
 -- Une vente vendeur = une commande DISTINCT liée à la boutique qui possède une
 -- livraison confirmée (status='delivered', completed=true, confirmed_at renseigné).
 -- Le trigger AFTER voit la livraison courante; plusieurs livraisons d’une même
--- commande ne comptent qu’une fois. Aucun wallet, paiement, mouvement, payout
--- programmé, commande, livraison, compteur ou transaction historique n’est réécrit.
+-- commande ne comptent qu’une fois. Le compteur shops.total_sales est synchronisé
+-- comme agrégat; les montants historiques de wallets, payouts et transactions ne
+-- sont ni recalculés ni modifiés.
 
 BEGIN;
 
@@ -106,6 +107,28 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+-- Synchroniser l’agrégat de ventes et son taux courant, sans toucher aux écritures
+-- financières historiques. La contrainte unique shops.owner_id garantit une
+-- boutique par vendeur dans le modèle Supabase actuellement déployé.
+UPDATE public.shops AS s
+SET total_sales = sales.successful_sales,
+    commission_rate = public.get_seller_commission_rate(sales.successful_sales)
+FROM (
+  SELECT sh.id AS shop_id,
+         count(DISTINCT d.order_id)::integer AS successful_sales
+  FROM public.shops AS sh
+  LEFT JOIN public.order_items AS oi ON oi.shop_id = sh.id
+  LEFT JOIN public.deliveries AS d
+    ON d.order_id = oi.order_id
+   AND d.status = 'delivered'::public.delivery_status
+   AND d.completed IS TRUE
+   AND d.confirmed_at IS NOT NULL
+  GROUP BY sh.id
+) AS sales
+WHERE s.id = sales.shop_id
+  AND (s.total_sales IS DISTINCT FROM sales.successful_sales
+       OR s.commission_rate IS DISTINCT FROM public.get_seller_commission_rate(sales.successful_sales));
 
 -- Partage monétaire déterministe. Le coursier reçoit 81 % arrondis à 2 décimales;
 -- Alliance Colis reçoit le reste du montant de référence arrondi, garantissant

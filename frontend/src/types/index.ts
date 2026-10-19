@@ -366,6 +366,7 @@ export type LocationSource = "gps" | "address" | "manual_confirmation";
 export type Wallet = {
   id: string;
   user_id: string;
+  wallet_type?: "seller" | "courier" | "admin";
   balance: number;
   total_sales_count: number;
   updated_at: string;
