@@ -236,6 +236,34 @@ export function resolveProviderBaseUrl(
   return parsed.origin;
 }
 
+export function resolveProviderBaseUrlFromApiKey(
+  apiKey: string,
+  configuredValue: string | undefined,
+  environmentValue?: string,
+): string {
+  if (!apiKey.trim()) throw new Error("feexpay_api_key_required");
+
+  const inferredEnvironment = apiKey.startsWith("test_key_")
+    ? "sandbox"
+    : "production";
+  const configuredEnvironment = environmentValue?.trim().toLowerCase();
+  if (
+    configuredEnvironment &&
+    configuredEnvironment !== inferredEnvironment
+  ) {
+    throw new Error("feexpay_key_environment_mismatch");
+  }
+
+  const environment = configuredEnvironment ?? inferredEnvironment;
+  const defaultUrl = environment === "sandbox"
+    ? "https://sandbox-api.feexpay.me"
+    : "https://api-v2.feexpay.me";
+  return resolveProviderBaseUrl(
+    environment,
+    configuredValue?.trim() || defaultUrl,
+  );
+}
+
 export function providerBaseUrl(): string {
   return resolveProviderBaseUrl(
     Deno.env.get("FEEXPAY_ENVIRONMENT"),

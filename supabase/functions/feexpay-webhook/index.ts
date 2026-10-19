@@ -5,6 +5,7 @@ import {
   isProviderFailure,
   isProviderSuccess,
   normalizeProviderStatus,
+  resolveProviderBaseUrlFromApiKey,
 } from "../_shared/feexpay.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -76,8 +77,16 @@ Deno.serve(async (request) => {
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   if (!apiKey || !serviceRoleKey || !supabaseUrl) return json({ error: "feexpay_not_configured" }, 503);
-  const configuredBaseUrl = Deno.env.get("FEEXPAY_BASE_URL")?.trim();
-  const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_") ? "https://sandbox-api.feexpay.me" : "https://api-v2.feexpay.me");
+  let baseUrl: string;
+  try {
+    baseUrl = resolveProviderBaseUrlFromApiKey(
+      apiKey,
+      Deno.env.get("FEEXPAY_BASE_URL"),
+      Deno.env.get("FEEXPAY_ENVIRONMENT"),
+    );
+  } catch {
+    return json({ error: "feexpay_environment_misconfigured" }, 503);
+  }
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   let { data: payment, error: paymentError } = await supabase.from("payments")

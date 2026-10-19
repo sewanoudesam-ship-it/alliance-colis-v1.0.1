@@ -5,6 +5,7 @@ import {
   isProviderFailure,
   isProviderSuccess,
   normalizeProviderStatus,
+  resolveProviderBaseUrlFromApiKey,
 } from "./_shared/feexpay.ts";
 
 const NETWORKS = new Set(["mtn_ci", "moov_ci", "orange_ci", "wave_ci"]);
@@ -93,8 +94,16 @@ Deno.serve(async (request) => {
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
   const enabledNetworks = configuredNetworks();
   if (!apiKey || !shopId || !enabledNetworks || enabledNetworks.size === 0) return json({ error: "feexpay_not_configured" }, 503);
-  const configuredBaseUrl = Deno.env.get("FEEXPAY_BASE_URL")?.trim();
-  const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_") ? "https://sandbox-api.feexpay.me" : "https://api-v2.feexpay.me");
+  let baseUrl: string;
+  try {
+    baseUrl = resolveProviderBaseUrlFromApiKey(
+      apiKey,
+      Deno.env.get("FEEXPAY_BASE_URL"),
+      Deno.env.get("FEEXPAY_ENVIRONMENT"),
+    );
+  } catch {
+    return json({ error: "feexpay_environment_misconfigured" }, 503);
+  }
 
   let body: { delivery_request_id?: unknown; network?: unknown };
   try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }

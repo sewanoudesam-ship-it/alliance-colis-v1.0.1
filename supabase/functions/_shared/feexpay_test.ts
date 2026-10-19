@@ -7,12 +7,49 @@ import {
   normalizeCIPayoutPhone,
   normalizeProviderStatus,
   resolveProviderBaseUrl,
+  resolveProviderBaseUrlFromApiKey,
   toFeexPayCIPayoutPhone,
 } from "./feexpay.ts";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
+
+Deno.test("valide l’hôte FeexPay selon la clé et l’environnement", () => {
+  assert(
+    resolveProviderBaseUrlFromApiKey("test_key_sandbox", undefined) ===
+      "https://sandbox-api.feexpay.me",
+    "test keys must keep using the sandbox default",
+  );
+  assert(
+    resolveProviderBaseUrlFromApiKey("live_key_production", undefined) ===
+      "https://api-v2.feexpay.me",
+    "non-test keys must keep using the production default",
+  );
+  assert(
+    resolveProviderBaseUrlFromApiKey(
+      "live_key_production",
+      "https://api-v2.feexpay.me/",
+      "production",
+    ) === "https://api-v2.feexpay.me",
+    "the official production host must be accepted",
+  );
+
+  for (const [key, baseUrl, environment] of [
+    ["test_key_sandbox", "https://api-v2.feexpay.me", undefined],
+    ["live_key_production", "https://sandbox-api.feexpay.me", undefined],
+    ["live_key_production", "https://attacker.example", undefined],
+    ["test_key_sandbox", "https://sandbox-api.feexpay.me", "production"],
+  ] as const) {
+    let rejected = false;
+    try {
+      resolveProviderBaseUrlFromApiKey(key, baseUrl, environment);
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, `must reject ${baseUrl} for ${key}`);
+  }
+});
 
 Deno.test("normalise et classe les statuts sans élargir la liste des succès", () => {
   assert(
