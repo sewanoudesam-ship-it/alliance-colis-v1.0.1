@@ -4,4 +4,5 @@ export {
   isProviderSuccess,
   normalizeProviderStatus,
   providerBaseUrl,
+  validateFeexPayApiKey,
 } from "../../_shared/feexpay.ts";

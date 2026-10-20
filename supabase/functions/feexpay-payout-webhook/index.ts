@@ -120,7 +120,10 @@ Deno.serve(async (request) => {
   const serviceRole = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   let apiKey: string;
   try {
-    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
+    apiKey = validateFeexPayApiKey(
+      Deno.env.get("FEEXPAY_ENVIRONMENT"),
+      Deno.env.get("FEEXPAY_API_KEY"),
+    );
   } catch {
     return json({ error: "feexpay_environment_misconfigured" }, 503);
   }

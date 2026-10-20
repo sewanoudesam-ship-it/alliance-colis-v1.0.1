@@ -119,7 +119,10 @@ Deno.serve(async (request) => {
   let apiKey: string;
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
   try {
-    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
+    apiKey = validateFeexPayApiKey(
+      Deno.env.get("FEEXPAY_ENVIRONMENT"),
+      Deno.env.get("FEEXPAY_API_KEY"),
+    );
   } catch {
     return json({ error: "feexpay_environment_misconfigured" }, 503);
   }

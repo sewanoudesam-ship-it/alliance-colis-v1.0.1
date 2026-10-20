@@ -223,22 +223,29 @@ Deno.test("isole les bases d’API Sandbox et Production FeexPay", () => {
 });
 
 Deno.test("exige les quatre réseaux explicites sans repli implicite", () => {
-  const networks = configuredFeexPayNetworks("mtn_ci,moov_ci,orange_ci,wave_ci");
+  const networks = configuredFeexPayNetworks(
+    "mtn_ci,moov_ci,orange_ci,wave_ci",
+  );
   assert(networks.size === 4, "all four networks must be enabled");
 
-  for (const value of [
-    undefined,
-    "mtn_ci",
-    "mtn_ci,moov_ci,orange_ci,wave_ci,wave_ci",
-    "mtn_ci,moov_ci,orange_ci,unknown",
-  ]) {
+  for (
+    const value of [
+      undefined,
+      "mtn_ci",
+      "mtn_ci,moov_ci,orange_ci,wave_ci,wave_ci",
+      "mtn_ci,moov_ci,orange_ci,unknown",
+    ]
+  ) {
     let rejected = false;
     try {
       configuredFeexPayNetworks(value);
     } catch {
       rejected = true;
     }
-    assert(rejected, `invalid network configuration must be rejected: ${value}`);
+    assert(
+      rejected,
+      `invalid network configuration must be rejected: ${value}`,
+    );
   }
 });
 
@@ -248,13 +255,16 @@ Deno.test("refuse de déduire l’environnement depuis la clé FeexPay", () => {
     "sandbox test keys must be accepted",
   );
   assert(
-    validateFeexPayApiKey("production", "live_key_example") === "live_key_example",
+    validateFeexPayApiKey("production", "live_key_example") ===
+      "live_key_example",
     "production keys must be accepted when not test keys",
   );
-  for (const [environment, key] of [
-    ["sandbox", "live_key_example"],
-    ["production", "test_key_example"],
-  ]) {
+  for (
+    const [environment, key] of [
+      ["sandbox", "live_key_example"],
+      ["production", "test_key_example"],
+    ]
+  ) {
     let rejected = false;
     try {
       validateFeexPayApiKey(environment, key);
