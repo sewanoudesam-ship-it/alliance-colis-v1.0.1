@@ -58,13 +58,44 @@ export async function autoDispatchDelivery(deliveryId: string): Promise<{ succes
   const { error } = await supabase.rpc("admin_auto_dispatch_delivery", {
     p_delivery_id: deliveryId,
     p_max_distance_km: 25,
-    p_offer_seconds: 45,
+    p_offer_seconds: 180,
   });
   if (error) {
     console.error("autoDispatchDelivery:", error.message);
     return { success: false, error: error.message };
   }
   return { success: true };
+}
+
+export type NearestCourierAssignment = {
+  deliveryId: string;
+  courierId: string;
+  courierName: string;
+  distanceKm: number;
+  assignedAt: string;
+};
+
+export async function assignNearestCourier(deliveryId: string): Promise<{ success: boolean; assignment?: NearestCourierAssignment; error?: string }> {
+  const { data, error } = await supabase.rpc("admin_assign_nearest_courier", {
+    p_delivery_id: deliveryId,
+    p_max_distance_km: 25,
+  });
+  if (error) {
+    console.error("assignNearestCourier:", error.message);
+    return { success: false, error: error.message };
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) return { success: false, error: "nearest_courier_not_assigned" };
+  return {
+    success: true,
+    assignment: {
+      deliveryId: row.delivery_id,
+      courierId: row.courier_id,
+      courierName: row.courier_name,
+      distanceKm: Number(row.distance_km),
+      assignedAt: row.assigned_at,
+    },
+  };
 }
 
 export async function listCourierMissions(courierId: string): Promise<Delivery[]> {

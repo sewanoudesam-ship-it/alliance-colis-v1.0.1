@@ -16,6 +16,7 @@ import { getWallet, listWalletTransactions } from "../../services/walletService"
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
+import { supabase } from "../../lib/supabase";
 import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
@@ -106,8 +107,29 @@ export default function CourierDashboard({ userId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
+  useEffect(() => {
+    let disposed = false;
+    async function refreshDispatchState() {
+      const nextOffers = await listCourierDispatchOffers();
+      if (disposed) return;
+      setOffers(nextOffers);
+      if (tab === "active") setActive(await listCourierMissions(userId));
+    }
+    const interval = window.setInterval(() => { void refreshDispatchState(); }, 10000);
+    const channel = supabase
+      .channel(`courier-dispatch-${userId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "delivery_dispatch_offers", filter: `courier_id=eq.${userId}` }, () => { void refreshDispatchState(); })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "deliveries", filter: `courier_id=eq.${userId}` }, () => { void refreshDispatchState(); })
+      .subscribe();
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      void supabase.removeChannel(channel);
+    };
+  }, [tab, userId]);
+
   const activeDelivery = active.find((delivery) =>
-    ["accepted", "picked_up", "in_progress"].includes(delivery.status),
+    ["assigned", "accepted", "picked_up", "in_progress"].includes(delivery.status),
   );
   const activeDeliveryIdRef = useRef<string | null>(null);
   const isAvailableRef = useRef(isAvailable);
