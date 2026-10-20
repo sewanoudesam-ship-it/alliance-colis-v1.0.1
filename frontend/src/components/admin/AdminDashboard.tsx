@@ -4,7 +4,7 @@ import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listProfiles } from "../../services/profileService";
 import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
-import { assignDeliveryCourier, autoDispatchDelivery, listAllActiveDeliveries, listLogisticsQueue } from "../../services/deliveryService";
+import { assignDeliveryCourier, assignNearestCourier, listAllActiveDeliveries, listLogisticsQueue } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -182,15 +182,15 @@ export default function AdminDashboard({ tab }: Props) {
     refresh();
   }
 
-  async function handleAutoDispatch(delivery: Delivery) {
+  async function handleNearestAssignment(delivery: Delivery) {
     setBusyId(delivery.id);
-    const result = await autoDispatchDelivery(delivery.id);
+    const result = await assignNearestCourier(delivery.id);
     setBusyId(null);
     if (!result.success) {
       flashError(result.error === "pickup_coordinates_missing" ? "Auto-dispatch impossible : coordonnées du point de collecte manquantes." : result.error === "no_eligible_courier_nearby" ? "Aucun coursier disponible et suffisamment proche pour le moment." : "Auto-dispatch indisponible pour cette livraison.");
       return;
     }
-    flashSuccess("Proposition envoyée au coursier disponible le plus proche.");
+    flashSuccess(result.assignment ? `Course assignée à ${result.assignment.courierName} (${result.assignment.distanceKm.toFixed(2)} km).` : "Course assignée au coursier disponible le plus proche.");
     refresh();
   }
 
@@ -284,7 +284,7 @@ export default function AdminDashboard({ tab }: Props) {
         </div>)}
       </div>}
 
-      {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleAutoDispatch(delivery)}>Proposer au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.full_name}</option>)}</select></>}</div></div>)}</div>}
+      {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Assigner au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.full_name}</option>)}</select></>}</div></div>)}</div>}
 
       {!loading && tab === "orders" && (
         <div className="ac-list">
