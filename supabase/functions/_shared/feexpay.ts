@@ -250,8 +250,11 @@ export const FEEXPAY_NETWORKS = [
   "wave_ci",
 ] as const;
 
-export function configuredFeexPayNetworks(value: string | undefined): Set<string> {
-  const values = value?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
+export function configuredFeexPayNetworks(
+  value: string | undefined,
+): Set<string> {
+  const values = value?.split(",").map((item) => item.trim()).filter(Boolean) ??
+    [];
   const unique = new Set(values);
   if (
     values.length !== FEEXPAY_NETWORKS.length ||
