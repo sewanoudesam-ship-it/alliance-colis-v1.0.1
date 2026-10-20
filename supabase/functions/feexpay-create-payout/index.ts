@@ -6,6 +6,7 @@ import {
   normalizeProviderStatus,
   providerBaseUrl,
   toFeexPayCIPayoutPhone,
+  validateFeexPayApiKey,
 } from "./_shared/feexpay.ts";
 
 const corsHeaders = {
@@ -115,9 +116,14 @@ Deno.serve(async (request) => {
     return json({ error: "request_id_required" }, 400);
   }
 
-  const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
+  let apiKey: string;
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
-  if (!apiKey || !shopId) return json({ error: "feexpay_not_configured" }, 503);
+  try {
+    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
+  } catch {
+    return json({ error: "feexpay_environment_misconfigured" }, 503);
+  }
+  if (!shopId) return json({ error: "feexpay_not_configured" }, 503);
 
   let baseUrl: string;
   try {

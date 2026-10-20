@@ -242,3 +242,42 @@ export function providerBaseUrl(): string {
     Deno.env.get("FEEXPAY_BASE_URL"),
   );
 }
+
+export const FEEXPAY_NETWORKS = [
+  "mtn_ci",
+  "moov_ci",
+  "orange_ci",
+  "wave_ci",
+] as const;
+
+export function configuredFeexPayNetworks(value: string | undefined): Set<string> {
+  const values = value?.split(",").map((item) => item.trim()).filter(Boolean) ?? [];
+  const unique = new Set(values);
+  if (
+    values.length !== FEEXPAY_NETWORKS.length ||
+    unique.size !== FEEXPAY_NETWORKS.length ||
+    FEEXPAY_NETWORKS.some((network) => !unique.has(network))
+  ) {
+    throw new Error("feexpay_networks_required");
+  }
+  return unique;
+}
+
+export function validateFeexPayApiKey(
+  environmentValue: string | undefined,
+  apiKeyValue: string | undefined,
+): string {
+  const environment = environmentValue?.trim().toLowerCase();
+  const apiKey = apiKeyValue?.trim();
+  if (!apiKey) throw new Error("feexpay_api_key_required");
+  if (environment === "sandbox" && !apiKey.startsWith("test_key_")) {
+    throw new Error("feexpay_api_key_environment_mismatch");
+  }
+  if (environment === "production" && apiKey.startsWith("test_key_")) {
+    throw new Error("feexpay_api_key_environment_mismatch");
+  }
+  if (environment !== "sandbox" && environment !== "production") {
+    throw new Error("feexpay_environment_required");
+  }
+  return apiKey;
+}
