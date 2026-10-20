@@ -5,4 +5,5 @@ export {
   normalizeProviderStatus,
   providerBaseUrl,
   toFeexPayCIPayoutPhone,
+  validateFeexPayApiKey,
 } from "../../_shared/feexpay.ts";
