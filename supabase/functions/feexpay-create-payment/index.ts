@@ -1,19 +1,15 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
+  configuredFeexPayNetworks,
   fetchVerifiedProviderStatus,
   isProviderCancellation,
   isProviderFailure,
   isProviderSuccess,
   normalizeProviderStatus,
+  validateFeexPayApiKey,
+  providerBaseUrl,
 } from "./_shared/feexpay.ts";
 
-const ALLOWED_NETWORKS = new Set(["mtn_ci", "moov_ci", "orange_ci", "wave_ci"]);
-function configuredNetworks(): Set<string> | null {
-  const raw = Deno.env.get("FEEXPAY_NETWORKS")?.trim() || Deno.env.get("FEEXPAY_NETWORK")?.trim();
-  if (!raw) return new Set(ALLOWED_NETWORKS);
-  const values = raw.split(",").map((value) => value.trim()).filter(Boolean);
-  return values.length > 0 && values.every((value) => ALLOWED_NETWORKS.has(value)) ? new Set(values) : null;
-}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
   headers: {
@@ -103,21 +99,25 @@ Deno.serve(async (request) => {
   const user = await authenticatedUser(request);
   if (!user) return json({ error: "unauthorized" }, 401);
 
-  const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
+  let apiKey: string;
+  let baseUrl: string;
+  let enabledNetworks: Set<string>;
+  try {
+    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
+    baseUrl = providerBaseUrl();
+    enabledNetworks = configuredFeexPayNetworks(Deno.env.get("FEEXPAY_NETWORKS"));
+  } catch {
+    return json({ error: "feexpay_environment_misconfigured" }, 503);
+  }
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
-  const enabledNetworks = configuredNetworks();
-  if (!apiKey || !shopId || !enabledNetworks || enabledNetworks.size === 0) return json({ error: "feexpay_not_configured" }, 503);
-  const configuredBaseUrl = Deno.env.get("FEEXPAY_BASE_URL")?.trim();
-  const baseUrl = configuredBaseUrl || (apiKey.startsWith("test_key_") ? "https://sandbox-api.feexpay.me" : "https://api-v2.feexpay.me");
+  if (!shopId) return json({ error: "feexpay_not_configured" }, 503);
 
   let body: { order_id?: unknown; network?: unknown };
   try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
   if (!isUuid(body.order_id)) return json({ error: "order_id_required" }, 400);
-  if (body.network !== undefined && (typeof body.network !== "string" || !enabledNetworks.has(body.network))) {
-    return json({ error: "unsupported_network" }, 400);
-  }
+  if (typeof body.network !== "string" || !enabledNetworks.has(body.network)) return json({ error: "unsupported_network" }, 400);
   const orderId = body.order_id;
-  const network = (body.network as string | undefined) ?? [...enabledNetworks][0];
+  const network = body.network;
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
   const { data: order, error: orderError } = await supabase.from("orders")

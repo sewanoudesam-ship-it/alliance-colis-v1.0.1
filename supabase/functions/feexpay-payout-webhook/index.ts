@@ -4,6 +4,7 @@ import {
   isProviderFailure,
   isProviderSuccess,
   providerBaseUrl,
+  validateFeexPayApiKey,
 } from "./_shared/feexpay.ts";
 
 const corsHeaders = {
@@ -117,8 +118,13 @@ Deno.serve(async (request) => {
 
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRole = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const apiKey = Deno.env.get("FEEXPAY_API_KEY")?.trim();
-  if (!url || !serviceRole || !apiKey) {
+  let apiKey: string;
+  try {
+    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
+  } catch {
+    return json({ error: "feexpay_environment_misconfigured" }, 503);
+  }
+  if (!url || !serviceRole) {
     return json({ error: "backend_not_configured" }, 503);
   }
 
