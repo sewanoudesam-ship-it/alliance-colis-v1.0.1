@@ -120,7 +120,7 @@ BEGIN
   PERFORM public.create_notification(
     v_courier_id,
     'Nouvelle course disponible',
-    format('Une course vous est proposée à %.2f km du point de collecte. Vous avez 3 minutes pour répondre.', v_distance),
+    format('Une course vous est proposée à %s km du point de collecte. Vous avez 3 minutes pour répondre.', to_char(v_distance, 'FM999990.00')),
     'delivery'::public.notification_type,
     'delivery',
     p_delivery_id
