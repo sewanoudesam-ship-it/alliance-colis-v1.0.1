@@ -8,7 +8,7 @@ import {
   respondToDispatchOffer,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
-import { setCourierOffline, startCourierPresenceTracking } from "../../services/courierPresenceService";
+import { getEffectiveCourierPresence, setCourierOffline, startCourierPresenceTracking } from "../../services/courierPresenceService";
 import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
 import CourierLiveRoute from "./CourierLiveRoute";
 import WalletPanel from "../shared/WalletPanel";
@@ -61,6 +61,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
   const [loading, setLoading] = useState(true);
   const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId));
+  const [presenceConfirmed, setPresenceConfirmed] = useState(false);
   const [isAvailable, setIsAvailable] = useState(false);
   const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
   const [missionMessage, setMissionMessage] = useState<string | null>(null);
@@ -71,6 +72,33 @@ export default function CourierDashboard({ userId }: Props) {
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   useEffect(() => subscribeToNavigation(() => setTab(readCourierTab())), []);
+
+  useEffect(() => {
+    let disposed = false;
+    async function syncPresence() {
+      const state = await getEffectiveCourierPresence();
+      if (disposed || !state) return;
+      if (!state.is_online) {
+        setPresenceConfirmed(false);
+        setIsOnline(false);
+        setIsAvailable(false);
+        writeCourierOnlineIntent(userId, false);
+      } else {
+        setPresenceConfirmed(true);
+        setIsOnline(true);
+        setIsAvailable(state.is_available);
+      }
+    }
+    void syncPresence();
+    const interval = window.setInterval(() => { void syncPresence(); }, 30000);
+    const onVisibility = () => { if (document.visibilityState === "visible") void syncPresence(); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      disposed = true;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [userId]);
 
   function selectTab(nextTab: Tab) {
     navigateWithParams({ workspace: "professional", section: nextTab });
@@ -147,16 +175,27 @@ export default function CourierDashboard({ userId }: Props) {
       getIsAvailable: () => isAvailableRef.current,
       getDeliveryId: () => activeDeliveryIdRef.current,
       onPosition: () => setPresenceMessage("Position GPS synchronisée."),
+      onConfirmedOnline: () => {
+        setPresenceConfirmed(true);
+        writeCourierOnlineIntent(userId, true);
+      },
+      onRejectedOnline: (error) => {
+        setPresenceConfirmed(false);
+        setIsOnline(false);
+        setIsAvailable(false);
+        writeCourierOnlineIntent(userId, false);
+        void setCourierOffline();
+        setPresenceMessage(error.message);
+      },
       onError: (error) => {
         setPresenceMessage(error.message);
-        // Une erreur GPS ne doit pas annuler l’intention « en ligne ».
-        // Le serveur retire seulement le coursier des propositions tant que sa position n’est pas récente.
+        // L’interface ne reste jamais en ligne sans confirmation serveur.
       },
     });
 
     // La navigation entre onglets et le remount après actualisation ne signifient pas « hors ligne ».
     return () => tracker.stop();
-  }, [isOnline]);
+  }, [isOnline, userId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,6 +214,7 @@ export default function CourierDashboard({ userId }: Props) {
     if (isOnline) {
       writeCourierOnlineIntent(userId, false);
       setIsOnline(false);
+      setPresenceConfirmed(false);
       setIsAvailable(false);
       void setCourierOffline();
       setPresenceMessage("Vous êtes hors ligne. Votre position n'est plus transmise.");
@@ -182,6 +222,7 @@ export default function CourierDashboard({ userId }: Props) {
     }
     writeCourierOnlineIntent(userId, true);
     setIsOnline(true);
+    setPresenceConfirmed(false);
     setIsAvailable(!activeDelivery);
     setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
   }
@@ -228,7 +269,7 @@ export default function CourierDashboard({ userId }: Props) {
       <div className="ac-card ac-card--pad ac-mb-8">
         <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
           <div>
-            <strong>{isOnline ? "Vous êtes en ligne" : "Vous êtes hors ligne"}</strong>
+            <strong>{isOnline && presenceConfirmed ? "Vous êtes en ligne" : isOnline ? "Connexion GPS en cours…" : "Vous êtes hors ligne"}</strong>
             <p className="ac-text-sm">
               {isOnline
                 ? "Votre position est transmise pendant votre disponibilité ou mission."
@@ -236,10 +277,10 @@ export default function CourierDashboard({ userId }: Props) {
             </p>
           </div>
           <div className="ac-flex ac-gap-8">
-            <button className={`ac-btn ac-btn--sm ${isOnline ? "ac-btn--primary" : "ac-btn--outline"}`} type="button" onClick={toggleOnline}>
-              {isOnline ? "En ligne" : "Hors ligne"}
+            <button className={`ac-btn ac-btn--sm ${isOnline && presenceConfirmed ? "ac-btn--primary" : "ac-btn--outline"}`} type="button" onClick={toggleOnline}>
+              {isOnline && presenceConfirmed ? "En ligne" : "Hors ligne"}
             </button>
-            {isOnline && (
+            {isOnline && presenceConfirmed && (
               <button className={`ac-btn ac-btn--sm ${isAvailable && !activeDelivery ? "ac-btn--dark" : "ac-btn--outline"}`} type="button" disabled={Boolean(activeDelivery)} onClick={() => setIsAvailable((value) => !value)}>
                 {activeDelivery ? "Indisponible (mission en cours)" : isAvailable ? "Disponible" : "Indisponible"}
               </button>
