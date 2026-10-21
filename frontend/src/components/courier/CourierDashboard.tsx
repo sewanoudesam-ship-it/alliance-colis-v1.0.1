@@ -26,6 +26,14 @@ const COURIER_TABS = new Set<Tab>(["active", "history", "wallet"]);
 function courierOnlineStorageKey(userId: string) { return `alliance:courier-online:${userId}`; }
 function readCourierOnlineIntent(userId: string) { try { return window.localStorage.getItem(courierOnlineStorageKey(userId)) === "true"; } catch { return false; } }
 function writeCourierOnlineIntent(userId: string, online: boolean) { try { window.localStorage.setItem(courierOnlineStorageKey(userId), String(online)); } catch { /* stockage local indisponible */ } }
+function shouldBootstrapGpsOnEntry(userId: string) {
+  try {
+    return window.sessionStorage.getItem(`alliance:courier-gps-prompted:${userId}`) !== "true"
+      && window.localStorage.getItem(courierOnlineStorageKey(userId)) !== "false";
+  } catch {
+    return true;
+  }
+}
 function readCourierTab(): Tab {
   const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
   return value && COURIER_TABS.has(value) ? value : "active";
@@ -52,6 +60,7 @@ const NEXT_LABEL: Record<string, string> = {
  */
 export default function CourierDashboard({ userId }: Props) {
   const [tab, setTab] = useState<Tab>(readCourierTab);
+  const [gpsBootstrapOnEntry] = useState(() => shouldBootstrapGpsOnEntry(userId));
   const [active, setActive] = useState<Delivery[]>([]);
   const [history, setHistory] = useState<Delivery[]>([]);
   const [wallet, setWallet] = useState<Wallet | null>(null);
@@ -60,10 +69,10 @@ export default function CourierDashboard({ userId }: Props) {
   const [walletError, setWalletError] = useState<string | null>(null);
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
   const [loading, setLoading] = useState(true);
-  const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId));
+  const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId) || gpsBootstrapOnEntry);
   const [presenceConfirmed, setPresenceConfirmed] = useState(false);
-  const [isAvailable, setIsAvailable] = useState(false);
-  const [presenceMessage, setPresenceMessage] = useState<string | null>(null);
+  const [isAvailable, setIsAvailable] = useState(() => gpsBootstrapOnEntry);
+  const [presenceMessage, setPresenceMessage] = useState<string | null>(() => gpsBootstrapOnEntry ? "Autorisez la géolocalisation pour calibrer et synchroniser votre position." : null);
   const [missionMessage, setMissionMessage] = useState<string | null>(null);
   const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
   const [confirmationQr, setConfirmationQr] = useState<DeliveryConfirmationQrPayload | null>(null);
@@ -72,6 +81,10 @@ export default function CourierDashboard({ userId }: Props) {
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   useEffect(() => subscribeToNavigation(() => setTab(readCourierTab())), []);
+  useEffect(() => {
+    if (!gpsBootstrapOnEntry) return;
+    try { window.sessionStorage.setItem(`alliance:courier-gps-prompted:${userId}`, "true"); } catch { /* stockage session indisponible */ }
+  }, [userId, gpsBootstrapOnEntry]);
 
   useEffect(() => {
     let disposed = false;
@@ -79,6 +92,7 @@ export default function CourierDashboard({ userId }: Props) {
       const state = await getEffectiveCourierPresence();
       if (disposed || !state) return;
       if (!state.is_online) {
+        if (gpsBootstrapOnEntry) return;
         setPresenceConfirmed(false);
         setIsOnline(false);
         setIsAvailable(false);
@@ -98,7 +112,7 @@ export default function CourierDashboard({ userId }: Props) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [userId]);
+  }, [userId, gpsBootstrapOnEntry]);
 
   function selectTab(nextTab: Tab) {
     navigateWithParams({ workspace: "professional", section: nextTab });
