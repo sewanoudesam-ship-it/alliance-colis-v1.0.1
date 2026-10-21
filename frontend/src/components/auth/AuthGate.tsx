@@ -32,6 +32,7 @@ type RecoveryState = "idle" | "checking" | "valid" | "invalid";
 const RESET_PASSWORD_PATH = "/reset-password";
 const PRODUCTION_ORIGIN = "https://www.alliancecolis.com";
 const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
+const RECOVERY_VALIDITY_MS = 180_000;
 
 function getRecoveryRedirectUrl() {
   const hostname = window.location.hostname;
@@ -146,7 +147,11 @@ export default function AuthGate() {
           }
           setRecoveryState("invalid");
         });
-        timeoutId = window.setTimeout(() => setRecoveryState("invalid"), 8000);
+        // Le traitement du hash peut être retardé par le navigateur mobile,
+        // la reprise de session ou le chargement du bundle. Ne jamais déclarer
+        // le lien expiré après quelques secondes : la fenêtre contractuelle
+        // de récupération est de 180 secondes.
+        timeoutId = window.setTimeout(() => setRecoveryState("invalid"), RECOVERY_VALIDITY_MS);
       }
     }
 
