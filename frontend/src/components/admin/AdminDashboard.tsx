@@ -12,8 +12,10 @@ import Toast from "../shared/Toast";
 import WarehouseSettings from "./WarehouseSettings";
 import AdminAnalytics from "./AdminAnalytics";
 import AdminWithdrawals from "./AdminWithdrawals";
+import LiveTracking from "../tracking/LiveTracking";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
+import { supabase } from "../../lib/supabase";
 
 export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
@@ -101,6 +103,19 @@ export default function AdminDashboard({ tab }: Props) {
     if (tab !== "overview") return undefined;
     const interval = window.setInterval(() => { void refresh(); }, 40000);
     return () => window.clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "deliveries") return undefined;
+    const interval = window.setInterval(() => { void refresh(); }, 30000);
+    const channel = supabase
+      .channel("admin-deliveries-live")
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "deliveries" }, () => { void refresh(); })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "deliveries" }, () => { void refresh(); })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "courier_presence" }, () => { void refresh(); })
+      .subscribe();
+    return () => { window.clearInterval(interval); void supabase.removeChannel(channel); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -284,7 +299,16 @@ export default function AdminDashboard({ tab }: Props) {
         </div>)}
       </div>}
 
-      {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Assigner au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.courier_id} value={courier.courier_id} disabled={!courier.assignable}>{courier.courier_name}{courier.is_busy ? " — OCCUPÉ" : courier.assignable ? " — DISPONIBLE" : " — HORS LIGNE"}</option>)}</select></>}</div></div>)}</div>}
+      {!loading && tab === "deliveries" && <div className="ac-list">
+        {deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}
+        {deliveries.map((delivery) => <div key={delivery.id} className="ac-card ac-card--pad">
+          <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+            <div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div>
+            <div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Assigner au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.courier_id} value={courier.courier_id} disabled={!courier.assignable}>{courier.courier_name}{courier.is_busy ? " — OCCUPÉ" : courier.assignable ? " — DISPONIBLE" : " — HORS LIGNE"}</option>)}</select></>}</div>
+          </div>
+          {delivery.courier_id && ["assigned", "accepted", "picked_up", "in_progress"].includes(delivery.status) && <LiveTracking delivery={delivery} />}
+        </div>)}
+      </div>}
 
       {!loading && tab === "orders" && (
         <div className="ac-list">

@@ -101,16 +101,22 @@ export default function LiveTracking({ delivery: initial }: Props) {
     };
 
     void loadPositionAndRoute();
-    const interval = window.setInterval(() => void loadPositionAndRoute(), 30_000);
-
-    const channel = supabase
-      .channel(`delivery-${initial.id}`)
-      .on(
+    const interval = window.setInterval(() => void loadPositionAndRoute(), 15_000);
+    const channel = supabase.channel(`delivery-${initial.id}`)
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "deliveries", filter: `id=eq.${initial.id}` }, (payload) => setDelivery((prev) => ({ ...prev, ...(payload.new as Delivery) })));
+    if (initial.courier_id) {
+      channel.on(
         "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "deliveries", filter: `id=eq.${initial.id}` },
-        (payload) => setDelivery((prev) => ({ ...prev, ...(payload.new as Delivery) }))
-      )
-      .subscribe();
+        { event: "UPDATE", schema: "public", table: "courier_presence", filter: `courier_id=eq.${initial.courier_id}` },
+        (payload) => {
+          const next = payload.new as Partial<CourierPosition>;
+          if (typeof next.latitude === "number" && typeof next.longitude === "number") {
+            setPosition((current) => ({ courier_id: initial.courier_id!, latitude: next.latitude!, longitude: next.longitude!, accuracy_m: next.accuracy_m ?? null, last_seen_at: next.last_seen_at ?? null }));
+          }
+        },
+      );
+    }
+    channel.subscribe();
 
     return () => {
       stopped = true;
