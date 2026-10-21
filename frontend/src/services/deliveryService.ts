@@ -33,6 +33,28 @@ export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
   return (data ?? []) as DispatchOffer[];
 }
 
+export type CourierLivePosition = {
+  latitude: number;
+  longitude: number;
+  accuracy_m: number | null;
+  last_seen_at: string;
+};
+
+export async function getCourierLivePosition(courierId: string): Promise<CourierLivePosition | null> {
+  const { data, error } = await supabase
+    .from("courier_presence")
+    .select("latitude, longitude, accuracy_m, last_seen_at")
+    .eq("courier_id", courierId)
+    .eq("is_online", true)
+    .maybeSingle();
+  if (error) {
+    console.error("getCourierLivePosition:", error.message);
+    return null;
+  }
+  if (!data || data.latitude == null || data.longitude == null || !data.last_seen_at) return null;
+  return data as CourierLivePosition;
+}
+
 export async function respondToDispatchOffer(offerId: string, accept: boolean): Promise<{ success: boolean; error?: string }> {
   const { data, error } = await supabase.rpc("courier_respond_dispatch_offer", {
     p_offer_id: offerId,
