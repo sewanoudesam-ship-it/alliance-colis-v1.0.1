@@ -329,7 +329,7 @@ BEGIN
   PERFORM public.create_notification(
     v_courier_id,
     'Nouvelle course assignée',
-    format('Une course vous a été assignée par l’administration à %.2f km du point de collecte. Consultez votre espace coursier.', v_distance),
+    format('Une course vous a été assignée par l’administration à %s km du point de collecte. Consultez votre espace coursier.', to_char(v_distance, 'FM999990.00')),
     'delivery'::public.notification_type,
     'delivery',
     p_delivery_id
