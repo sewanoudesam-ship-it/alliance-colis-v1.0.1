@@ -6,6 +6,8 @@ type PresenceOptions = {
   deliveryId?: string | null;
   getDeliveryId?: () => string | null;
   onPosition?: () => void;
+  onConfirmedOnline?: () => void;
+  onRejectedOnline?: (error: Error & { code?: string }) => void;
   onError?: (error: Error & { code?: string }) => void;
 };
 
@@ -25,11 +27,32 @@ async function savePresence(position: GeoPosition, options: PresenceOptions): Pr
   });
   if (error) throw presenceError(error.message, "presence_rpc");
   options.onPosition?.();
+  options.onConfirmedOnline?.();
 }
 
 export async function setCourierOffline(): Promise<void> {
   const { error } = await supabase.rpc("courier_update_presence", { p_is_online: false, p_is_available: false, p_latitude: null, p_longitude: null, p_accuracy_m: null, p_delivery_id: null });
   if (error) console.error("courier_update_presence offline:", error.message);
+}
+
+export type EffectiveCourierPresence = {
+  is_online: boolean;
+  is_available: boolean;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy_m: number | null;
+  last_seen_at: string | null;
+  is_stale: boolean;
+};
+
+export async function getEffectiveCourierPresence(): Promise<EffectiveCourierPresence | null> {
+  const { data, error } = await supabase.rpc("courier_get_presence_state");
+  if (error) {
+    console.error("getEffectiveCourierPresence:", error.message);
+    return null;
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  return (row ?? null) as EffectiveCourierPresence | null;
 }
 
 export function startCourierPresenceTracking(options: PresenceOptions) {
@@ -42,14 +65,23 @@ export function startCourierPresenceTracking(options: PresenceOptions) {
     if (stopped) return;
     if (Date.now() - lastSentAt < 15_000) return;
     lastSentAt = Date.now();
-    void savePresence(position, options).catch((error: Error & { code?: string }) => reportError(error));
+    void savePresence(position, options).catch((error: Error & { code?: string }) => {
+      options.onRejectedOnline?.(error);
+      reportError(error);
+    });
   };
   const handleGeolocationError = (error: GeolocationPositionError) => {
     const code = error.code === error.PERMISSION_DENIED ? "geolocation_permission" : error.code === error.POSITION_UNAVAILABLE ? "geolocation_unavailable" : "geolocation_timeout";
-    const message = error.code === error.PERMISSION_DENIED ? "L'autorisation de géolocalisation est nécessaire. Autorisez la position dans les paramètres du site/navigateur, puis réessayez." : error.code === error.POSITION_UNAVAILABLE ? "La position GPS est momentanément indisponible. Le statut en ligne est conservé, mais aucune mission ne sera proposée sans position récente." : "La récupération de la position GPS a expiré. Le statut en ligne est conservé ; une nouvelle tentative sera faite automatiquement.";
-    reportError(presenceError(message, code));
+    const message = error.code === error.PERMISSION_DENIED ? "L'autorisation de géolocalisation est nécessaire. Autorisez la position dans les paramètres du site/navigateur, puis réessayez." : error.code === error.POSITION_UNAVAILABLE ? "La position GPS est momentanément indisponible. Vous êtes hors ligne jusqu'à la réception d'une position valide." : "La récupération de la position GPS a expiré. Vous êtes hors ligne jusqu'à la réception d'une position valide.";
+    const failure = presenceError(message, code);
+    options.onRejectedOnline?.(failure);
+    reportError(failure);
   };
-  if (!navigator.geolocation) reportError(presenceError("La géolocalisation n'est pas disponible sur cet appareil.", "geolocation_unavailable"));
+  if (!navigator.geolocation) {
+    const failure = presenceError("La géolocalisation n'est pas disponible sur cet appareil.", "geolocation_unavailable");
+    options.onRejectedOnline?.(failure);
+    reportError(failure);
+  }
   else {
     navigator.geolocation.getCurrentPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
     watchId = navigator.geolocation.watchPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
