@@ -7,7 +7,7 @@ import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.png";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 
-const ADMIN_TABS: AdminTab[] = ["overview", "kyc", "shops", "products", "users", "deliveries", "orders", "warehouse", "incidents", "withdrawals"];
+const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "users", "deliveries", "orders", "warehouse", "incidents", "withdrawals"];
 function readAdminTab(): AdminTab {
   const value = new URLSearchParams(window.location.search).get("tab") as AdminTab | null;
   return value && ADMIN_TABS.includes(value) ? value : "overview";
@@ -64,6 +64,9 @@ export default function AdminApp() {
 
   const navigation: Array<{ id: AdminTab; label: string; icon: string; group: string }> = [
     { id: "overview", label: "Vue d’ensemble", icon: "⌂", group: "Pilotage" },
+    { id: "finance", label: "Finance & Wallets", icon: "₣", group: "Pilotage" },
+    { id: "reconciliation", label: "Rapprochement", icon: "↔", group: "Pilotage" },
+    { id: "courier_presence", label: "Coursiers & présence", icon: "◎", group: "Pilotage" },
     { id: "orders", label: "Commandes", icon: "▣", group: "Pilotage" },
     { id: "deliveries", label: "Livraisons", icon: "⇢", group: "Pilotage" },
     { id: "incidents", label: "Incidents", icon: "!", group: "Pilotage" },

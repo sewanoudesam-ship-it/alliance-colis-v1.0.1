@@ -13,11 +13,12 @@ import WarehouseSettings from "./WarehouseSettings";
 import AdminAnalytics from "./AdminAnalytics";
 import AdminWithdrawals from "./AdminWithdrawals";
 import LiveTracking from "../tracking/LiveTracking";
+import AdminControlCenter from "./AdminControlCenter";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 import { supabase } from "../../lib/supabase";
 
-export type AdminTab = "overview" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
+export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -264,6 +265,10 @@ export default function AdminDashboard({ tab }: Props) {
         </div>
         </>
       )}
+
+      {!loading && tab === "finance" && <AdminControlCenter mode="finance" />}
+      {!loading && tab === "reconciliation" && <AdminControlCenter mode="reconciliation" />}
+      {!loading && tab === "courier_presence" && <AdminControlCenter mode="courier_presence" />}
 
       {!loading && tab === "kyc" && (
         <div className="ac-list">
