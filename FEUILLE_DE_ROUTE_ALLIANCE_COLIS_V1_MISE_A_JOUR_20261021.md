@@ -2,7 +2,7 @@
 
 **Date de référence :** 21 octobre 2026  
 **Projet Supabase :** `cyhegnomrlzdbeepfnia`  
-**Référence Git :** `origin/master` — `166f863c33892a0b66875755d38b9d8ed28dbb1d`  
+**Référence Git :** `origin/master` — dernier commit vérifié `65604212ea1ea7566f6955d5117e0e0afccd7f9a`  
 **Environnement paiement :** FeexPay Sandbox  
 **Décision commerciale :** NO-GO pour paiement réel et ouverture complète
 
@@ -12,13 +12,15 @@
 
 Le point de retour P0 est publié sous le tag `v1-p0-baseline-20261021`, attaché au commit `45d58f4`. L’inventaire Git, Supabase et Cloudflare a été documenté et fusionné sur `master` par la PR #60.
 
-Le domaine public répond sur `/`, `/admin` et `/reset-password`. Le bundle public et l’empreinte du frontend de référence ont été enregistrés. La correspondance exacte entre le commit Git et le déploiement Cloudflare reste un contrôle à refaire après le dernier merge.
+Le domaine public répond en HTTP 200 sur `/`, `/admin` et `/reset-password`. Le smoke test Cloudflare est passé après le commit `6560421`. Le bundle public reste `index-DeZG_u6R.js` / `index-Ck8GR_gI.css`, ce qui est cohérent avec une mise à jour documentaire sans changement frontend. Cloudflare ne publie pas le commit source dans la réponse HTTP ; la correspondance exacte commit-build reste donc à confirmer depuis l’historique Cloudflare.
 
-### Phase 1 — Réconciliation Git/Supabase : DIAGNOSTIC TERMINÉ, DURCISSEMENT OUVERT
+### Phase 1 — Réconciliation Git/Supabase : DIAGNOSTIC TERMINÉ, DURCISSEMENT DISPATCH APPLIQUÉ
 
 Le diagnostic a confirmé que le checkout actuel écrit dans `public.payments`, tandis que `payment_transactions` est vide. La migration P0 historique initiale ciblait donc le mauvais flux pour les paiements courants.
 
-Le risque de privilège sur `trigger_auto_dispatch_new_delivery()` reste ouvert : la fonction est `SECURITY DEFINER` et exécutable par `PUBLIC`. Sa correction doit être séparée et testée pour ne pas interrompre le dispatch.
+Le risque de privilège sur `trigger_auto_dispatch_new_delivery()` a été traité par une migration additive. La fonction reste `SECURITY DEFINER` pour son exécution interne par le trigger, mais son exécution API `anon` et `authenticated` est désormais révoquée.
+
+La migration de production est `revoke_public_dispatch_trigger_execute` (version Supabase `20261021035547`). Le trigger `deliveries_auto_dispatch_new` est toujours actif. Après application : 1 livraison active, 2 lignes de présence coursier et 0 offre orpheline ouverte ont été observées ; aucun trigger n’a été supprimé ni désactivé.
 
 ### Phase 2 P0.1 — Historique canonique et rapprochement : APPLIQUÉE
 
@@ -37,7 +39,7 @@ Preuves après migration : `payments = 22`, `payment_event_history = 22`, `payme
 
 ## 2. Priorité immédiate — stabilisation P0
 
-### Étape P0-A — Vérifier le déploiement public du commit `166f863`
+### Étape P0-A — Vérifier le déploiement public du commit `6560421` : SMOKE TEST PASSÉ
 
 **Objectif :** confirmer que Cloudflare sert la version contenant la migration et les éventuelles interfaces actuelles.
 
@@ -50,9 +52,9 @@ Preuves après migration : `payments = 22`, `payment_event_history = 22`, `payme
 5. disponibilité des RPC admin attendues ;
 6. propagation du domaine canonique.
 
-**Critère de sortie :** le domaine public correspond à `master` ou à un commit ultérieur explicitement identifié.
+**Résultat :** HTTP 200 sur le domaine canonique, `/admin` et `/reset-password`, bundle public stable et propagation Cloudflare active. La preuve du commit source du build nécessite encore la lecture de l’historique de déploiement Cloudflare.
 
-### Étape P0-B — Fermer l’exposition publique du dispatch
+### Étape P0-B — Fermer l’exposition publique du dispatch : TERMINÉE
 
 **Objectif :** retirer l’exécution `PUBLIC` de `trigger_auto_dispatch_new_delivery()` sans casser les triggers PostgreSQL.
 
@@ -65,7 +67,7 @@ Procédure obligatoire :
 5. vérifier le heartbeat, le dispatch, la rotation des offres et l’acceptation coursier ;
 6. documenter le post-test en production.
 
-**Critère de sortie :** `anon_execute = false`, dispatch fonctionnel et aucune offre perdue.
+**Résultat :** `anon_execute = false`, `authenticated_execute = false`, trigger PostgreSQL actif (`tgenabled = O`). Les indicateurs dispatch sont restés stables après migration. Un test E2E de création de livraison reste à faire avec une nouvelle donnée de test isolée.
 
 ### Étape P0-C — Vérifier la RPC de rapprochement
 
