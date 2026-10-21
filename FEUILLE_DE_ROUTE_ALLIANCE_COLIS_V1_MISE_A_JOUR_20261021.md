@@ -2,7 +2,7 @@
 
 **Date de référence :** 21 octobre 2026  
 **Projet Supabase :** `cyhegnomrlzdbeepfnia`  
-**Référence Git :** `origin/master` — dernier commit vérifié `65604212ea1ea7566f6955d5117e0e0afccd7f9a`  
+**Référence Git :** `origin/master` — dernier commit `7d6f85db481eee7b571dddb682c1bef720e94b3c`  
 **Environnement paiement :** FeexPay Sandbox  
 **Décision commerciale :** NO-GO pour paiement réel et ouverture complète
 
