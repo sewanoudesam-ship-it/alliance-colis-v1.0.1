@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import type { LatLngTuple } from "leaflet";
 import type { Delivery } from "../../types";
-import { calculateRemainingDeliveryRoute, getCourierDelivery } from "../../services/deliveryService";
+import { calculateRemainingDeliveryRoute, getCourierDelivery, getCourierLivePosition } from "../../services/deliveryService";
 import "leaflet/dist/leaflet.css";
 
 type Props = { delivery: Delivery };
@@ -21,12 +21,10 @@ function duration(value: number) { const minutes = Math.max(1, Math.round(value 
 
 export default function CourierLiveRoute({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState(initial);
+  const [courierPosition, setCourierPosition] = useState<LatLngTuple | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const route = positions(delivery.remaining_route_geometry);
-  const courierPosition: LatLngTuple | null = delivery.courier_lat != null && delivery.courier_lng != null
-    ? [delivery.courier_lat, delivery.courier_lng]
-    : null;
 
   useEffect(() => {
     let stopped = false;
@@ -34,6 +32,10 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       const fresh = await getCourierDelivery(initial.id);
       if (stopped || !fresh) return;
       setDelivery(fresh);
+      if (fresh.courier_id) {
+        const position = await getCourierLivePosition(fresh.courier_id);
+        if (!stopped && position) setCourierPosition([position.latitude, position.longitude]);
+      }
       if (!["accepted", "picked_up", "in_progress"].includes(fresh.status)) return;
       setRouteLoading(true);
       const result = await calculateRemainingDeliveryRoute(fresh.id);

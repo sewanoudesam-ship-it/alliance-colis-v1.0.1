@@ -37,7 +37,11 @@ export default function NotificationBell({ userId }: Props) {
   useEffect(() => {
     const channel = supabase
       .channel(`notifications-${userId}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, () => {
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, (payload) => {
+        const notification = payload.new as AppNotification;
+        if (notification.type === "delivery" && typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
+          new Notification(notification.title, { body: notification.message, icon: "/icon-192.png", tag: `alliance-colis-${notification.reference_id ?? notification.id}` });
+        }
         void load();
       })
       .subscribe();
