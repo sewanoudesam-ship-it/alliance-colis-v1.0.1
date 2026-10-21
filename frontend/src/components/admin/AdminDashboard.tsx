@@ -4,7 +4,7 @@ import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listProfiles } from "../../services/profileService";
 import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
-import { assignDeliveryCourier, assignNearestCourier, listAllActiveDeliveries, listLogisticsQueue } from "../../services/deliveryService";
+import { assignDeliveryCourier, autoDispatchDelivery, listAdminCourierAssignmentOptions, listAllActiveDeliveries, listLogisticsQueue, type AdminCourierAssignmentOption } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -27,7 +27,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
-  const [couriers, setCouriers] = useState<Profile[]>([]);
+  const [couriers, setCouriers] = useState<AdminCourierAssignmentOption[]>([]);
   const [logisticsQueue, setLogisticsQueue] = useState<LogisticsQueueItem[]>([]);
   const [incidents, setIncidents] = useState<DeliveryIncident[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,9 +70,9 @@ export default function AdminDashboard({ tab }: Props) {
         if (tab === "products") setProducts(await listPendingProducts());
         if (tab === "users") setProfiles(await listProfiles());
         if (tab === "deliveries") {
-          const [activeDeliveries, eligibleCouriers] = await Promise.all([listAllActiveDeliveries(), listProfiles("courier")]);
+          const [activeDeliveries, eligibleCouriers] = await Promise.all([listAllActiveDeliveries(), listAdminCourierAssignmentOptions()]);
           setDeliveries(activeDeliveries);
-          setCouriers(eligibleCouriers.filter((profile) => profile.is_active));
+          setCouriers(eligibleCouriers);
         }
         if (tab === "orders") setOrders(await listAllOrders());
         if (tab === "incidents") setIncidents(await listDeliveryIncidents("open"));
@@ -184,13 +184,13 @@ export default function AdminDashboard({ tab }: Props) {
 
   async function handleNearestAssignment(delivery: Delivery) {
     setBusyId(delivery.id);
-    const result = await assignNearestCourier(delivery.id);
+    const result = await autoDispatchDelivery(delivery.id);
     setBusyId(null);
     if (!result.success) {
-      flashError(result.error === "pickup_coordinates_missing" ? "Auto-dispatch impossible : coordonnées du point de collecte manquantes." : result.error === "no_eligible_courier_nearby" ? "Aucun coursier disponible et suffisamment proche pour le moment." : "Auto-dispatch indisponible pour cette livraison.");
+      flashError(result.error === "pickup_coordinates_missing" ? "Auto-dispatch impossible : coordonnées du point de collecte manquantes." : "Aucun coursier disponible pour le moment. Le système réessaiera automatiquement.");
       return;
     }
-    flashSuccess(result.assignment ? `Course assignée à ${result.assignment.courierName} (${result.assignment.distanceKm.toFixed(2)} km).` : "Course assignée au coursier disponible le plus proche.");
+    flashSuccess("Offre envoyée au coursier disponible le plus proche. Il dispose de 3 minutes pour accepter.");
     refresh();
   }
 
@@ -284,7 +284,7 @@ export default function AdminDashboard({ tab }: Props) {
         </div>)}
       </div>}
 
-      {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Assigner au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.id} value={courier.id}>{courier.full_name}</option>)}</select></>}</div></div>)}</div>}
+      {!loading && tab === "deliveries" && <div className="ac-list">{deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}{deliveries.map((delivery) => <div key={delivery.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Assigner au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.courier_id} value={courier.courier_id} disabled={!courier.assignable}>{courier.courier_name}{courier.is_busy ? " — OCCUPÉ" : courier.assignable ? " — DISPONIBLE" : " — HORS LIGNE"}</option>)}</select></>}</div></div>)}</div>}
 
       {!loading && tab === "orders" && (
         <div className="ac-list">

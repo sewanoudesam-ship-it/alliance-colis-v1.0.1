@@ -55,10 +55,8 @@ export async function listLogisticsQueue(): Promise<LogisticsQueueItem[]> {
 }
 
 export async function autoDispatchDelivery(deliveryId: string): Promise<{ success: boolean; error?: string }> {
-  const { error } = await supabase.rpc("admin_auto_dispatch_delivery", {
+  const { error } = await supabase.rpc("admin_dispatch_next_courier", {
     p_delivery_id: deliveryId,
-    p_max_distance_km: 25,
-    p_offer_seconds: 180,
   });
   if (error) {
     console.error("autoDispatchDelivery:", error.message);
@@ -78,7 +76,6 @@ export type NearestCourierAssignment = {
 export async function assignNearestCourier(deliveryId: string): Promise<{ success: boolean; assignment?: NearestCourierAssignment; error?: string }> {
   const { data, error } = await supabase.rpc("admin_assign_nearest_courier", {
     p_delivery_id: deliveryId,
-    p_max_distance_km: 25,
   });
   if (error) {
     console.error("assignNearestCourier:", error.message);
@@ -110,6 +107,28 @@ export async function listCourierMissions(courierId: string): Promise<Delivery[]
     return [];
   }
   return (data ?? []) as Delivery[];
+}
+
+export type AdminCourierAssignmentOption = {
+  courier_id: string;
+  courier_name: string;
+  is_online: boolean;
+  is_available: boolean;
+  is_busy: boolean;
+  has_recent_gps: boolean;
+  last_seen_at: string | null;
+  accuracy_m: number | null;
+  active_delivery_id: string | null;
+  assignable: boolean;
+};
+
+export async function listAdminCourierAssignmentOptions(): Promise<AdminCourierAssignmentOption[]> {
+  const { data, error } = await supabase.rpc("admin_list_courier_assignment_options");
+  if (error) {
+    console.error("listAdminCourierAssignmentOptions:", error.message);
+    throw new Error(error.message);
+  }
+  return (data ?? []) as AdminCourierAssignmentOption[];
 }
 
 export async function listCourierHistory(courierId: string): Promise<Delivery[]> {
