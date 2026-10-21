@@ -12,7 +12,10 @@ type PresenceOptions = {
 };
 
 type GeoPosition = { coords: { latitude: number; longitude: number; accuracy: number } };
-const GEO_OPTIONS: PositionOptions = { enableHighAccuracy: true, maximumAge: 15_000, timeout: 20_000 };
+// Demande une mesure fraîche et haute précision. Le navigateur choisit encore
+// sa source (GNSS, Wi-Fi ou réseau), mais aucune ancienne position ne doit être
+// réutilisée pour déclarer le coursier disponible.
+const GEO_OPTIONS: PositionOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 };
 
 function presenceError(message: string, code?: string) { const error = new Error(message) as Error & { code?: string }; error.code = code; return error; }
 
@@ -60,6 +63,11 @@ export function startCourierPresenceTracking(options: PresenceOptions) {
   let heartbeatId: number | null = null;
   let stopped = false;
   let lastSentAt = 0;
+  const onVisibility = () => {
+    if (!stopped && document.visibilityState === "visible") {
+      navigator.geolocation?.getCurrentPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
+    }
+  };
   const reportError = (error: Error & { code?: string }) => { if (!stopped) options.onError?.(error); };
   const handlePosition = (position: GeolocationPosition) => {
     if (stopped) return;
@@ -86,11 +94,13 @@ export function startCourierPresenceTracking(options: PresenceOptions) {
     navigator.geolocation.getCurrentPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
     watchId = navigator.geolocation.watchPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
     heartbeatId = window.setInterval(() => navigator.geolocation.getCurrentPosition(handlePosition, handleGeolocationError, GEO_OPTIONS), 30_000);
+    document.addEventListener("visibilitychange", onVisibility);
   }
   return {
     stop({ markOffline = false }: { markOffline?: boolean } = {}) {
       if (stopped) return;
       stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       if (watchId !== null) navigator.geolocation.clearWatch(watchId);
       if (heartbeatId !== null) window.clearInterval(heartbeatId);
       if (markOffline) void setCourierOffline();
