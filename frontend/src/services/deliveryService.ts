@@ -287,7 +287,10 @@ export async function calculateRemainingDeliveryRoute(deliveryId: string): Promi
     console.error("calculateRemainingDeliveryRoute:", error.message);
     return { success: false, error: error.message };
   }
-  if (!data?.success) return { success: false, error: data?.error ?? "Itinéraire restant indisponible." };
+  if (!data?.success) {
+    const providerCode = typeof data?.provider_code === "string" ? ` (${data.provider_code})` : "";
+    return { success: false, error: `${data?.error ?? "Itinéraire restant indisponible."}${providerCode}` };
+  }
   return {
     success: true,
     distanceMeters: Number(data.distance_meters),

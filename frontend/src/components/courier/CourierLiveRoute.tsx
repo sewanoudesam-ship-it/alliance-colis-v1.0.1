@@ -42,12 +42,20 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       if (stopped) return;
       setRouteLoading(false);
       if (!result.success) {
-        setRouteError(result.error === "courier_position_stale" ? "Votre position GPS est trop ancienne." : "Itinéraire Mapbox indisponible momentanément.");
+        setRouteError(result.error === "courier_position_stale" ? "Votre position GPS est trop ancienne." : `Itinéraire Mapbox indisponible : ${result.error ?? "erreur inconnue"}.`);
         return;
       }
       setRouteError(null);
-      const recalculated = await getCourierDelivery(fresh.id);
-      if (!stopped && recalculated) setDelivery(recalculated);
+      if (!stopped && result.geometry && result.distanceMeters != null && result.durationSeconds != null) {
+        setDelivery((current) => ({
+          ...current,
+          remaining_route_distance_m: result.distanceMeters,
+          remaining_route_duration_seconds: result.durationSeconds,
+          remaining_route_geometry: result.geometry,
+          remaining_route_calculated_at: result.calculatedAt ?? new Date().toISOString(),
+          remaining_route_status: "calculated",
+        }));
+      }
     }
     void refresh();
     const timer = window.setInterval(() => void refresh(), 15_000);
