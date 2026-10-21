@@ -19,6 +19,7 @@ import { brandVisuals } from "../../lib/brandVisuals";
 import { supabase } from "../../lib/supabase";
 import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
+import { enableWebPush, isWebPushSupported } from "../../services/webPushService";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
@@ -239,6 +240,11 @@ export default function CourierDashboard({ userId }: Props) {
     setPresenceConfirmed(false);
     setIsAvailable(!activeDelivery);
     setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
+    if (isWebPushSupported()) {
+      void enableWebPush(userId).catch((error: unknown) => {
+        setPresenceMessage(error instanceof Error ? `${error.message} Vous resterez visible dans l'application.` : "Activez les notifications pour recevoir les courses sur ce téléphone.");
+      });
+    }
   }
 
   function openGoogleMaps() {

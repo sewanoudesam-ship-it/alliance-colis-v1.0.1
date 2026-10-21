@@ -66,16 +66,6 @@ BEGIN
     updated_at = EXCLUDED.updated_at
   RETURNING * INTO v_presence;
 
-  IF p_delivery_id IS NOT NULL AND p_is_online THEN
-    UPDATE public.deliveries
-    SET courier_lat = p_latitude,
-        courier_lng = p_longitude,
-        courier_position_updated_at = now()
-    WHERE id = p_delivery_id
-      AND courier_id = v_user_id
-      AND status::text IN ('accepted', 'picked_up', 'in_progress');
-  END IF;
-
   -- Déclenchement immédiat : aucune attente du prochain tick Cron.
   -- Le verrouillage interne de dispatch_next_courier empêche les doublons.
   IF v_effective_available THEN
