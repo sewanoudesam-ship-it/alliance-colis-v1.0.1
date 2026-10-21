@@ -111,7 +111,7 @@ export default function LiveTracking({ delivery: initial }: Props) {
         (payload) => {
           const next = payload.new as Partial<CourierPosition>;
           if (typeof next.latitude === "number" && typeof next.longitude === "number") {
-            setPosition((current) => ({ courier_id: initial.courier_id!, latitude: next.latitude!, longitude: next.longitude!, accuracy_m: next.accuracy_m ?? null, last_seen_at: next.last_seen_at ?? null }));
+            setPosition({ courier_id: initial.courier_id!, latitude: next.latitude!, longitude: next.longitude!, accuracy_m: next.accuracy_m ?? null, last_seen_at: next.last_seen_at ?? null });
           }
         },
       );
@@ -123,7 +123,7 @@ export default function LiveTracking({ delivery: initial }: Props) {
       window.clearInterval(interval);
       void supabase.removeChannel(channel);
     };
-  }, [initial.id, delivery.status]);
+  }, [initial.id, initial.courier_id, delivery.status]);
 
   const mapPosition: LatLngTuple | null = position ? [position.latitude, position.longitude] : null;
   const routePositions = useMemo(() => geometryToPositions(route?.geometry), [route?.geometry]);
