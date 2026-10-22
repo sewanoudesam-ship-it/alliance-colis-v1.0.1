@@ -272,31 +272,123 @@ export async function calculateDeliveryRoute(deliveryId: string): Promise<{
   };
 }
 
+type RouteDestination = {
+  latitude: number;
+  longitude: number;
+  kind?: "pickup" | "delivery";
+  address?: string | null;
+};
+type RouteInstruction = { instruction: string; distanceMeters: number | null };
+type RoutePayload = {
+  success?: boolean;
+  error?: unknown;
+  provider_code?: unknown;
+  destination?: { latitude?: unknown; longitude?: unknown; kind?: unknown; address?: unknown };
+  distance_meters?: unknown;
+  duration_seconds?: unknown;
+  geometry?: unknown;
+  calculated_at?: unknown;
+  courier_accuracy_m?: unknown;
+  instructions?: Array<{ instruction?: unknown; distance_meters?: unknown }>;
+};
+
+function edgeResponseStatus(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const context = (error as { context?: unknown }).context;
+  return context instanceof Response ? context.status : null;
+}
+
+function parseRouteDestination(value: RoutePayload["destination"]): RouteDestination | undefined {
+  if (typeof value?.latitude !== "number" || !Number.isFinite(value.latitude)
+    || typeof value.longitude !== "number" || !Number.isFinite(value.longitude)) return undefined;
+  return {
+    latitude: value.latitude,
+    longitude: value.longitude,
+    kind: value.kind === "pickup" ? "pickup" : value.kind === "delivery" ? "delivery" : undefined,
+    address: typeof value.address === "string" ? value.address : null,
+  };
+}
+
+async function routeFailure(error: unknown): Promise<{
+  error: string;
+  providerCode?: string;
+  destination?: RouteDestination;
+  accuracyMeters?: number;
+}> {
+  const context = typeof error === "object" && error !== null
+    ? (error as { context?: unknown }).context
+    : undefined;
+  let payload: RoutePayload = {};
+  if (context instanceof Response) {
+    try { payload = await context.clone().json() as RoutePayload; } catch { /* map status below */ }
+  }
+  const status = edgeResponseStatus(error);
+  const code = typeof payload.error === "string" ? payload.error
+    : status === 401 ? "unauthorized"
+    : status === 503 ? "route_service_unavailable"
+    : "route_request_failed";
+  return {
+    error: code,
+    providerCode: typeof payload.provider_code === "string" ? payload.provider_code : undefined,
+    destination: parseRouteDestination(payload.destination),
+    accuracyMeters: typeof payload.courier_accuracy_m === "number" ? payload.courier_accuracy_m : undefined,
+  };
+}
+
 export async function calculateRemainingDeliveryRoute(deliveryId: string): Promise<{
   success: boolean;
   distanceMeters?: number;
   durationSeconds?: number;
   geometry?: GeoJSON.Geometry;
   calculatedAt?: string;
+  destination?: RouteDestination;
+  accuracyMeters?: number;
+  instructions?: RouteInstruction[];
+  providerCode?: string;
   error?: string;
 }> {
-  const { data, error } = await supabase.functions.invoke("calculate-delivery-remaining-route", {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) return { success: false, error: sessionError ? "authentication_service_unavailable" : "unauthorized" };
+
+  const invoke = (token: string) => supabase.functions.invoke("calculate-delivery-remaining-route", {
     body: { delivery_id: deliveryId },
+    headers: { Authorization: `Bearer ${token}` },
   });
+  let response = await invoke(accessToken);
+  if (response.error && edgeResponseStatus(response.error) === 401) {
+    const refreshed = await supabase.auth.refreshSession();
+    const refreshedToken = refreshed.data.session?.access_token;
+    if (refreshedToken && refreshedToken !== accessToken) response = await invoke(refreshedToken);
+  }
+
+  const { data, error } = response;
   if (error) {
     console.error("calculateRemainingDeliveryRoute:", error.message);
-    return { success: false, error: error.message };
+    return { success: false, ...(await routeFailure(error)) };
   }
-  if (!data?.success) {
-    const providerCode = typeof data?.provider_code === "string" ? ` (${data.provider_code})` : "";
-    return { success: false, error: `${data?.error ?? "Itinéraire restant indisponible."}${providerCode}` };
+  const payload = data as RoutePayload | null;
+  if (!payload?.success) {
+    return {
+      success: false,
+      error: typeof payload?.error === "string" ? payload.error : "route_request_failed",
+      providerCode: typeof payload?.provider_code === "string" ? payload.provider_code : undefined,
+      destination: parseRouteDestination(payload?.destination),
+      accuracyMeters: typeof payload?.courier_accuracy_m === "number" ? payload.courier_accuracy_m : undefined,
+    };
   }
   return {
     success: true,
-    distanceMeters: Number(data.distance_meters),
-    durationSeconds: Number(data.duration_seconds),
-    geometry: data.geometry as GeoJSON.Geometry | undefined,
-    calculatedAt: typeof data.calculated_at === "string" ? data.calculated_at : undefined,
+    distanceMeters: typeof payload.distance_meters === "number" ? payload.distance_meters : undefined,
+    durationSeconds: typeof payload.duration_seconds === "number" ? payload.duration_seconds : undefined,
+    geometry: payload.geometry as GeoJSON.Geometry | undefined,
+    calculatedAt: typeof payload.calculated_at === "string" ? payload.calculated_at : undefined,
+    destination: parseRouteDestination(payload.destination),
+    accuracyMeters: typeof payload.courier_accuracy_m === "number" ? payload.courier_accuracy_m : undefined,
+    instructions: (payload.instructions ?? []).flatMap((item) => typeof item.instruction === "string" && item.instruction.length > 0
+      ? [{ instruction: item.instruction, distanceMeters: typeof item.distance_meters === "number" ? item.distance_meters : null }]
+      : []),
+    providerCode: typeof payload.provider_code === "string" ? payload.provider_code : undefined,
   };
 }
 
