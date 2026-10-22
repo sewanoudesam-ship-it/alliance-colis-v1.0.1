@@ -17,8 +17,10 @@ import AdminControlCenter from "./AdminControlCenter";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 import { supabase } from "../../lib/supabase";
+import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
+import type { AdminDeliveryRequest } from "../../types";
 
-export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
+export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -33,6 +35,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [couriers, setCouriers] = useState<AdminCourierAssignmentOption[]>([]);
   const [logisticsQueue, setLogisticsQueue] = useState<LogisticsQueueItem[]>([]);
   const [incidents, setIncidents] = useState<DeliveryIncident[]>([]);
+  const [externalDeliveries, setExternalDeliveries] = useState<AdminDeliveryRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
@@ -77,6 +80,7 @@ export default function AdminDashboard({ tab }: Props) {
           setDeliveries(activeDeliveries);
           setCouriers(eligibleCouriers);
         }
+        if (tab === "external_deliveries") setExternalDeliveries(await listAdminDeliveryRequests());
         if (tab === "orders") setOrders(await listAllOrders());
         if (tab === "incidents") setIncidents(await listDeliveryIncidents("open"));
           })();
@@ -312,6 +316,25 @@ export default function AdminDashboard({ tab }: Props) {
             <div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Assigner au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.courier_id} value={courier.courier_id} disabled={!courier.assignable}>{courier.courier_name}{courier.is_busy ? " — OCCUPÉ" : courier.assignable ? " — DISPONIBLE" : " — HORS LIGNE"}</option>)}</select></>}</div>
           </div>
           {delivery.courier_id && ["assigned", "accepted", "picked_up", "in_progress"].includes(delivery.status) && <LiveTracking delivery={delivery} />}
+        </div>)}
+      </div>}
+
+      {!loading && tab === "external_deliveries" && <div className="ac-list">
+        <div className="ac-card ac-card--pad">
+          <h2 className="ac-section-title">Courses externes L2/L3</h2>
+          <p className="ac-text-sm">Cette file est séparée des commandes Marketplace. Elle répertorie chaque déplacement A → B, son paiement, son dispatch et son coursier.</p>
+        </div>
+        {externalDeliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">↗</div><div className="ac-empty__title">Aucune course externe</div></div>}
+        {externalDeliveries.map((course) => <div key={course.request_id} className="ac-card ac-card--pad">
+          <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+            <div className="ac-row__main"><span className="ac-row__title">Course {course.delivery_mode} #{course.request_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">Client #{course.customer_id.slice(0, 8).toUpperCase()} · {formatDateShort(course.created_at)}</span></div>
+            <div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{course.delivery_mode}</span><span className="ac-badge ac-badge--neutral">{course.status}</span></div>
+          </div>
+          <p className="ac-text-sm ac-mt-8"><strong>Départ :</strong> {course.pickup_address}</p>
+          <p className="ac-text-sm"><strong>Destination :</strong> {course.delivery_address}</p>
+          <p className="ac-text-sm"><strong>Tarif serveur :</strong> {formatFCFA(course.amount)}{course.route_distance_km != null ? ` · ${course.route_distance_km.toFixed(2)} km` : ""} · <strong>Paiement :</strong> {course.payment_status ?? "non créé"}</p>
+          <p className="ac-text-sm"><strong>Destinataire :</strong> {course.recipient_phone ?? "non renseigné"} · <strong>Payeur :</strong> {course.payer_phone ?? "non renseigné"}</p>
+          <p className="ac-help-text">{course.delivery_id ? `Livraison créée #${course.delivery_id.slice(0, 8).toUpperCase()}${course.courier_id ? ` · Coursier #${course.courier_id.slice(0, 8).toUpperCase()}` : " · En attente d’assignation"}` : "Aucune ligne deliveries créée pour le moment"}</p>
         </div>)}
       </div>}
 

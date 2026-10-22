@@ -285,6 +285,66 @@ export type Delivery = {
   updated_at: string;
 };
 
+export type CustomerServiceHistoryItem = {
+  service_type: "order" | "delivery_request";
+  service_id: string;
+  order_id?: string | null;
+  delivery_id?: string | null;
+  delivery_mode: "L1" | "L2" | "L3" | null;
+  status: string;
+  amount: number;
+  pickup_address?: string | null;
+  delivery_address: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdminDeliveryRequest = {
+  request_id: string;
+  customer_id: string;
+  order_id?: string | null;
+  delivery_id?: string | null;
+  delivery_mode: "L2" | "L3";
+  status: string;
+  amount: number;
+  route_distance_km?: number | null;
+  route_duration_seconds?: number | null;
+  pickup_address: string;
+  delivery_address: string;
+  recipient_phone?: string | null;
+  payer_phone?: string | null;
+  payment_status?: string | null;
+  courier_id?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DeliveryRequest = {
+  id: string;
+  customer_id: string;
+  delivery_mode: "L2" | "L3";
+  order_id?: string | null;
+  origin_shop_id?: string | null;
+  pickup_address: string;
+  pickup_latitude: number;
+  pickup_longitude: number;
+  delivery_address: string;
+  delivery_latitude: number;
+  delivery_longitude: number;
+  recipient_phone?: string | null;
+  payer_phone?: string | null;
+  instructions?: string | null;
+  route_distance_km?: number | null;
+  route_duration_seconds?: number | null;
+  route_geometry?: GeoJSON.Geometry | null;
+  delivery_fee?: number | null;
+  status: string;
+  delivery_id?: string | null;
+  paid_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type DeliveryConfirmationQr = {
   delivery_id: string;
   order_id: string;
