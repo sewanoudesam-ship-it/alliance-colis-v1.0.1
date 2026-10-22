@@ -2,9 +2,10 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder } from "../../services/orderService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
+import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
-import type { Order, Delivery, Payment } from "../../types";
+import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequest } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import PaymentSuccessCard from "../shared/PaymentSuccessCard";
 import DeliveryConfirmation from "./DeliveryConfirmation";
@@ -21,10 +22,12 @@ function getDeliveryVisual(status: string) {
 
 export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [serviceHistory, setServiceHistory] = useState<CustomerServiceHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Order | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null | undefined>(undefined);
+  const [selectedRequest, setSelectedRequest] = useState<DeliveryRequest | null>(null);
   const [orderId, setOrderId] = useState("");
   const [searchError, setSearchError] = useState<string | null>(null);
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
@@ -36,6 +39,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
   async function openOrder(order: Order) {
     setSelected(order);
+    setSelectedRequest(null);
     setSelectedPayment(null);
     setActionError(null);
     setActionNotice(null);
@@ -47,12 +51,25 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     if (currentPayment?.status === "paid") setPaymentSuccessVisible(true);
   }
 
+  async function openDeliveryRequest(item: CustomerServiceHistoryItem) {
+    setSelected(null);
+    setSelectedRequest(null);
+    setDelivery(undefined);
+    const [request, currentDelivery] = await Promise.all([
+      getCustomerDeliveryRequest(item.service_id),
+      getDeliveryByRequest(item.service_id),
+    ]);
+    setSelectedRequest(request);
+    setDelivery(currentDelivery);
+  }
+
   useEffect(() => {
     let mounted = true;
     async function loadOrders() {
-      const data = await listCustomerOrders(userId);
+      const [data, history] = await Promise.all([listCustomerOrders(userId), listCustomerServiceHistory()]);
       if (!mounted) return;
       setOrders(data);
+      setServiceHistory(history);
       setLoading(false);
       if (!initialOrderId) return;
       const initialOrder = data.find((order) => order.id === initialOrderId)
@@ -140,6 +157,26 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     await openOrder(order);
   }
 
+  if (selectedRequest) {
+    return (
+      <div>
+        <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={() => { setSelectedRequest(null); setDelivery(undefined); }}>← Retour</button>
+        <h1 className="ac-page-title">Course {selectedRequest.delivery_mode} #{selectedRequest.id.slice(0, 8).toUpperCase()}</h1>
+        <div className="ac-card ac-card--pad ac-mb-8">
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Service</span><span className="ac-badge ac-badge--brand">Course sans achat</span></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--neutral">{selectedRequest.status}</span></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Départ</span><span>{selectedRequest.pickup_address}</span></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Destination</span><span>{selectedRequest.delivery_address}</span></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Montant course</span><strong>{formatFCFA(Number(selectedRequest.delivery_fee ?? 0))}</strong></div>
+          <div className="ac-flex ac-justify-between"><span className="ac-text-sm">Demandée le</span><span>{formatDateShort(selectedRequest.created_at)}</span></div>
+        </div>
+        {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
+        {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">La course est enregistrée. La livraison sera créée après confirmation du paiement.</p></div>}
+        {delivery && <><p className="ac-section-title">Suivi live de la course</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
+      </div>
+    );
+  }
+
   if (selected) {
     const paymentInProgress = ["pending", "processing", "reconciliation_pending"].includes(selectedPayment?.status ?? "");
     const canShowPayment = ["payment_pending", "pending"].includes(selected.status) && selectedPayment?.status !== "paid" && !paymentInProgress;
@@ -191,12 +228,12 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
   return (
     <div>
-      <h1 className="ac-page-title">Suivi commande</h1>
-      <p className="ac-page-subtitle">Retrouvez vos commandes. Recherchez avec l’identifiant affiché, par exemple #EBFD5ACD, ou avec l’UUID complet.</p>
+      <h1 className="ac-page-title">Suivi de vos services</h1>
+      <p className="ac-page-subtitle">Retrouvez vos commandes Marketplace et toutes vos courses externes, avec leur statut et leur suivi.</p>
       <div className="ac-card ac-card--pad ac-mb-8"><div className="ac-input-group"><input className="ac-input" placeholder="#EBFD5ACD ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} onClick={() => void handleSearchOrder()}>Rechercher</button></div>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }}>{searchError}</p>}</div>
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
-      {!loading && orders.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de commande" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucune commande pour le moment</div></div>}
-      <div className="ac-list">{orders.map((order) => <button key={order.id} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openOrder(order)}><div className="ac-row__main"><span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)}</span></div><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]}</span></button>)}</div>
+      {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
+      <div className="ac-list">{serviceHistory.map((item) => item.service_type === "order" ? <button key={`order-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => { const order = orders.find((candidate) => candidate.id === item.service_id); if (order) void openOrder(order); }}><div className="ac-row__main"><span className="ac-row__title">Commande Marketplace #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[item.status as keyof typeof ORDER_STATUS_LABELS] ?? item.status}</span></button> : <button key={`course-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openDeliveryRequest(item)}><div className="ac-row__main"><span className="ac-row__title">Course {item.delivery_mode} #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {item.pickup_address} → {item.delivery_address} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--brand">{item.status}</span></button>)}</div>
     </div>
   );
 }
