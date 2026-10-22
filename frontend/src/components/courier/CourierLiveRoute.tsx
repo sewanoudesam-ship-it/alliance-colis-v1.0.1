@@ -18,6 +18,9 @@ function FitRoute({ route }: { route: LatLngTuple[] }) {
 }
 function distance(value: number) { return value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${Math.round(value)} m`; }
 function duration(value: number) { const minutes = Math.max(1, Math.round(value / 60)); return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`; }
+function googleNavigationUrl(address: string) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}&travelmode=driving`;
+}
 
 export default function CourierLiveRoute({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState(initial);
@@ -42,7 +45,9 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       if (stopped) return;
       setRouteLoading(false);
       if (!result.success) {
-        setRouteError(result.error === "courier_position_stale" ? "Votre position GPS est trop ancienne." : `Itinéraire Mapbox indisponible : ${result.error ?? "erreur inconnue"}.`);
+        setRouteError(result.error === "courier_position_stale"
+          ? "Votre position GPS est trop ancienne. Ouvrez la navigation GPS ci-dessous et repassez en ligne."
+          : "Le tracé interne est momentanément indisponible. La navigation GPS de secours reste disponible ci-dessous.");
         return;
       }
       setRouteError(null);
@@ -64,10 +69,21 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
   }, [initial.id]);
 
   const liveRoute = useMemo(() => route, [route]);
-  if (!courierPosition) return <div className="ac-card ac-card--pad ac-courier-route"><p className="ac-text-sm">Position GPS en attente. Activez le suivi pour afficher votre itinéraire live.</p></div>;
+  if (!courierPosition) return <div className="ac-card ac-card--pad ac-courier-route">
+    <strong>Navigation de la mission</strong>
+    <p className="ac-text-sm ac-mt-8">Position GPS en attente. La navigation externe reste disponible vers la destination.</p>
+    <a className="ac-btn ac-btn--primary ac-mt-8" href={googleNavigationUrl(delivery.delivery_address)} target="_blank" rel="noreferrer">
+      Ouvrir la navigation GPS
+    </a>
+  </div>;
   return <div className="ac-courier-route">
     <div className="ac-card ac-card--pad ac-mb-8" role="status">
-      <strong>Itinéraire live vers la destination</strong>
+      <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+        <strong>Itinéraire live vers la destination</strong>
+        <a className="ac-btn ac-btn--primary ac-btn--sm" href={googleNavigationUrl(delivery.delivery_address)} target="_blank" rel="noreferrer">
+          Navigation GPS
+        </a>
+      </div>
       {delivery.remaining_route_distance_m != null && <p className="ac-text-sm ac-mt-8">Distance restante : <strong>{distance(delivery.remaining_route_distance_m)}</strong> · durée estimée : <strong>{duration(delivery.remaining_route_duration_seconds ?? 0)}</strong></p>}
       {routeLoading && <p className="ac-text-sm ac-mt-8">Actualisation Mapbox…</p>}
       {routeError && <p className="ac-text-sm ac-mt-8">{routeError}</p>}
