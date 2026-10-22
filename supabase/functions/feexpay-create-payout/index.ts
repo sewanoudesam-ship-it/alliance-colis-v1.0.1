@@ -96,16 +96,6 @@ Deno.serve(async (request) => {
   });
   const actor = await getAdminUser(request, service);
   if (!actor) return json({ error: "admin_required" }, 403);
-  const userToken = request.headers.get("Authorization")?.replace(
-    /^Bearer\s+/i,
-    "",
-  ).trim();
-  if (!userToken) return json({ error: "admin_required" }, 403);
-  const rpcClient = createClient(supabaseUrl, serviceRole, {
-    auth: { autoRefreshToken: false, persistSession: false },
-    global: { headers: { Authorization: `Bearer ${userToken}` } },
-  });
-
   let body: { request_id?: unknown };
   try {
     body = await request.json();
@@ -135,7 +125,7 @@ Deno.serve(async (request) => {
     return json({ error: "feexpay_environment_misconfigured" }, 503);
   }
 
-  const { data: start, error: startError } = await rpcClient.rpc(
+  const { data: start, error: startError } = await service.rpc(
     "start_feexpay_payout",
     {
       p_request_id: body.request_id,
@@ -157,7 +147,7 @@ Deno.serve(async (request) => {
 
   if (!attempt.should_call_provider) {
     if (!attempt.provider_reference) {
-      const { error } = await rpcClient.rpc("finalize_feexpay_payout", {
+      const { error } = await service.rpc("finalize_feexpay_payout", {
         p_attempt_id: attempt.attempt_id,
         p_status: "RECONCILIATION_PENDING",
         p_provider_response: {
@@ -188,7 +178,7 @@ Deno.serve(async (request) => {
       checked.valid &&
       (isProviderSuccess(checked.status) || isProviderFailure(checked.status))
     ) {
-      const { data: finalized, error } = await rpcClient.rpc(
+      const { data: finalized, error } = await service.rpc(
         "finalize_feexpay_payout",
         {
           p_attempt_id: attempt.attempt_id,
@@ -212,7 +202,7 @@ Deno.serve(async (request) => {
     }
 
     const reason = checked.valid ? "provider_status_pending" : checked.reason;
-    const { error } = await rpcClient.rpc("finalize_feexpay_payout", {
+    const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
       p_provider_reference: attempt.provider_reference,
@@ -254,7 +244,7 @@ Deno.serve(async (request) => {
       signal: AbortSignal.timeout(20_000),
     });
   } catch {
-    const { error } = await rpcClient.rpc("finalize_feexpay_payout", {
+    const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
       p_provider_response: { state: "provider_response_unknown" },
@@ -287,7 +277,7 @@ Deno.serve(async (request) => {
   const immediateStatus = normalizeProviderStatus(providerBody.status);
 
   if (!reference || reference.length > 256) {
-    const { error } = await rpcClient.rpc("finalize_feexpay_payout", {
+    const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
       p_provider_response: {
@@ -349,7 +339,7 @@ Deno.serve(async (request) => {
   }
 
   const reason = checked.valid ? "provider_status_pending" : checked.reason;
-  const { error } = await rpcClient.rpc("finalize_feexpay_payout", {
+  const { error } = await service.rpc("finalize_feexpay_payout", {
     p_attempt_id: attempt.attempt_id,
     p_status: "RECONCILIATION_PENDING",
     p_provider_reference: reference,
