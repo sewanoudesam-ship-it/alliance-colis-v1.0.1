@@ -74,15 +74,18 @@ export function startCourierPresenceTracking(options: PresenceOptions) {
     if (Date.now() - lastSentAt < 15_000) return;
     lastSentAt = Date.now();
     void savePresence(position, options).catch((error: Error & { code?: string }) => {
-      options.onRejectedOnline?.(error);
+      // Une erreur réseau/RPC peut être transitoire. Ne pas transformer un
+      // heartbeat manqué en ordre de déconnexion; les prochains GPS réessaient.
       reportError(error);
     });
   };
   const handleGeolocationError = (error: GeolocationPositionError) => {
     const code = error.code === error.PERMISSION_DENIED ? "geolocation_permission" : error.code === error.POSITION_UNAVAILABLE ? "geolocation_unavailable" : "geolocation_timeout";
-    const message = error.code === error.PERMISSION_DENIED ? "L'autorisation de géolocalisation est nécessaire. Autorisez la position dans les paramètres du site/navigateur, puis réessayez." : error.code === error.POSITION_UNAVAILABLE ? "La position GPS est momentanément indisponible. Vous êtes hors ligne jusqu'à la réception d'une position valide." : "La récupération de la position GPS a expiré. Vous êtes hors ligne jusqu'à la réception d'une position valide.";
+    const message = error.code === error.PERMISSION_DENIED ? "L'autorisation de géolocalisation est nécessaire. Autorisez la position dans les paramètres du site/navigateur, puis réessayez." : error.code === error.POSITION_UNAVAILABLE ? "La position GPS est momentanément indisponible. Nouvelle tentative automatique; vous ne serez confirmé en ligne qu'après réception d'une position valide." : "La récupération de la position GPS a expiré. Nouvelle tentative automatique; vous ne serez confirmé en ligne qu'après réception d'une position valide.";
     const failure = presenceError(message, code);
-    options.onRejectedOnline?.(failure);
+    // Seul un refus de permission explicite est définitif. TIMEOUT et
+    // POSITION_UNAVAILABLE sont fréquents au démarrage du GPS sur mobile.
+    if (error.code === error.PERMISSION_DENIED) options.onRejectedOnline?.(failure);
     reportError(failure);
   };
   if (!navigator.geolocation) {
