@@ -5,7 +5,7 @@ import { TERMS_VERSION, TERMS_SECTIONS, PRIVACY_SECTIONS } from "../../lib/legal
 import { brandVisuals } from "../../lib/brandVisuals";
 import LegalPage from "../legal/LegalPage";
 import Footer from "../layout/Footer";
-import logo from "../../assets/logo.png";
+import logo from "../../assets/logo.webp";
 import type { AuthError } from "@supabase/supabase-js";
 
 /**

@@ -1,16 +1,28 @@
-const CACHE_NAME = "alliance-colis-v3";
-const CORE_ASSETS = ["/", "/manifest.webmanifest", "/icon-512.png"];
+const CACHE_NAME = "alliance-colis-v4";
+const BUILD_ASSETS = [];
+const CORE_ASSETS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", ...BUILD_ASSETS];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)).catch(() => {}));
-  self.skipWaiting();
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await Promise.all(CORE_ASSETS.map(async (asset) => {
+      const response = asset === "/"
+        ? await fetch(asset, { cache: "no-store" })
+        : await fetch(asset);
+      if (!response.ok) throw new Error(`Unable to precache ${asset}: ${response.status}`);
+      await cache.put(asset, response);
+    }));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))))
+    caches.keys().then((keys) => Promise.all(
+      keys.filter((key) => key.startsWith("alliance-colis-") && key !== CACHE_NAME)
+        .map((key) => caches.delete(key))
+    )).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("push", (event) => {
@@ -57,24 +69,37 @@ self.addEventListener("fetch", (event) => {
   const isVersionedAsset = requestUrl.pathname.startsWith("/assets/")
     || requestUrl.pathname.startsWith("/visuals/")
     || requestUrl.pathname.endsWith(".webp");
-  if (isVersionedAsset) {
+
+  if (event.request.mode === "navigate") {
+    const networkUpdate = fetch(event.request).then((response) => {
+      if (response.ok) {
+        caches.open(CACHE_NAME).then((cache) => cache.put("/", response.clone())).catch(() => {});
+      }
+      return response;
+    });
+    event.waitUntil(networkUpdate.then(() => undefined).catch(() => undefined));
+    event.respondWith(
+      caches.open(CACHE_NAME)
+        .then((cache) => cache.match("/"))
+        .then((cached) => cached || networkUpdate)
+        .catch(() => networkUpdate)
+    );
+    return;
+  }
+
+  if (isVersionedAsset && requestUrl.origin === self.location.origin) {
     event.respondWith(
       caches.match(event.request).then((cached) => cached || fetch(event.request).then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+        if (response.ok) {
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, response.clone())).catch(() => {});
+        }
         return response;
       }))
     );
     return;
   }
-  const isNavigation = event.request.mode === "navigate";
+
   event.respondWith(
-    fetch(event.request, isNavigation ? { cache: "no-store" } : undefined)
-      .then((response) => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
-        return response;
-      })
-      .catch(() => caches.match(event.request).then((cached) => cached || caches.match("/")))
+    fetch(event.request).catch(() => caches.match(event.request))
   );
 });

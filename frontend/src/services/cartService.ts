@@ -50,9 +50,12 @@ async function getOrCreateCart(userId: string): Promise<{ cartId?: string; error
 }
 
 export async function getCart(userId: string): Promise<CartItem[]> {
-  const session = await resolveAuthenticatedUser(userId);
-  if (session.error || !session.userId) {
-    console.error("getCart:session:", session.error);
+  // Cette lecture est déjà protégée par les policies RLS; utiliser la session
+  // locale évite un aller-retour Auth avant les deux lectures PostgREST.
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const sessionUserId = sessionData.session?.user.id;
+  if (sessionError || !sessionUserId || sessionUserId !== userId) {
+    console.error("getCart:session:", sessionError?.message ?? "Session absente ou différente.");
     return [];
   }
   const { data: cart, error: cartError } = await supabase
@@ -81,7 +84,39 @@ export async function getCart(userId: string): Promise<CartItem[]> {
 }
 
 /** Ajoute un produit au panier, ou incrémente la quantité s'il y est déjà. */
-export async function addToCart(userId: string, productId: string): Promise<{ success: boolean; error?: string }> {
+export async function addToCart(userId: string, productId: string): Promise<{ success: boolean; error?: string; cartCount?: number }> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || sessionData.session?.user.id !== userId) {
+    return { success: false, error: "Votre session a expiré. Reconnectez-vous pour utiliser le panier." };
+  }
+
+  const { data, error } = await supabase.rpc("cart_add_product_fast", { p_product_id: productId });
+  if (!error) {
+    const result = data as { success?: boolean; code?: string; cart_count?: number } | null;
+    if (result?.success) {
+      return { success: true, cartCount: Number(result.cart_count ?? 0) };
+    }
+
+    const messages: Record<string, string> = {
+      AUTH_REQUIRED: "Votre session a expiré. Reconnectez-vous pour utiliser le panier.",
+      PRODUCT_UNAVAILABLE: "Ce produit n’est plus disponible.",
+      OUT_OF_STOCK: "Ce produit est temporairement en rupture de stock.",
+      STOCK_LIMIT: "La quantité maximale disponible est déjà dans votre panier.",
+    };
+    return { success: false, error: messages[result?.code ?? ""] ?? "Le produit n’a pas pu être ajouté au panier." };
+  }
+
+  // Compatibilité de déploiement : ne retenter l’ancien flux que si PostgREST
+  // confirme que la migration RPC n’est pas encore installée. Aucun retry sur
+  // une erreur réseau ambiguë afin d’éviter un double ajout après commit.
+  if (error.code !== "PGRST202") {
+    console.error("cart_add_product_fast:", error.message);
+    return { success: false, error: "Le panier est momentanément indisponible. Réessayez." };
+  }
+  return addToCartLegacy(userId, productId);
+}
+
+async function addToCartLegacy(userId: string, productId: string): Promise<{ success: boolean; error?: string }> {
   const cart = await getOrCreateCart(userId);
   if (cart.error || !cart.cartId) return { success: false, error: cart.error ?? "Impossible de créer votre panier." };
   const cartId = cart.cartId;

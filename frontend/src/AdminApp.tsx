@@ -4,7 +4,7 @@ import useProfile from "./hooks/useProfile";
 import AdminAuthGate from "./components/admin/AdminAuthGate";
 import AdminDashboard, { type AdminTab } from "./components/admin/AdminDashboard";
 import NotFoundScreen from "./components/shared/NotFoundScreen";
-import logo from "./assets/logo.png";
+import logo from "./assets/logo.webp";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 
 const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "users", "deliveries", "external_deliveries", "orders", "warehouse", "incidents", "withdrawals"];
