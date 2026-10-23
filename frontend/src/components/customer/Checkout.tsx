@@ -4,7 +4,7 @@ import { clearCart } from "../../services/cartService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
-import PaymentSuccessCard from "../shared/PaymentSuccessCard";
+import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 
 type Props = {
   userId: string;
@@ -36,7 +36,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [paymentLocked, setPaymentLocked] = useState(false);
-  const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | undefined>();
   const busyRef = useRef(false);
 
@@ -172,7 +172,9 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setNotice(null);
     try {
       const payment = await createFeexPayPayment(createdOrder.id, paymentNetwork);
+      if (payment.status) setPaymentStatus(payment.status);
       if (!payment.success) {
+        if (["failed", "cancelled"].includes(payment.status ?? "")) setPaymentLocked(true);
         if (payment.status === "reconciliation_pending") {
           setPaymentReference(payment.reference);
           setPaymentLocked(true);
@@ -188,7 +190,6 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         setCreatedOrder((current) => current ? { ...current, status: "paid" } : current);
         await clearCart(userId);
         onPaymentConfirmed?.(createdOrder.id);
-        setPaymentSuccess(true);
       } else if (payment.status === "reconciliation_pending") {
         setNotice(payment.error ?? "FeexPay n’a pas encore confirmé le résultat. Ne relancez pas le paiement et consultez le suivi de commande.");
       } else {
@@ -223,15 +224,18 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 
   const isCancelled = createdOrder?.status === "cancelled";
 
-  if (paymentSuccess && createdOrder) {
+  if (paymentLocked && createdOrder && paymentStatus) {
     return (
       <div>
         <h1 className="ac-page-title">Commande confirmée</h1>
-        <PaymentSuccessCard
-          amount={createdOrder.total_amount}
+        <PaymentStatusAnimation
           orderId={createdOrder.id}
-          paymentReference={paymentReference}
+          amount={createdOrder.total_amount}
+          initialStatus={paymentStatus}
+          initialReference={paymentReference}
           onContinue={onSuccess}
+          onRetry={() => { setPaymentLocked(false); setPaymentStatus(null); setPaymentReference(undefined); }}
+          continueLabel="Voir le suivi de ma commande"
         />
       </div>
     );

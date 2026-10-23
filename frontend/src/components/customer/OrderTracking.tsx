@@ -7,7 +7,7 @@ import { formatFCFA, formatDateShort } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequest } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
-import PaymentSuccessCard from "../shared/PaymentSuccessCard";
+import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
@@ -48,7 +48,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     const [currentPayment, currentDelivery] = await Promise.all([getPaymentForOrder(order.id), getDeliveryByOrder(order.id)]);
     setSelectedPayment(currentPayment);
     setDelivery(currentDelivery);
-    if (currentPayment?.status === "paid") setPaymentSuccessVisible(true);
+    if (currentPayment) setPaymentSuccessVisible(true);
   }
 
   async function openDeliveryRequest(item: CustomerServiceHistoryItem) {
@@ -91,7 +91,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       setSelected(refreshed);
       setOrders((current) => current.map((order) => order.id === refreshed.id ? refreshed : order));
     }
-    if (payment?.status === "paid" && selectedPayment?.status !== "paid") setPaymentSuccessVisible(true);
+    if (payment && payment.status !== selectedPayment?.status) setPaymentSuccessVisible(true);
     setSelectedPayment(payment);
     setDelivery(currentDelivery);
     return refreshed;
@@ -188,7 +188,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       <div>
         <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={() => setSelected(null)} disabled={actionBusy}>← Retour</button>
         <h1 className="ac-page-title">Commande #{selected.id.slice(0, 8).toUpperCase()}</h1>
-        {paymentSuccessVisible && <PaymentSuccessCard amount={selected.total_amount} orderId={selected.id} paymentReference={selectedPayment?.transaction_reference ?? undefined} onContinue={() => setPaymentSuccessVisible(false)} continueLabel="Continuer vers le suivi" />}
+        {paymentSuccessVisible && selectedPayment && <PaymentStatusAnimation orderId={selected.id} amount={selected.total_amount} initialStatus={selectedPayment.status} initialReference={selectedPayment.transaction_reference} onContinue={() => setPaymentSuccessVisible(false)} onRetry={() => { setPaymentSuccessVisible(false); void resumePayment(); }} continueLabel="Continuer vers le suivi" />}
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[selected.status]}</span></div>
           {selectedPayment && <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">{PAYMENT_STATUS_LABELS[selectedPayment.status] ?? "En cours"}</span></div>}

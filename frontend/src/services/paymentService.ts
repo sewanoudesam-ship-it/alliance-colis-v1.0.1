@@ -104,6 +104,17 @@ export async function getPaymentForOrder(orderId: string): Promise<Payment | nul
   return data as Payment | null;
 }
 
+export async function getPaymentForDeliveryRequest(deliveryRequestId: string): Promise<Payment | null> {
+  const { data, error } = await supabase.from("payments")
+    .select("*")
+    .eq("delivery_request_id", deliveryRequestId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) { console.error("getPaymentForDeliveryRequest:", error.message); return null; }
+  return data as Payment | null;
+}
+
 export async function createFeexPayDeliveryPayment(deliveryRequestId: string, network: FeexPayNetwork): Promise<FeexPayPaymentResult & { deliveryId?: string }> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-delivery-payment", { body: { delivery_request_id: deliveryRequestId, network } });
   if (error) {
