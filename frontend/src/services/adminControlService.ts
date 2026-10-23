@@ -43,6 +43,46 @@ export type CourierPresenceOverview = {
   wallet_balance: number;
 };
 
+export type ShopAccountingRow = {
+  shop_id: string;
+  shop_name: string;
+  shop_status: string;
+  owner_id: string;
+  owner_name: string;
+  commission_rate: number;
+  paid_order_count: number;
+  gross_sales: number;
+  commission_amount: number;
+  seller_net: number;
+  wallet_available: number;
+  wallet_pending: number;
+  failed_payout_amount: number;
+  wallet_credits: number;
+  wallet_debits: number;
+  withdrawals_pending: number;
+  withdrawals_paid: number;
+  withdrawal_count: number;
+  last_transaction_at: string | null;
+};
+
+export type ShopAccountingAnalytics = {
+  period: { from: string; to: string };
+  totals: {
+    shop_count: number;
+    approved_shop_count: number;
+    gross_sales: number;
+    commission_amount: number;
+    seller_net: number;
+    wallet_available: number;
+    wallet_pending: number;
+    withdrawals_pending: number;
+    withdrawals_paid: number;
+    failed_payout_amount: number;
+  };
+  shops: ShopAccountingRow[];
+  daily: Array<{ day: string; gross_sales: number; paid_orders: number; commissions: number }>;
+};
+
 export async function getAdminFinancialOverview(): Promise<FinancialOverview> {
   const { data, error } = await supabase.rpc("admin_financial_overview", { p_from: null, p_to: null });
   if (error) throw error;
@@ -58,6 +98,23 @@ export async function listAdminFinancialEvents(offset = 0): Promise<FinancialEve
   });
   if (error) throw error;
   return (data ?? []) as FinancialEvent[];
+}
+
+export async function getAdminShopAccountingAnalytics(offset = 0): Promise<ShopAccountingAnalytics> {
+  const { data, error } = await supabase.rpc("admin_shop_accounting_analytics", {
+    p_from: null,
+    p_to: null,
+    p_limit: 100,
+    p_offset: offset,
+  });
+  if (error) throw error;
+  const result = data as ShopAccountingAnalytics;
+  return {
+    ...result,
+    totals: Object.fromEntries(Object.entries(result.totals).map(([key, value]) => [key, Number(value)])) as ShopAccountingAnalytics["totals"],
+    shops: (result.shops ?? []).map((shop) => Object.fromEntries(Object.entries(shop).map(([key, value]) => [key, ["shop_id", "shop_name", "shop_status", "owner_id", "owner_name", "last_transaction_at"].includes(key) ? value : Number(value)])) as ShopAccountingRow),
+    daily: (result.daily ?? []).map((row) => ({ ...row, gross_sales: Number(row.gross_sales), paid_orders: Number(row.paid_orders), commissions: Number(row.commissions) })),
+  };
 }
 
 export async function listAdminCourierPresence(): Promise<CourierPresenceOverview[]> {

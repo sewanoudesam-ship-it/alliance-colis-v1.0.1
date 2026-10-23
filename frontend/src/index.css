@@ -1214,6 +1214,13 @@ a { color: inherit; }
 .ac-chart-gridline { stroke: rgba(28,23,48,.08); stroke-width: 1; stroke-dasharray: 4 6; }
 .ac-chart-line { fill: none; stroke: var(--brand); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .ac-chart-point { fill: #fff; stroke: var(--brand); stroke-width: 3; }
+.ac-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.ac-table { width: 100%; min-width: 900px; border-collapse: collapse; font-size: 12px; }
+.ac-table th { padding: 11px 12px; color: var(--ink-faint); background: var(--surface-alt); font-size: 10px; font-weight: 800; letter-spacing: .04em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.ac-table td { padding: 12px; border-top: 1px solid var(--line); color: var(--ink-soft); vertical-align: top; white-space: nowrap; }
+.ac-table td:first-child { color: var(--ink); white-space: normal; min-width: 190px; }
+.ac-table td strong { color: var(--ink); }
+.ac-table tbody tr:hover { background: rgba(228, 89, 15, .035); }
 .ac-admin-chart-legend { display: flex; justify-content: space-between; gap: 10px; margin-top: 3px; color: var(--ink-faint); font-size: 10px; font-weight: 700; }
 .ac-admin-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ac-legend-dot { width: 7px; height: 7px; border-radius: 50%; }
