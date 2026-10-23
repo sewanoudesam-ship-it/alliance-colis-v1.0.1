@@ -84,12 +84,8 @@ export async function getCart(userId: string): Promise<CartItem[]> {
 }
 
 /** Ajoute un produit au panier, ou incrémente la quantité s'il y est déjà. */
-export async function addToCart(userId: string, productId: string): Promise<{ success: boolean; error?: string; cartCount?: number }> {
-  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError || sessionData.session?.user.id !== userId) {
-    return { success: false, error: "Votre session a expiré. Reconnectez-vous pour utiliser le panier." };
-  }
-
+export async function addToCart(productId: string): Promise<{ success: boolean; error?: string; cartCount?: number }> {
+  // La RPC vérifie auth.uid() côté serveur : un seul aller-retour réseau.
   const { data, error } = await supabase.rpc("cart_add_product_fast", { p_product_id: productId });
   if (!error) {
     const result = data as { success?: boolean; code?: string; cart_count?: number } | null;
@@ -113,10 +109,13 @@ export async function addToCart(userId: string, productId: string): Promise<{ su
     console.error("cart_add_product_fast:", error.message);
     return { success: false, error: "Le panier est momentanément indisponible. Réessayez." };
   }
-  return addToCartLegacy(userId, productId);
+  return addToCartLegacy(productId);
 }
 
-async function addToCartLegacy(userId: string, productId: string): Promise<{ success: boolean; error?: string }> {
+async function addToCartLegacy(productId: string): Promise<{ success: boolean; error?: string }> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const userId = sessionData.session?.user.id;
+  if (sessionError || !userId) return { success: false, error: "Votre session a expiré. Reconnectez-vous pour utiliser le panier." };
   const cart = await getOrCreateCart(userId);
   if (cart.error || !cart.cartId) return { success: false, error: cart.error ?? "Impossible de créer votre panier." };
   const cartId = cart.cartId;

@@ -65,7 +65,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
     setAddingId(productId);
     setCartError(null);
     try {
-      const result = await addToCart(userId, productId);
+    const result = await addToCart(productId);
       if (!result.success) {
         setCartError(result.error ?? "Le produit n’a pas pu être ajouté au panier.");
         return;
