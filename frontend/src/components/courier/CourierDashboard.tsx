@@ -8,7 +8,7 @@ import {
   respondToDispatchOffer,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
-import { getEffectiveCourierPresence, setCourierOffline, startCourierPresenceTracking } from "../../services/courierPresenceService";
+import { getEffectiveCourierPresence, setCourierOffline, startCourierPresenceTracking, syncCourierPresenceNow } from "../../services/courierPresenceService";
 import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
 import CourierLiveRoute from "./CourierLiveRoute";
 import WalletPanel from "../shared/WalletPanel";
@@ -25,8 +25,11 @@ type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
 const COURIER_TABS = new Set<Tab>(["active", "history", "wallet"]);
 function courierOnlineStorageKey(userId: string) { return `alliance:courier-online:${userId}`; }
+function courierAvailabilityStorageKey(userId: string) { return `alliance:courier-available:${userId}`; }
 function readCourierOnlineIntent(userId: string) { try { return window.localStorage.getItem(courierOnlineStorageKey(userId)) === "true"; } catch { return false; } }
+function readCourierAvailabilityIntent(userId: string) { try { const value = window.localStorage.getItem(courierAvailabilityStorageKey(userId)); return value === null ? null : value === "true"; } catch { return null; } }
 function writeCourierOnlineIntent(userId: string, online: boolean) { try { window.localStorage.setItem(courierOnlineStorageKey(userId), String(online)); } catch { /* stockage local indisponible */ } }
+function writeCourierAvailabilityIntent(userId: string, available: boolean) { try { window.localStorage.setItem(courierAvailabilityStorageKey(userId), String(available)); } catch { /* stockage local indisponible */ } }
 function shouldBootstrapGpsOnEntry(userId: string) {
   try {
     return window.sessionStorage.getItem(`alliance:courier-gps-prompted:${userId}`) !== "true"
@@ -72,7 +75,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [loading, setLoading] = useState(true);
   const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId) || gpsBootstrapOnEntry);
   const [presenceConfirmed, setPresenceConfirmed] = useState(false);
-  const [isAvailable, setIsAvailable] = useState(() => gpsBootstrapOnEntry);
+  const [isAvailable, setIsAvailable] = useState(() => readCourierAvailabilityIntent(userId) ?? (readCourierOnlineIntent(userId) || gpsBootstrapOnEntry));
   const presenceIntentVersionRef = useRef(0);
   const explicitPresenceIntentRef = useRef<boolean | null>(null);
   const [presenceMessage, setPresenceMessage] = useState<string | null>(() => gpsBootstrapOnEntry ? "Autorisez la géolocalisation pour calibrer et synchroniser votre position." : null);
@@ -110,7 +113,9 @@ export default function CourierDashboard({ userId }: Props) {
         if (explicitIntent === false) return;
         setPresenceConfirmed(true);
         setIsOnline(true);
-        setIsAvailable(state.is_available);
+        const availabilityIntent = readCourierAvailabilityIntent(userId);
+        const hasActiveDelivery = active.some((delivery) => ["assigned", "accepted", "picked_up", "in_progress"].includes(delivery.status));
+        setIsAvailable(availabilityIntent ?? (state.is_available || !hasActiveDelivery));
       }
     }
     void syncPresence();
@@ -122,7 +127,7 @@ export default function CourierDashboard({ userId }: Props) {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [userId, gpsBootstrapOnEntry]);
+  }, [active, userId, gpsBootstrapOnEntry]);
 
   function selectTab(nextTab: Tab) {
     navigateWithParams({ workspace: "professional", section: nextTab });
@@ -242,6 +247,7 @@ export default function CourierDashboard({ userId }: Props) {
     setPresenceMessage(null);
     if (isOnline) {
       writeCourierOnlineIntent(userId, false);
+      writeCourierAvailabilityIntent(userId, false);
       setIsOnline(false);
       setPresenceConfirmed(false);
       setIsAvailable(false);
@@ -253,6 +259,7 @@ export default function CourierDashboard({ userId }: Props) {
     setIsOnline(true);
     setPresenceConfirmed(false);
     setIsAvailable(!activeDelivery);
+    writeCourierAvailabilityIntent(userId, !activeDelivery);
     setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
     if (isWebPushSupported()) {
       void enableWebPush(userId).catch((error: unknown) => {
@@ -263,6 +270,23 @@ export default function CourierDashboard({ userId }: Props) {
 
   function openGoogleMaps() {
     window.open("https://www.google.com/maps", "_blank", "noopener,noreferrer");
+  }
+
+  async function toggleAvailability() {
+    if (activeDelivery) return;
+    const next = !isAvailable;
+    setIsAvailable(next);
+    writeCourierAvailabilityIntent(userId, next);
+    setPresenceMessage(next ? "Synchronisation de votre disponibilité et recherche des courses en attente…" : "Vous restez en ligne, mais vous ne recevrez plus de nouvelle proposition.");
+    const result = await syncCourierPresenceNow(next);
+    if (!result.ok) {
+      setIsAvailable(false);
+      writeCourierAvailabilityIntent(userId, false);
+      setPresenceMessage(result.error?.message ?? "La disponibilité n’a pas pu être confirmée par le serveur.");
+      return;
+    }
+    setPresenceConfirmed(true);
+    setPresenceMessage(next ? "Vous êtes disponible. Les courses en attente sont recherchées automatiquement." : "Vous êtes en ligne, mais indisponible pour de nouvelles courses.");
   }
 
   async function handleAdvance(delivery: Delivery) {
@@ -315,7 +339,7 @@ export default function CourierDashboard({ userId }: Props) {
               {isOnline ? presenceConfirmed ? "En ligne" : "Annuler la connexion" : "Hors ligne"}
             </button>
             {isOnline && presenceConfirmed && (
-              <button className={`ac-btn ac-btn--sm ${isAvailable && !activeDelivery ? "ac-btn--dark" : "ac-btn--outline"}`} type="button" disabled={Boolean(activeDelivery)} onClick={() => setIsAvailable((value) => !value)}>
+                <button className={`ac-btn ac-btn--sm ${isAvailable && !activeDelivery ? "ac-btn--dark" : "ac-btn--outline"}`} type="button" disabled={Boolean(activeDelivery)} onClick={() => void toggleAvailability()}>
                 {activeDelivery ? "Indisponible (mission en cours)" : isAvailable ? "Disponible" : "Indisponible"}
               </button>
             )}

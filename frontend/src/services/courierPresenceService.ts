@@ -38,6 +38,26 @@ export async function setCourierOffline(): Promise<void> {
   if (error) console.error("courier_update_presence offline:", error.message);
 }
 
+export async function syncCourierPresenceNow(isAvailable: boolean, deliveryId?: string | null): Promise<{ ok: boolean; error?: Error & { code?: string } }> {
+  if (!navigator.geolocation) {
+    return { ok: false, error: presenceError("La géolocalisation n'est pas disponible sur cet appareil.", "geolocation_unavailable") };
+  }
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        void savePresence(position, { isAvailable, deliveryId })
+          .then(() => resolve({ ok: true }))
+          .catch((error: Error & { code?: string }) => resolve({ ok: false, error }));
+      },
+      (error) => {
+        const code = error.code === error.PERMISSION_DENIED ? "geolocation_permission" : error.code === error.POSITION_UNAVAILABLE ? "geolocation_unavailable" : "geolocation_timeout";
+        resolve({ ok: false, error: presenceError(code === "geolocation_permission" ? "Autorisez la géolocalisation pour confirmer votre disponibilité." : "La position GPS est momentanément indisponible. Réessayez dans quelques secondes.", code) });
+      },
+      GEO_OPTIONS,
+    );
+  });
+}
+
 export type EffectiveCourierPresence = {
   is_online: boolean;
   is_available: boolean;
