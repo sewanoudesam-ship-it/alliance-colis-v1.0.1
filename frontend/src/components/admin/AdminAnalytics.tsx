@@ -107,7 +107,7 @@ export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Pr
           <div className="ac-admin-range" role="group" aria-label="Période des analytics">
             {([ ["today", "Aujourd’hui"], ["week", "Cette semaine"], ["month", "Ce mois"] ] as const).map(([value, label]) => <button key={value} type="button" className={range === value ? "is-active" : ""} onClick={() => setRange(value)}>{label}</button>)}
           </div>
-          <div className="ac-admin-analytics__refresh" aria-live="polite"><span className="ac-admin-analytics__pulse" />Actualisé {updatedAt ? updatedAt.toLocaleTimeString("fr-FR") : "—"} · automatique 40 s</div>
+          <div className="ac-admin-analytics__refresh" aria-live="polite"><span className="ac-admin-analytics__pulse" />Actualisé {updatedAt ? updatedAt.toLocaleTimeString("fr-FR") : "—"} · automatique 30 s</div>
         </div>
       </div>
 

@@ -18,6 +18,7 @@ export default function AdminApp() {
   const { profile, loading: profileLoading, error: profileError } = useProfile(user?.id);
   const [tab, setTab] = useState<AdminTab>(readAdminTab);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => subscribeToNavigation(() => setTab(readAdminTab())), []);
 
@@ -84,6 +85,10 @@ export default function AdminApp() {
     setMenuOpen(false);
   }
 
+  function toggleGroup(group: string) {
+    setCollapsedGroups((current) => ({ ...current, [group]: !current[group] }));
+  }
+
   return (
     <div className="ac-app">
       <header className="ac-header" style={{ background: "#0F0B1C" }}>
@@ -107,8 +112,10 @@ export default function AdminApp() {
         </div>
         {(["Pilotage", "Validation", "Configuration"] as const).map((group) => (
           <div key={group} className="ac-admin-sidebar__group">
-            <div className="ac-drawer__section-label">{group}</div>
-            {navigation.filter((item) => item.group === group).map((item) => (
+            <button type="button" className="ac-admin-sidebar__group-toggle" onClick={() => toggleGroup(group)} aria-expanded={!collapsedGroups[group]}>
+              <span>{group}</span><span aria-hidden="true">{collapsedGroups[group] ? "+" : "−"}</span>
+            </button>
+            {!collapsedGroups[group] && navigation.filter((item) => item.group === group).map((item) => (
               <button key={item.id} type="button" className={`ac-admin-sidebar__item ${tab === item.id ? "is-active" : ""}`} onClick={() => selectTab(item.id)}>
                 <span className="ac-admin-nav-item__icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>{tab === item.id && <span className="ac-admin-nav-item__dot" />}
               </button>
@@ -128,8 +135,10 @@ export default function AdminApp() {
             </div>
             {(["Pilotage", "Validation", "Configuration"] as const).map((group) => (
               <div key={group}>
-                <div className="ac-drawer__section-label">{group}</div>
-                {navigation.filter((item) => item.group === group).map((item) => (
+                <button type="button" className="ac-admin-drawer__group-toggle" onClick={() => toggleGroup(group)} aria-expanded={!collapsedGroups[group]}>
+                  <span>{group}</span><span aria-hidden="true">{collapsedGroups[group] ? "+" : "−"}</span>
+                </button>
+                {!collapsedGroups[group] && navigation.filter((item) => item.group === group).map((item) => (
                   <button key={item.id} type="button" className={`ac-drawer__item ac-admin-nav-item ${tab === item.id ? "is-active" : ""}`} onClick={() => selectTab(item.id)}>
                     <span className="ac-admin-nav-item__icon" aria-hidden="true">{item.icon}</span><span>{item.label}</span>{tab === item.id && <span className="ac-admin-nav-item__dot" />}
                   </button>

@@ -106,7 +106,7 @@ export default function AdminDashboard({ tab }: Props) {
 
   useEffect(() => {
     if (tab !== "overview") return undefined;
-    const interval = window.setInterval(() => { void refresh(); }, 40000);
+    const interval = window.setInterval(() => { void refresh(); }, 30000);
     return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
