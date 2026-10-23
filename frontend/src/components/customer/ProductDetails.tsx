@@ -10,7 +10,7 @@ export default function ProductDetails({ product, onClose, onAdd, adding }: Prop
       <button type="button" className="ac-btn ac-btn--ghost ac-mb-8" onClick={onClose}>← Retour aux produits</button>
       <div className="ac-product-detail">
         <div className="ac-product-detail__photo">
-          {product.image_url ? <img src={product.image_url} alt={product.name} /> : "📦"}
+          {product.image_url ? <img src={product.image_url} alt={product.name} loading="eager" decoding="async" /> : "📦"}
         </div>
         <div>
           <span className="ac-product-card__shop">{product.shops?.name ?? "Boutique"}</span>

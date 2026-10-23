@@ -16,7 +16,7 @@ import Footer from "./components/layout/Footer";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { TabType } from "./types";
-import logo from "./assets/logo.png";
+import logo from "./assets/logo.webp";
 
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
 const Marketplace = lazy(() => import("./components/customer/Marketplace"));
@@ -78,7 +78,7 @@ export default function PublicApp() {
 
   useEffect(() => {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
-  }, [user?.id, tab]);
+  }, [user?.id]);
 
   const refreshKycOverview = useCallback(async () => {
     if (!userId) {
@@ -98,7 +98,11 @@ export default function PublicApp() {
     return () => window.clearTimeout(timer);
   }, [refreshKycOverview]);
 
-  function refreshCart() {
+  function refreshCart(count?: number) {
+    if (typeof count === "number") {
+      setCartCount(count);
+      return;
+    }
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
   }
 
@@ -136,17 +140,9 @@ export default function PublicApp() {
   // même si Supabase a déjà restauré une session de récupération.
   if (isPasswordResetRoute) return <AuthGate />;
 
-  if (initializing) {
-    return (
-      <div className="ac-app">
-        <div className="ac-main">
-          <div className="ac-skeleton" style={{ height: 200 }} />
-        </div>
-      </div>
-    );
-  }
-
-  if (!user) {
+  // Le catalogue public ne dépend pas de la session. Le rendre pendant la
+  // restauration évite de laisser l’écran vide sans exposer de données privées.
+  if (initializing || !user) {
     if (showAuth) return <AuthGate />;
     return <PublicMarketplace onRequestAuth={() => setShowAuth(true)} />;
   }

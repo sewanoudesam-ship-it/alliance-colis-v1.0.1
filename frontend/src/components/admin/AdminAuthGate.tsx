@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { supabase } from "../../lib/supabase";
-import logo from "../../assets/logo.png";
+import logo from "../../assets/logo.webp";
 
 export default function AdminAuthGate() {
   const [email, setEmail] = useState("");

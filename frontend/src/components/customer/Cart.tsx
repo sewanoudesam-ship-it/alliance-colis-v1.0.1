@@ -5,16 +5,18 @@ import type { CartItem } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import Checkout from "./Checkout";
 
-type Props = { userId: string; onOrderPlaced?: () => void; onPaymentConfirmed?: (orderId: string) => void };
+type Props = { userId: string; onOrderPlaced?: () => void; onCartUpdated?: (count: number) => void; onPaymentConfirmed?: (orderId: string) => void };
 
-export default function Cart({ userId, onOrderPlaced, onPaymentConfirmed }: Props) {
+export default function Cart({ userId, onOrderPlaced, onCartUpdated, onPaymentConfirmed }: Props) {
   const [items, setItems] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [checkingOut, setCheckingOut] = useState(false);
 
   async function load() {
     setLoading(true);
-    setItems(await getCart(userId));
+    const currentItems = await getCart(userId);
+    setItems(currentItems);
+    onCartUpdated?.(currentItems.length);
     setLoading(false);
   }
 
@@ -25,13 +27,19 @@ export default function Cart({ userId, onOrderPlaced, onPaymentConfirmed }: Prop
   }, [userId]);
 
   async function handleQuantity(itemId: string, quantity: number) {
-    await updateCartQuantity(itemId, quantity);
-    load();
+    const nextItems = quantity <= 0
+      ? items.filter((item) => item.id !== itemId)
+      : items.map((item) => item.id === itemId ? { ...item, quantity } : item);
+    setItems(nextItems);
+    onCartUpdated?.(nextItems.length);
+    if (!(await updateCartQuantity(itemId, quantity))) await load();
   }
 
   async function handleRemove(itemId: string) {
-    await removeFromCart(itemId);
-    load();
+    const nextItems = items.filter((item) => item.id !== itemId);
+    setItems(nextItems);
+    onCartUpdated?.(nextItems.length);
+    if (!(await removeFromCart(itemId))) await load();
   }
 
   const itemsTotal = items.reduce((sum, i) => sum + (i.products?.price ?? 0) * i.quantity, 0);

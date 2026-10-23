@@ -19,7 +19,7 @@ function DeferredRoleScreen() {
 type Props = {
   profile: Profile;
   tab: TabType;
-  onCartChanged: () => void;
+  onCartChanged: (count?: number) => void;
   onPaymentConfirmed: (orderId: string) => void;
   trackingOrderId?: string;
   workspace: "customer" | "professional";
@@ -47,7 +47,7 @@ export default function RoleRouter({ profile, tab, onCartChanged, onPaymentConfi
     case "market":
       return <Suspense fallback={<DeferredRoleScreen />}><Marketplace userId={userId} onAddedToCart={onCartChanged} initialSearch={marketSearch} shopId={marketShopId} /></Suspense>;
     case "cart":
-      return <Suspense fallback={<DeferredRoleScreen />}><Cart userId={userId} onOrderPlaced={onCartChanged} onPaymentConfirmed={onPaymentConfirmed} /></Suspense>;
+      return <Suspense fallback={<DeferredRoleScreen />}><Cart userId={userId} onOrderPlaced={onCartChanged} onCartUpdated={onCartChanged} onPaymentConfirmed={onPaymentConfirmed} /></Suspense>;
     case "tracking":
       return <Suspense fallback={<DeferredRoleScreen />}><OrderTracking userId={userId} initialOrderId={trackingOrderId} /></Suspense>;
     case "delivery":
@@ -95,7 +95,7 @@ function CustomerHome({ profile, onOpenMarketplace }: { profile: Profile; onOpen
           <h2 id="popular-title">Boutiques populaires</h2>
           <button type="button" onClick={() => onOpenMarketplace()}>Voir tout <b aria-hidden="true">→</b></button>
         </div>
-        {shops.length === 0 ? <div className="ac-home__empty-shop"><div className="ac-home__empty-icon" aria-hidden="true">⌂</div><strong>Aucune boutique disponible pour le moment</strong><p>Revenez bientôt pour découvrir nos boutiques partenaires.</p></div> : <div className="ac-home__shop-rail">{shops.map((shop) => <button type="button" className="ac-home__shop-card" key={shop.id} onClick={() => onOpenMarketplace(undefined, shop.id)}>{shop.logo_url ? <img src={shop.logo_url} alt="" /> : <span className="ac-home__shop-placeholder">⌂</span>}<strong>{shop.name.trim()}</strong><span>Voir les produits →</span></button>)}</div>}
+        {shops.length === 0 ? <div className="ac-home__empty-shop"><div className="ac-home__empty-icon" aria-hidden="true">⌂</div><strong>Aucune boutique disponible pour le moment</strong><p>Revenez bientôt pour découvrir nos boutiques partenaires.</p></div> : <div className="ac-home__shop-rail">{shops.map((shop) => <button type="button" className="ac-home__shop-card" key={shop.id} onClick={() => onOpenMarketplace(undefined, shop.id)}>{shop.logo_url ? <img src={shop.logo_url} alt="" loading="lazy" decoding="async" /> : <span className="ac-home__shop-placeholder">⌂</span>}<strong>{shop.name.trim()}</strong><span>Voir les produits →</span></button>)}</div>}
       </section>
 
       <section className="ac-home__visual-story" aria-label="L’expérience Alliance Colis">

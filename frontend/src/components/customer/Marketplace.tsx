@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listMarketplaceProducts } from "../../services/productService";
 import { addToCart } from "../../services/cartService";
 import { formatFCFA } from "../../utils/format";
@@ -6,30 +6,55 @@ import type { Product } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import ProductDetails from "./ProductDetails";
 
-type Props = { userId?: string; onAddedToCart?: () => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
+type Props = { userId?: string; onAddedToCart?: (cartCount?: number) => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
 export default function Marketplace({ userId, onAddedToCart, onRequestAuth, initialSearch = "", shopId }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState(initialSearch);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
   const [addingId, setAddingId] = useState<string | null>(null);
   const [cartError, setCartError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const requestId = useRef(0);
 
-  const load = useCallback(async (query?: string) => {
-    setLoading(true);
-    setProducts(await listMarketplaceProducts(query, shopId));
-    setLoading(false);
+  const load = useCallback(async (query: string, offset: number, append: boolean) => {
+    const currentRequest = ++requestId.current;
+    if (append) setLoadingMore(true);
+    else {
+      setLoading(true);
+      setHasMore(false);
+    }
+
+    try {
+      const page = await listMarketplaceProducts(query, shopId, offset);
+      if (requestId.current !== currentRequest) return;
+      setLoadError(null);
+      setProducts((current) => append ? [...current, ...page.products] : page.products);
+      setHasMore(page.hasMore);
+      setNextOffset(page.nextOffset);
+    } catch (error) {
+      if (requestId.current === currentRequest) {
+        console.error("Marketplace:load:", error);
+        setLoadError("Les produits ne peuvent pas être chargés pour le moment. Vérifiez votre connexion et réessayez.");
+        if (!append) setProducts([]);
+        setHasMore(false);
+      }
+    } finally {
+      if (requestId.current === currentRequest) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    }
   }, [shopId]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void load(); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [load]);
-
-  useEffect(() => {
-    const timeout = setTimeout(() => load(search), 350);
-    return () => clearTimeout(timeout);
+    const delay = search.trim() ? 350 : 0;
+    const timeout = window.setTimeout(() => { void load(search, 0, false); }, delay);
+    return () => window.clearTimeout(timeout);
   }, [search, load]);
 
   async function handleAdd(productId: string) {
@@ -39,13 +64,19 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
     }
     setAddingId(productId);
     setCartError(null);
-    const result = await addToCart(userId, productId);
-    setAddingId(null);
-    if (!result.success) {
-      setCartError(result.error ?? "Le produit n’a pas pu être ajouté au panier.");
-      return;
+    try {
+      const result = await addToCart(userId, productId);
+      if (!result.success) {
+        setCartError(result.error ?? "Le produit n’a pas pu être ajouté au panier.");
+        return;
+      }
+      onAddedToCart?.(result.cartCount);
+    } catch (error) {
+      console.error("Marketplace:addToCart:", error);
+      setCartError("Le panier est momentanément indisponible. Réessayez.");
+    } finally {
+      setAddingId(null);
     }
-    onAddedToCart?.();
   }
 
   if (selectedProduct) {
@@ -65,10 +96,11 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
           <h1 className="ac-page-title">Découvrez les boutiques près de vous</h1>
           <p className="ac-page-subtitle">Un seul panier, une livraison simplifiée.</p>
         </div>
-        <span className="ac-marketplace-heading__count">{products.length || "—"}<small> offres</small></span>
+        <span className="ac-marketplace-heading__count">{products.length || "—"}<small> offres affichées</small></span>
       </div>
 
       {cartError && <div className="ac-alert ac-alert--danger" role="alert">{cartError}</div>}
+      {loadError && <div className="ac-alert ac-alert--danger" role="alert">{loadError}</div>}
 
       <div className="ac-field">
         <input
@@ -79,40 +111,50 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
         />
       </div>
 
-      {loading && (
+      {loading && products.length === 0 && (
         <div className="ac-product-grid">
           {[0, 1, 2, 3].map((i) => <div key={i} className="ac-skeleton" style={{ height: 190 }} />)}
         </div>
       )}
 
-      {!loading && products.length === 0 && (
+      {!loading && products.length === 0 && !loadError && (
         <div className="ac-empty">
           <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noProducts} alt="Illustration d’une marketplace sans produit" loading="lazy" decoding="async" />
           <div className="ac-empty__title">Aucun produit trouvé</div>
-          <div className="ac-empty__text">Essayez une autre recherche.</div>
+          <div className="ac-empty__text">{hasMore ? "Aucun produit disponible dans cette page." : "Essayez une autre recherche."}</div>
         </div>
       )}
 
-      {!loading && products.length > 0 && (
-        <div className="ac-product-grid">
-          {products.map((p) => (
-            <button key={p.id} type="button" className="ac-product-card" style={{ border: "0", padding: 0, textAlign: "left" }} onClick={() => {
-              if (!userId) { onRequestAuth?.(); return; }
-              setSelectedProduct(p);
-            }} aria-label={`Consulter les détails de ${p.name}`}>
-              <div className="ac-product-card__photo">
-                {p.image_url ? <img src={p.image_url} alt={p.name} /> : "📦"}
-              </div>
-              <div className="ac-product-card__body">
-                <span className="ac-product-card__shop">{p.shops?.name ?? "Boutique"}</span>
-                <span className="ac-product-card__name">{p.name}</span>
-                <span className="ac-product-card__price">{formatFCFA(p.price)}</span>
-                <span className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8">
-                  {userId ? "Voir les détails" : "Se connecter pour consulter"}
-                </span>
-              </div>
-            </button>
-          ))}
+      {products.length > 0 && (
+        <>
+          <div className="ac-product-grid" aria-busy={loading}>
+            {products.map((p, index) => (
+              <button key={p.id} type="button" className="ac-product-card" style={{ border: "0", padding: 0, textAlign: "left" }} onClick={() => {
+                if (!userId) { onRequestAuth?.(); return; }
+                setSelectedProduct(p);
+              }} aria-label={`Consulter les détails de ${p.name}`}>
+                <div className="ac-product-card__photo">
+                  {p.image_url ? <img src={p.image_url} alt={p.name} loading={index < 4 ? "eager" : "lazy"} decoding="async" fetchPriority={index === 0 ? "high" : "auto"} /> : "📦"}
+                </div>
+                <div className="ac-product-card__body">
+                  <span className="ac-product-card__shop">{p.shops?.name ?? "Boutique"}</span>
+                  <span className="ac-product-card__name">{p.name}</span>
+                  <span className="ac-product-card__price">{formatFCFA(p.price)}</span>
+                  <span className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8">
+                    {userId ? "Voir les détails" : "Se connecter pour consulter"}
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+          {loading && products.length > 0 && <p className="ac-text-sm ac-text-center" role="status">Actualisation des produits…</p>}
+        </>
+      )}
+      {hasMore && (
+        <div className="ac-text-center ac-mt-16">
+          <button type="button" className="ac-btn ac-btn--outline" disabled={loadingMore} onClick={() => void load(search, nextOffset, true)}>
+            {loadingMore ? "Chargement…" : "Charger plus de produits"}
+          </button>
         </div>
       )}
     </div>

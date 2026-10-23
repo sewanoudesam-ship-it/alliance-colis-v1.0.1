@@ -3,9 +3,9 @@ import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import ErrorBoundary from "./ErrorBoundary";
 import { isSupabaseConfigured } from "./lib/supabase";
+import PublicApp from "./PublicApp";
 import "./index.css";
 
-const PublicApp = lazy(() => import("./PublicApp"));
 const AdminApp = lazy(() => import("./AdminApp"));
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
@@ -67,9 +67,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       {isSupabaseConfigured ? (
-        <Suspense fallback={<AppLoadingScreen />}>
-          {isAdminRoute ? <AdminApp /> : <PublicApp />}
-        </Suspense>
+        isAdminRoute ? <Suspense fallback={<AppLoadingScreen />}><AdminApp /></Suspense> : <PublicApp />
       ) : <MissingEnvScreen />}
     </ErrorBoundary>
   </React.StrictMode>

@@ -6,6 +6,9 @@ const configuredHosts = (value: string | undefined) =>
 
 export default defineConfig({
   plugins: [react()],
+  build: {
+    manifest: true,
+  },
   server: {
     // Pas d’exposition réseau ni de confiance aveugle au Host header par défaut.
     // Pour un tunnel autorisé, définir VITE_DEV_HOST=0.0.0.0 et une liste

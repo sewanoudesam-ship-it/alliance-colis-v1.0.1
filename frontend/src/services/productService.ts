@@ -2,14 +2,20 @@ import { supabase } from "../lib/supabase";
 import type { Product, ProductStatus } from "../types";
 
 const PRODUCT_SELECT = "*, shops(name)";
+export const MARKETPLACE_PAGE_SIZE = 24;
+
+export type MarketplaceProductPage = { products: Product[]; hasMore: boolean; nextOffset: number };
 
 /** Marketplace public : les produits approuvés restent visibles même si la jointure boutique échoue. */
-export async function listMarketplaceProducts(search?: string, shopId?: string): Promise<Product[]> {
+export async function listMarketplaceProducts(search?: string, shopId?: string, offset = 0): Promise<MarketplaceProductPage> {
+  const safeOffset = Math.max(0, Math.floor(offset));
   let query = supabase
     .from("products")
     .select(PRODUCT_SELECT)
     .eq("status", "approved")
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: true })
+    .range(safeOffset, safeOffset + MARKETPLACE_PAGE_SIZE - 1);
 
   if (shopId) query = query.eq("shop_id", shopId);
   if (search && search.trim().length > 0) {
@@ -26,7 +32,9 @@ export async function listMarketplaceProducts(search?: string, shopId?: string):
       .from("products")
       .select("*")
       .eq("status", "approved")
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(safeOffset, safeOffset + MARKETPLACE_PAGE_SIZE - 1);
     if (shopId) fallbackQuery = fallbackQuery.eq("shop_id", shopId);
     if (search && search.trim().length > 0) {
       fallbackQuery = fallbackQuery.ilike("name", `%${search.trim()}%`);
@@ -36,12 +44,17 @@ export async function listMarketplaceProducts(search?: string, shopId?: string):
 
   if (error) {
     console.error("listMarketplaceProducts:", error.message);
-    return [];
+    return { products: [], hasMore: false, nextOffset: safeOffset };
   }
 
-  return ((data ?? []) as Product[]).filter(
-    (product) => Number(product.stock_quantity ?? 0) - Number(product.reserved_quantity ?? 0) > 0
-  );
+  const rows = (data ?? []) as Product[];
+  return {
+    products: rows.filter(
+      (product) => Number(product.stock_quantity ?? 0) - Number(product.reserved_quantity ?? 0) > 0
+    ),
+    hasMore: rows.length === MARKETPLACE_PAGE_SIZE,
+    nextOffset: safeOffset + rows.length,
+  };
 }
 
 export async function listShopProducts(shopId: string): Promise<Product[]> {

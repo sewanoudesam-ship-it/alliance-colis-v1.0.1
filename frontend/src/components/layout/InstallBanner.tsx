@@ -1,5 +1,5 @@
 import useInstallPrompt from "../../hooks/useInstallPrompt";
-import logo from "../../assets/logo.png";
+import logo from "../../assets/logo.webp";
 
 export default function InstallBanner() {
   const { canPromptAndroid, shouldShowIosHint, promptInstall, dismiss } = useInstallPrompt();
