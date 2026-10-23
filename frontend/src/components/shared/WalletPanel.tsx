@@ -11,9 +11,11 @@ import {
   type WithdrawalAccount,
 } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
+import { supabase } from "../../lib/supabase";
 
 type Props = { wallet: Wallet | null; transactions: WalletTransaction[]; loading: boolean; error: string | null; onRetry: () => void };
 type Network = WithdrawalAccount["network"];
+type DeliverySplit = { courierPercent: number; alliancePercent: number };
 
 const NETWORK_LABELS: Record<Network, string> = { moov: "Moov Money", mtn: "MTN Mobile Money", orange: "Orange Money", wave: "Wave" };
 const NETWORK_HINTS: Record<Network, string> = { moov: "Le numéro doit commencer par 01.", mtn: "Le numéro doit commencer par 05.", orange: "Le numéro doit commencer par 07.", wave: "Wave accepte tout numéro mobile valide de 10 chiffres." };
@@ -41,6 +43,7 @@ function friendlyError(error?: string) {
 
 export default function WalletPanel({ wallet, transactions, loading, error, onRetry }: Props) {
   const [pendingBalance, setPendingBalance] = useState(0);
+  const [deliverySplit, setDeliverySplit] = useState<DeliverySplit | null>(null);
   const [accounts, setAccounts] = useState<WithdrawalAccount[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [panel, setPanel] = useState<"overview" | "withdraw">("overview");
@@ -58,11 +61,24 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const onRetryRef = useRef(onRetry);
 
   const loadFinancialData = useCallback(async () => {
-    const [summary, savedAccounts, pinStatus] = await Promise.all([getWalletSummary(), listWithdrawalAccounts(), getWalletPinStatus()]);
+    const [summary, savedAccounts, pinStatus, commissionSetting] = await Promise.all([
+      getWalletSummary(),
+      listWithdrawalAccounts(),
+      getWalletPinStatus(),
+      supabase.from("system_settings").select("value").eq("key", "courier_commission").maybeSingle(),
+    ]);
     if (summary) {
       setPendingBalance(summary.pending_balance);
       setPinConfigured(pinStatus ?? summary.pin_configured);
     }
+    const value = commissionSetting.data?.value;
+    const courierPercent = value && typeof value === "object" && "courier_percent" in value ? Number(value.courier_percent) : NaN;
+    const alliancePercent = value && typeof value === "object" && "alliance_percent" in value ? Number(value.alliance_percent) : NaN;
+    setDeliverySplit(
+      Number.isFinite(courierPercent) && Number.isFinite(alliancePercent) && courierPercent >= 0 && alliancePercent >= 0 && courierPercent + alliancePercent === 100
+        ? { courierPercent, alliancePercent }
+        : null,
+    );
     setAccounts(savedAccounts);
   }, []);
 
@@ -104,7 +120,9 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
       ? "Disponibilité prévue 24 heures après la fin réussie de la livraison."
       : "Disponibilité selon les règles applicables à votre portefeuille.";
   const financialPolicy = wallet?.wallet_type === "courier"
-    ? "Votre part est de 81 % des frais de livraison; Alliance Colis conserve 19 %. Les gains deviennent disponibles 10 minutes après la fin réussie de la livraison."
+    ? deliverySplit
+      ? `Votre part est de ${deliverySplit.courierPercent} % des frais de livraison; Alliance Colis conserve ${deliverySplit.alliancePercent} %. Les gains deviennent disponibles 10 minutes après la fin réussie de la livraison.`
+      : "La répartition des frais de livraison est temporairement indisponible. Les montants sont calculés et contrôlés côté serveur."
     : wallet?.wallet_type === "seller"
       ? "La commission prélevée par Alliance Colis est de 5 % pour 0 à 9 commandes livrées, 8 % pour 10 à 24 et 10 % à partir de 25. Les gains deviennent disponibles 24 heures après la fin réussie de la livraison; la base de calcul suit les règles commerciales applicables."
       : null;
