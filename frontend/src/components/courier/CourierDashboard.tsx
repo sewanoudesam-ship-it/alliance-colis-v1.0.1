@@ -73,6 +73,8 @@ export default function CourierDashboard({ userId }: Props) {
   const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId) || gpsBootstrapOnEntry);
   const [presenceConfirmed, setPresenceConfirmed] = useState(false);
   const [isAvailable, setIsAvailable] = useState(() => gpsBootstrapOnEntry);
+  const presenceIntentVersionRef = useRef(0);
+  const explicitPresenceIntentRef = useRef<boolean | null>(null);
   const [presenceMessage, setPresenceMessage] = useState<string | null>(() => gpsBootstrapOnEntry ? "Autorisez la géolocalisation pour calibrer et synchroniser votre position." : null);
   const [missionMessage, setMissionMessage] = useState<string | null>(null);
   const [busyDeliveryId, setBusyDeliveryId] = useState<string | null>(null);
@@ -90,15 +92,22 @@ export default function CourierDashboard({ userId }: Props) {
   useEffect(() => {
     let disposed = false;
     async function syncPresence() {
+      const requestVersion = presenceIntentVersionRef.current;
+      const explicitIntent = explicitPresenceIntentRef.current;
       const state = await getEffectiveCourierPresence();
-      if (disposed || !state) return;
+      if (disposed || !state || requestVersion !== presenceIntentVersionRef.current) return;
       if (!state.is_online) {
-        if (gpsBootstrapOnEntry) return;
+        // Une lecture hors ligne ne doit pas annuler une demande de connexion
+        // que le GPS est encore en train de confirmer.
+        if (gpsBootstrapOnEntry || explicitIntent === true || readCourierOnlineIntent(userId)) return;
         setPresenceConfirmed(false);
         setIsOnline(false);
         setIsAvailable(false);
         writeCourierOnlineIntent(userId, false);
       } else {
+        // Respecter une déconnexion explicitement demandée pendant le délai
+        // où son RPC est encore en cours côté serveur.
+        if (explicitIntent === false) return;
         setPresenceConfirmed(true);
         setIsOnline(true);
         setIsAvailable(state.is_available);
@@ -195,6 +204,8 @@ export default function CourierDashboard({ userId }: Props) {
         writeCourierOnlineIntent(userId, true);
       },
       onRejectedOnline: (error) => {
+        presenceIntentVersionRef.current += 1;
+        explicitPresenceIntentRef.current = false;
         setPresenceConfirmed(false);
         setIsOnline(false);
         setIsAvailable(false);
@@ -204,7 +215,8 @@ export default function CourierDashboard({ userId }: Props) {
       },
       onError: (error) => {
         setPresenceMessage(error.message);
-        // L’interface ne reste jamais en ligne sans confirmation serveur.
+        // L’interface reste en attente et le tracker réessaie; seul un
+        // heartbeat accepté par le serveur confirme réellement l’état en ligne.
       },
     });
 
@@ -225,6 +237,8 @@ export default function CourierDashboard({ userId }: Props) {
   }, [activeDelivery?.id, confirmationQrRetry]);
 
   function toggleOnline() {
+    presenceIntentVersionRef.current += 1;
+    explicitPresenceIntentRef.current = !isOnline;
     setPresenceMessage(null);
     if (isOnline) {
       writeCourierOnlineIntent(userId, false);
@@ -298,7 +312,7 @@ export default function CourierDashboard({ userId }: Props) {
           </div>
           <div className="ac-flex ac-gap-8">
             <button className={`ac-btn ac-btn--sm ${isOnline && presenceConfirmed ? "ac-btn--primary" : "ac-btn--outline"}`} type="button" onClick={toggleOnline}>
-              {isOnline && presenceConfirmed ? "En ligne" : "Hors ligne"}
+              {isOnline ? presenceConfirmed ? "En ligne" : "Annuler la connexion" : "Hors ligne"}
             </button>
             {isOnline && presenceConfirmed && (
               <button className={`ac-btn ac-btn--sm ${isAvailable && !activeDelivery ? "ac-btn--dark" : "ac-btn--outline"}`} type="button" disabled={Boolean(activeDelivery)} onClick={() => setIsAvailable((value) => !value)}>
