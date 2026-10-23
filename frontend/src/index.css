@@ -1243,8 +1243,12 @@ a { color: inherit; }
   .ac-admin-sidebar__profile strong, .ac-admin-sidebar__profile span { display: block; }
   .ac-admin-sidebar__profile strong { color: var(--ink); font-family: var(--font-display); font-size: 13px; }
   .ac-admin-sidebar__profile span { margin-top: 3px; color: var(--ink-faint); font-size: 10px; font-weight: 700; }
-  .ac-admin-sidebar__group { display: grid; gap: 4px; }
-  .ac-admin-sidebar__item { display: flex; width: 100%; min-height: 43px; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 11px; background: transparent; color: var(--ink-soft); cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; text-align: left; transition: background .16s ease, color .16s ease, transform .16s ease; }
+.ac-admin-sidebar__group { display: grid; gap: 4px; }
+.ac-admin-sidebar__group-toggle, .ac-admin-drawer__group-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 7px 10px 5px; border: 0; background: transparent; color: var(--ink-faint); cursor: pointer; font: inherit; font-size: 10px; font-weight: 800; letter-spacing: .08em; text-align: left; text-transform: uppercase; }
+.ac-admin-sidebar__group-toggle:hover, .ac-admin-drawer__group-toggle:hover { color: var(--brand-dark); }
+.ac-admin-sidebar__group-toggle span:last-child, .ac-admin-drawer__group-toggle span:last-child { display: grid; width: 22px; height: 22px; place-items: center; border: 1px solid var(--line); border-radius: 7px; color: var(--ink-soft); font-size: 15px; line-height: 1; }
+.ac-admin-drawer__group-toggle { margin-top: 10px; padding-inline: 10px; }
+.ac-admin-sidebar__item { display: flex; width: 100%; min-height: 43px; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 11px; background: transparent; color: var(--ink-soft); cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; text-align: left; transition: background .16s ease, color .16s ease, transform .16s ease; }
   .ac-admin-sidebar__item:hover { transform: translateX(2px); background: var(--brand-tint); color: var(--brand-dark); }
   .ac-admin-sidebar__item.is-active { background: var(--ink); color: #fff; box-shadow: 0 8px 18px rgba(28,23,48,.14); }
   .ac-admin-sidebar__item.is-active .ac-admin-nav-item__icon { background: var(--brand); color: #fff; }
