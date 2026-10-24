@@ -188,16 +188,52 @@ export async function getCustomerOrder(userId: string, orderId: string): Promise
 
 /** Vue vendeur : les lignes de commande filtrées par boutique. */
 export async function listShopOrders(shopId: string): Promise<Order[]> {
-  const { data, error } = await supabase
-    .from("orders")
-    .select("*, order_items!inner(*)")
-    .eq("order_items.shop_id", shopId)
-    .order("created_at", { ascending: false });
+  const { data, error } = await supabase.rpc("seller_list_shop_orders", { p_shop_id: shopId });
   if (error) {
     console.error("listShopOrders:", error.message);
     return [];
   }
-  return (data ?? []) as Order[];
+  const grouped = new Map<string, Order>();
+  for (const row of (data ?? []) as Array<{
+    order_id: string;
+    order_status: OrderStatus;
+    order_created_at: string;
+    item_id: string;
+    item_shop_id: string;
+    product_name: string;
+    quantity: number;
+    unit_price: number;
+    item_subtotal: number;
+  }>) {
+    const item = {
+      id: row.item_id,
+      order_id: row.order_id,
+      shop_id: row.item_shop_id,
+      product_name: row.product_name,
+      quantity: row.quantity,
+      unit_price: Number(row.unit_price),
+      subtotal: Number(row.item_subtotal),
+      created_at: row.order_created_at,
+    };
+    const existing = grouped.get(row.order_id);
+    if (existing) {
+      existing.order_items = [...(existing.order_items ?? []), item];
+      continue;
+    }
+    grouped.set(row.order_id, {
+      id: row.order_id,
+      customer_id: "",
+      status: row.order_status,
+      subtotal: 0,
+      delivery_fee: 0,
+      total_amount: 0,
+      delivery_address: "",
+      created_at: row.order_created_at,
+      updated_at: row.order_created_at,
+      order_items: [item],
+    });
+  }
+  return [...grouped.values()];
 }
 
 /** Le vendeur passe uniquement le statut autorisé via un RPC serveur restreint. */
