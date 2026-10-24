@@ -64,7 +64,7 @@ export default function AdminControlCenter({ mode }: Props) {
       </div>
       {error && <div className="ac-alert ac-alert--danger"><strong>Contrôle indisponible :</strong> {error}</div>}
       {loading && <div className="ac-skeleton" style={{ height: 180 }} />}
-      {!loading && !error && mode === "finance" && overview && shopAccounting && <FinancialSummary overview={overview} shopAccounting={shopAccounting} events={[]} reconciliation={false} offset={offset} onPage={(next) => setOffset(Math.max(0, next))} />}
+      {!loading && !error && mode === "finance" && overview && shopAccounting && <FinancialSummary overview={overview} shopAccounting={shopAccounting} events={events} reconciliation={false} offset={offset} onPage={(next) => setOffset(Math.max(0, next))} />}
       {!loading && !error && mode === "reconciliation" && overview && <FinancialSummary overview={overview} shopAccounting={null} events={events} reconciliation offset={offset} onPage={(next) => setOffset(Math.max(0, next))} />}
       {!loading && !error && mode === "courier_presence" && <CourierPresenceTable rows={presence} />}
     </section>
@@ -90,7 +90,7 @@ function FinancialSummary({ overview, shopAccounting, events, reconciliation, of
       <SummaryCard title="Règlements différés"><SummaryLines rows={overview.scheduled_payouts.map((item) => [`${item.status} · ${item.payout_count}`, formatFCFA(item.amount_total)])} /></SummaryCard>
       <SummaryCard title="Contrôles P0"><SummaryLines rows={[["Payés sans paid_at", String(overview.anomalies.paid_without_paid_at)], ["En attente > 24 h", String(overview.anomalies.pending_over_24h)], ["Payés sans commission", String(overview.anomalies.paid_without_commission)], ["Répartition incomplète", String(overview.anomalies.delivery_split_missing)]]} /></SummaryCard>
     </div>
-    {!reconciliation && shopAccounting && <ShopAccountingPanel analytics={shopAccounting} />}
+    {!reconciliation && shopAccounting && <ShopAccountingPanel analytics={shopAccounting} events={events} />}
     {reconciliation && <div className="ac-card ac-card--pad">
       <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><h3 className="ac-section-title">Événements financiers</h3><p className="ac-text-sm">Lecture serveur, 50 lignes par page. Aucun solde n’est modifiable ici.</p></div><span className="ac-badge ac-badge--accent">Page {Math.floor(offset / 50) + 1}</span></div>
       <div className="ac-list">{events.length === 0 && <div className="ac-empty"><div className="ac-empty__title">Aucun événement sur la période</div></div>}{events.map((event, index) => <div className="ac-row" key={`${event.event_type}-${event.reference_id ?? "none"}-${event.event_time}-${index}`}><div className="ac-row__main"><span className="ac-row__title">{event.description ?? event.event_type}</span><span className="ac-row__meta">{formatDateShort(event.event_time)} · {event.reference_type ?? "sans référence"} · {event.reference_id?.slice(0, 8) ?? "—"}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--neutral">{event.status ?? "—"}</span><strong>{formatFCFA(event.amount)}</strong></div></div>)}</div>
@@ -99,7 +99,7 @@ function FinancialSummary({ overview, shopAccounting, events, reconciliation, of
   </>;
 }
 
-function ShopAccountingPanel({ analytics }: { analytics: ShopAccountingAnalytics }) {
+function ShopAccountingPanel({ analytics, events }: { analytics: ShopAccountingAnalytics; events: FinancialEvent[] }) {
   const totals = analytics.totals;
   const daily = analytics.daily ?? [];
   const maxSales = Math.max(1, ...daily.map((row) => Number(row.gross_sales)));
@@ -136,7 +136,13 @@ function ShopAccountingPanel({ analytics }: { analytics: ShopAccountingAnalytics
       <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><h3 className="ac-section-title">Grand livre par boutique</h3><p className="ac-text-sm">Ventes brutes, commission CTO 80/20 selon la configuration serveur, net vendeur, soldes et retraits.</p></div><span className="ac-badge ac-badge--neutral">{analytics.shops.length} ligne(s)</span></div>
       <div className="ac-table-wrap"><table className="ac-table"><thead><tr><th>Boutique / propriétaire</th><th>Ventes</th><th>Commission</th><th>Net vendeur</th><th>Disponible</th><th>En cours</th><th>Retraits</th></tr></thead><tbody>{analytics.shops.length === 0 ? <tr><td colSpan={7}>Aucune comptabilité boutique sur la période.</td></tr> : analytics.shops.map((shop) => <tr key={shop.shop_id}><td><strong>{shop.shop_name}</strong><br /><span className="ac-text-sm">{shop.owner_name} · {Number(shop.commission_rate).toFixed(2)}% · {shop.paid_order_count} commande(s)</span></td><td>{formatFCFA(shop.gross_sales)}</td><td>{formatFCFA(shop.commission_amount)}</td><td><strong>{formatFCFA(shop.seller_net)}</strong></td><td>{formatFCFA(shop.wallet_available)}</td><td>{formatFCFA(shop.wallet_pending)}</td><td>{formatFCFA(shop.withdrawals_paid)}<br /><span className="ac-text-sm">{formatFCFA(shop.withdrawals_pending)} en attente</span></td></tr>)}</tbody></table></div>
     </div>
+    <CommissionLedger events={events} />
   </>;
+}
+
+function CommissionLedger({ events }: { events: FinancialEvent[] }) {
+  const rows = events.filter((event) => event.event_type === "shop_commission");
+  return <div className="ac-card ac-card--pad ac-mt-16"><div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><h3 className="ac-section-title">Journal des commissions boutique</h3><p className="ac-text-sm">Une ligne par vente confirmée, avec commande de référence et montant réellement enregistré.</p></div><span className="ac-badge ac-badge--success">{rows.length} écriture(s) récente(s)</span></div><div className="ac-table-wrap"><table className="ac-table"><thead><tr><th>Date</th><th>Écriture</th><th>Commande</th><th>Statut</th><th>Commission Alliance</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={5}>Aucune écriture récente. La commission apparaît après la confirmation serveur de la livraison.</td></tr> : rows.map((event, index) => <tr key={`${event.reference_id}-${event.event_time}-${index}`}><td>{formatDateShort(event.event_time)}</td><td>{event.description ?? "Commission vente boutique"}</td><td>{event.reference_id?.slice(0, 8).toUpperCase() ?? "—"}</td><td><span className="ac-badge ac-badge--success">{event.status ?? "recorded"}</span></td><td><strong>{formatFCFA(event.amount)}</strong></td></tr>)}</tbody></table></div></div>;
 }
 
 function CourierPresenceTable({ rows }: { rows: CourierPresenceOverview[] }) {
