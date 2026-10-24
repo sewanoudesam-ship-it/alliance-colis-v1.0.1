@@ -15,13 +15,14 @@ import AdminWithdrawals from "./AdminWithdrawals";
 import LiveTracking from "../tracking/LiveTracking";
 import AdminControlCenter from "./AdminControlCenter";
 import AdminSupport from "./AdminSupport";
+import AdminReferrals from "./AdminReferrals";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
 
-export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support";
+export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -84,6 +85,7 @@ export default function AdminDashboard({ tab }: Props) {
         if (tab === "external_deliveries") setExternalDeliveries(await listAdminDeliveryRequests());
         if (tab === "orders") setOrders(await listAllOrders());
         if (tab === "incidents") setIncidents(await listDeliveryIncidents("open"));
+        if (tab === "referrals") return;
           })();
           await Promise.race([
         request,
@@ -399,6 +401,7 @@ export default function AdminDashboard({ tab }: Props) {
       {!loading && tab === "warehouse" && <WarehouseSettings />}
       {!loading && tab === "withdrawals" && <AdminWithdrawals />}
       {!loading && tab === "support" && <AdminSupport />}
+      {!loading && tab === "referrals" && <AdminReferrals />}
     </div>
   );
 }
