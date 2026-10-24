@@ -429,6 +429,22 @@ export type SupportTicket = {
   created_at: string;
   updated_at: string;
 };
+export type ClaimFinancialCase = {
+  id: string;
+  ticket_id: string;
+  customer_id: string;
+  order_id?: string | null;
+  delivery_id?: string | null;
+  requested_amount: number;
+  approved_amount: number;
+  provider_fee_amount: number;
+  alliance_refund_amount: number;
+  status: "under_review" | "approved_pending_refund" | "partially_approved_pending_refund" | "rejected" | "refunded" | "closed";
+  decision_note?: string | null;
+  decided_at?: string | null;
+  created_at: string;
+  reserve_amount: number;
+};
 export type SupportMessage = {
   id: string;
   ticket_id: string;

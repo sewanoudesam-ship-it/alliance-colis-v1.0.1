@@ -1,5 +1,22 @@
 import { supabase } from "../lib/supabase";
-import type { Review, ReviewType, SupportMessage, SupportTicket, SupportTicketCategory, SupportTicketPriority, SupportTicketStatus } from "../types";
+import type { ClaimFinancialCase, Review, ReviewType, SupportMessage, SupportTicket, SupportTicketCategory, SupportTicketPriority, SupportTicketStatus } from "../types";
+
+export async function listAdminClaimFinancialCases(status?: ClaimFinancialCase["status"]): Promise<ClaimFinancialCase[]> {
+  const { data, error } = await supabase.rpc("admin_list_claim_financial_cases", { p_status: status ?? null });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ClaimFinancialCase[];
+}
+
+export async function decideClaimFinancialCase(input: { claimId: string; decision: "approve" | "partial" | "reject"; approvedAmount: number; providerFeeAmount: number; note: string }): Promise<void> {
+  const { error } = await supabase.rpc("admin_decide_claim", {
+    p_claim_id: input.claimId,
+    p_decision: input.decision,
+    p_approved_amount: input.approvedAmount,
+    p_provider_fee_amount: input.providerFeeAmount,
+    p_note: input.note.trim() || null,
+  });
+  if (error) throw new Error(error.message);
+}
 
 export async function listMySupportTickets(): Promise<SupportTicket[]> {
   const { data, error } = await supabase.from("support_tickets").select("id,user_id,order_id,delivery_id,category,priority,status,subject,description,assigned_admin,resolved_at,created_at,updated_at").order("created_at", { ascending: false }).limit(100);
