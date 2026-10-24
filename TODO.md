@@ -2,10 +2,10 @@
 
 ## Console administrateur professionnelle
 
-- [ ] Remplacer les onglets horizontaux par un shell admin responsive avec bouton hamburger, sections dépliables et sous-rubriques : Vue d’ensemble, Opérations, Catalogue, Comptes et conformité, Finance en lecture contrôlée, Support et Paramètres.
+- [x] Remplacer les onglets horizontaux par un shell admin responsive avec bouton hamburger, sections dépliables et sous-rubriques : Vue d’ensemble, Opérations, Catalogue, Comptes et conformité, Finance en lecture contrôlée, Support et Paramètres.
 - [ ] Conserver les fonctionnalités existantes : KYC, boutiques, produits, utilisateurs, commandes, livraisons, auto-dispatch et assignation manuelle.
 - [ ] Afficher clairement l’état de synchronisation, l’heure du dernier rafraîchissement, les erreurs de chargement et la possibilité de réessayer.
-- [ ] Rafraîchir les données opérationnelles toutes les 30 secondes sans créer de double requête concurrente et sans effacer un état d’action en cours.
+- [x] Rafraîchir les analytics admin toutes les 30 secondes sans créer de double requête concurrente et sans effacer un état d’action en cours.
 - [ ] Afficher uniquement des indicateurs calculés à partir des données réellement chargées et signaler leur périmètre.
 
 ## P0 sécurité et argent
@@ -22,22 +22,24 @@
 
 ## Lot A — Réclamations
 
-- [ ] Valider le schéma réel de `support_tickets`, `support_messages` et `support_history`.
-- [ ] Implémenter les RPC serveur, RLS, notes internes, historique, pièces jointes privées et SLA.
-- [ ] Ajouter l’écran client de création/suivi et la console admin de recherche/affectation/statut.
+- [x] Valider le schéma réel de `support_tickets`, `support_messages` et `support_history`.
+- [x] Implémenter les RPC serveur, RLS, notes internes et historique. Les pièces jointes privées et SLA restent à compléter.
+- [x] Ajouter l’écran client de création/suivi et la console admin de recherche/affectation/statut.
 - [ ] Ne jamais déclencher un remboursement depuis le frontend.
 
 ## Lot B — Avis
 
-- [ ] Valider le modèle de relation produit, boutique, vendeur ou livraison.
-- [ ] Implémenter la preuve d’achat/livraison, l’anti-doublon, le signalement et la modération historisée.
-- [ ] Ajouter les écrans client et la console de modération admin.
+- [x] Valider le modèle de relation produit, boutique, vendeur ou livraison côté base.
+- [x] Implémenter la preuve d’achat/livraison et l’anti-doublon côté RPC. Le signalement et la modération historisée complète restent à compléter.
+- [ ] Ajouter l’écran client après livraison et la console de modération admin.
 
 ## Lot C — Parrainage
 
-- [ ] Obtenir les décisions écrites sur commission acquise, éligibilité, validation admin, annulation source, perte de rôle, plafond, fuseau et clôture.
-- [ ] Concevoir les tables et invariants financiers.
-- [ ] Ne rien appliquer avant validation comptable.
+- [x] Obtenir et verrouiller les décisions écrites sur commission acquise, validation automatique, annulation source, compensation et créance.
+- [x] Concevoir et appliquer en Sandbox les tables et invariants financiers du Lot R0.
+- [ ] Brancher le calcul sur l’événement serveur exact de commission acquise, sans activer de campagne avant recette.
+- [ ] Implémenter les compensations futures, créances et décisions administratives avec tests SQL positifs/négatifs.
+- [ ] Créer une campagne Sandbox de test uniquement après validation du scénario E2E.
 
 ## Exploitation
 
