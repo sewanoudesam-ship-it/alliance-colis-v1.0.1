@@ -1,0 +1,73 @@
+import { supabase } from "../lib/supabase";
+import type { Review, ReviewType, SupportMessage, SupportTicket, SupportTicketCategory, SupportTicketPriority, SupportTicketStatus } from "../types";
+
+export async function listMySupportTickets(): Promise<SupportTicket[]> {
+  const { data, error } = await supabase.from("support_tickets").select("id,user_id,order_id,delivery_id,category,priority,status,subject,description,assigned_admin,resolved_at,created_at,updated_at").order("created_at", { ascending: false }).limit(100);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SupportTicket[];
+}
+
+export async function listSupportMessages(ticketId: string): Promise<SupportMessage[]> {
+  const { data, error } = await supabase.from("support_messages").select("id,ticket_id,sender_id,message,attachment_url,is_internal,created_at").eq("ticket_id", ticketId).order("created_at", { ascending: true }).limit(200);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SupportMessage[];
+}
+
+export async function createSupportTicket(input: { category: SupportTicketCategory; priority: SupportTicketPriority; subject: string; description: string; orderId?: string; deliveryId?: string }): Promise<string> {
+  const { data, error } = await supabase.rpc("create_support_ticket", {
+    p_category: input.category,
+    p_priority: input.priority,
+    p_subject: input.subject,
+    p_description: input.description,
+    p_order_id: input.orderId ?? null,
+    p_delivery_id: input.deliveryId ?? null,
+  });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+export async function sendSupportMessage(ticketId: string, message: string, isInternal = false): Promise<string> {
+  const { data, error } = await supabase.rpc("send_support_message", { p_ticket_id: ticketId, p_message: message, p_is_internal: isInternal });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+export async function listAdminSupportTickets(status?: SupportTicketStatus): Promise<SupportTicket[]> {
+  let query = supabase.from("support_tickets").select("id,user_id,order_id,delivery_id,category,priority,status,subject,description,assigned_admin,resolved_at,created_at,updated_at").order("created_at", { ascending: false }).limit(200);
+  if (status) query = query.eq("status", status);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as SupportTicket[];
+}
+
+export async function updateAdminSupportTicket(ticketId: string, status: SupportTicketStatus, assignedAdmin?: string | null, note?: string): Promise<void> {
+  const { error } = await supabase.rpc("admin_update_support_ticket", { p_ticket_id: ticketId, p_status: status, p_assigned_admin: assignedAdmin ?? null, p_note: note ?? null });
+  if (error) throw new Error(error.message);
+}
+
+export async function createCustomerReview(input: { orderId: string; deliveryId?: string; reviewType: ReviewType; reviewedUserId?: string; shopId?: string; rating: number; comment?: string }): Promise<string> {
+  const { data, error } = await supabase.rpc("create_customer_review", {
+    p_order_id: input.orderId,
+    p_delivery_id: input.deliveryId ?? null,
+    p_review_type: input.reviewType,
+    p_reviewed_user_id: input.reviewedUserId ?? null,
+    p_shop_id: input.shopId ?? null,
+    p_rating: input.rating,
+    p_comment: input.comment?.trim() || null,
+  });
+  if (error) throw new Error(error.message);
+  return data as string;
+}
+
+export async function listVisibleReviews(shopId?: string): Promise<Review[]> {
+  let query = supabase.from("reviews").select("id,reviewer_id,reviewed_user_id,shop_id,order_id,delivery_id,review_type,rating,comment,is_visible,created_at,updated_at").eq("is_visible", true).order("created_at", { ascending: false }).limit(100);
+  if (shopId) query = query.eq("shop_id", shopId);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Review[];
+}
+
+export async function setReviewVisibility(reviewId: string, visible: boolean): Promise<void> {
+  const { error } = await supabase.rpc("admin_set_review_visibility", { p_review_id: reviewId, p_is_visible: visible });
+  if (error) throw new Error(error.message);
+}

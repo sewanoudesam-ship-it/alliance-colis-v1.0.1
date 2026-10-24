@@ -2,7 +2,7 @@
 
 ## Décisions d’implémentation
 
-La feuille de route du 23 octobre 2026 reste la référence. Le projet est NO-GO pour l’argent réel tant que la certification FeexPay, les scénarios L1/L2/L3, le pilote Android GPS/dispatch, les mesures PWA et les runbooks de rollback ne sont pas prouvés.
+La feuille de route du 23 octobre 2026 reste la référence. Le développement et les tests avec l’argent fictif FeexPay Sandbox sont autorisés et doivent avancer. Le statut NO-GO concerne uniquement l’ouverture de l’argent réel Live tant que la certification FeexPay, les scénarios L1/L2/L3, le pilote Android GPS/dispatch, les mesures PWA et les runbooks de rollback ne sont pas prouvés.
 
 Les travaux sont séparés en lots indépendants :
 
@@ -38,4 +38,4 @@ Les travaux sont séparés en lots indépendants :
 - Aucun changement direct non versionné sur les données métier.
 - Aucun nouveau privilège API large.
 - Aucun écran ne doit afficher une métrique calculée à partir d’un échantillon sans le signaler.
-- Les lots financiers et le parrainage restent désactivés tant que les critères de sortie ne sont pas prouvés.
+- Les lots financiers peuvent être développés et testés en Sandbox ; leur activation Live reste séparée et bloquée tant que les critères de sortie ne sont pas prouvés.

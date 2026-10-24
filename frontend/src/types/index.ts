@@ -411,6 +411,49 @@ export type DeliveryIncident = {
   deliveries?: Pick<Delivery, "order_id" | "status" | "delivery_address" | "delivery_mode"> | null;
 };
 
+export type SupportTicketCategory = "order_problem" | "delivery_problem" | "payment_problem" | "product_problem" | "refund_request" | "account_problem" | "other";
+export type SupportTicketPriority = "low" | "normal" | "high" | "urgent";
+export type SupportTicketStatus = "open" | "processing" | "resolved" | "closed";
+export type SupportTicket = {
+  id: string;
+  user_id: string;
+  order_id?: string | null;
+  delivery_id?: string | null;
+  category: SupportTicketCategory;
+  priority: SupportTicketPriority;
+  status: SupportTicketStatus;
+  subject: string;
+  description: string;
+  assigned_admin?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type SupportMessage = {
+  id: string;
+  ticket_id: string;
+  sender_id: string;
+  message: string;
+  attachment_url?: string | null;
+  is_internal: boolean;
+  created_at: string;
+};
+export type ReviewType = "seller" | "courier" | "shop";
+export type Review = {
+  id: string;
+  reviewer_id: string;
+  reviewed_user_id?: string | null;
+  shop_id?: string | null;
+  order_id?: string | null;
+  delivery_id?: string | null;
+  review_type: ReviewType;
+  rating: number;
+  comment?: string | null;
+  is_visible: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Warehouse = {
   id: string;
   name: string;
