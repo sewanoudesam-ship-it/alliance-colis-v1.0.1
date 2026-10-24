@@ -277,7 +277,7 @@ export default function SellerDashboard({ userId }: Props) {
             const itemRows = itemFulfillments.filter((item) => item.order_id === o.id && item.shop_id === shop.id);
             return <div key={o.id} className="ac-card ac-card--pad">
               <div className="ac-flex ac-justify-between ac-items-center ac-mb-8">
-                <div><span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · {formatFCFA(o.total_amount)}</span></div>
+                <div><span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · Articles de votre boutique uniquement</span></div>
                 <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[o.status]}</span>
               </div>
               <div className="ac-list">
