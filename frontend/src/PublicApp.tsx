@@ -14,6 +14,7 @@ import PaymentReturn from "./components/customer/PaymentReturn";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
+import ReferralPanel from "./components/customer/ReferralPanel";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { TabType } from "./types";
@@ -65,6 +66,7 @@ export default function PublicApp() {
   const [kycOverview, setKycOverview] = useState<KycOverview | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [section, setSection] = useState<string | undefined>(initialNavigation.section);
+  const [referralCode] = useState(() => new URLSearchParams(window.location.search).get("ref") ?? "");
 
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
@@ -202,6 +204,7 @@ export default function PublicApp() {
           onOpenTerms={() => { setMenuOpen(false); setLegalView("terms"); }}
           onOpenPrivacy={() => { setMenuOpen(false); setLegalView("privacy"); }}
           onOpenSupport={() => { setMenuOpen(false); navigateWithParams({ workspace: "customer", tab: "home", section: "support", order_id: undefined }); setSection("support"); }}
+          onOpenReferral={() => { setMenuOpen(false); navigateWithParams({ workspace: "customer", tab: "home", section: "referral", order_id: undefined }); setSection("referral"); }}
         />
       )}
 
@@ -229,6 +232,8 @@ export default function PublicApp() {
           </Suspense>
         ) : section === "support" ? (
           <CustomerSupport />
+        ) : section === "referral" ? (
+          <ReferralPanel initialCode={referralCode} />
         ) : profile ? (
           <RoleRouter
             profile={profile}

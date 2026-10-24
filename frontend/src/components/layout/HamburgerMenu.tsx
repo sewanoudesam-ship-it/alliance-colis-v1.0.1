@@ -18,9 +18,10 @@ type Props = {
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
   onOpenSupport: () => void;
+  onOpenReferral: () => void;
 };
 
-export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onOpenCustomerSpace, onOpenProfessionalSpace, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy, onOpenSupport }: Props) {
+export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onOpenCustomerSpace, onOpenProfessionalSpace, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy, onOpenSupport, onOpenReferral }: Props) {
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
@@ -114,6 +115,7 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
         )}
 
         <p className="ac-drawer__section-label">Informations légales</p>
+        <button className="ac-drawer__item" onClick={onOpenReferral}>◇ Parrainage et bonus</button>
         <button className="ac-drawer__item" onClick={onOpenSupport}>💬 Support et réclamations</button>
         <button className="ac-drawer__item" onClick={onOpenTerms}>📄 Conditions d'utilisation</button>
         <button className="ac-drawer__item" onClick={onOpenPrivacy}>🔒 Politique de confidentialité</button>
