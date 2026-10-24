@@ -320,7 +320,7 @@ export default function CourierDashboard({ userId }: Props) {
   }
 
   return (
-    <div>
+    <div className="ac-professional-dashboard ac-professional-dashboard--courier">
       <h1 className="ac-page-title">Espace coursier</h1>
       <p className="ac-page-subtitle">Vos missions assignées par Alliance Colis.</p>
 

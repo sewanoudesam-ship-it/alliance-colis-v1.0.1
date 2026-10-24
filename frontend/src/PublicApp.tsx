@@ -165,7 +165,7 @@ export default function PublicApp() {
   }
 
   return (
-    <div className="ac-app">
+    <div className="ac-app ac-customer-app">
       <header className="ac-header ac-header--public">
         <div className="ac-header__bar">
           <button
@@ -290,7 +290,7 @@ export default function PublicApp() {
 
 function PublicMarketplace({ onRequestAuth }: { onRequestAuth: () => void }) {
   return (
-    <div className="ac-app ac-public-marketplace">
+    <div className="ac-app ac-public-marketplace ac-customer-app">
       <header className="ac-header ac-header--public">
         <div className="ac-header__bar">
           <div className="ac-header__brand">

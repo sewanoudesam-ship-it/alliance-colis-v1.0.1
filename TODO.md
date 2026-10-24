@@ -1,5 +1,18 @@
 # TODO — Alliance Colis V1/V1.1
 
+## Design premium livré
+
+- [x] Le client, le coursier, le vendeur/livreur et l’administration partagent une direction visuelle premium cohérente, sans modifier leurs flux métier.
+- [x] Les boutons primaires, secondaires, danger, ghost, petits formats, états hover, pressé, disabled et focus sont visuellement hiérarchisés et accessibles.
+- [x] Les cartes, listes, KPI, badges et formulaires ont des surfaces, espacements, bordures et ombres cohérents sur mobile et desktop.
+- [x] Les dashboards client, coursier, vendeur/livreur et admin disposent d’une enveloppe visuelle de rôle adaptée.
+- [x] La navigation admin desktop conserve sa sidebar et la navigation mobile conserve son drawer sans duplication métier.
+- [x] Le sticker animé de succès paiement reste visible et conserve le respect de `prefers-reduced-motion`.
+- [x] Les responsive breakpoints restent utilisables sur téléphone, tablette et grand écran.
+- [x] Le lint frontend passe.
+- [x] Le build frontend de production passe.
+- [ ] Le déploiement Cloudflare/production doit être vérifié visuellement après publication du commit `master`.
+
 ## Console administrateur professionnelle
 
 - [x] Remplacer les onglets horizontaux par un shell admin responsive avec bouton hamburger, sections dépliables et sous-rubriques : Vue d’ensemble, Opérations, Catalogue, Comptes et conformité, Finance en lecture contrôlée, Support et Paramètres.

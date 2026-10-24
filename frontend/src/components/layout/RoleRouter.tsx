@@ -70,7 +70,7 @@ function CustomerHome({ profile, onOpenMarketplace }: { profile: Profile; onOpen
   }, []);
 
   return (
-    <div className="ac-home">
+    <div className="ac-home ac-customer-dashboard">
       <section className="ac-home__hero" aria-labelledby="home-title">
         <div className="ac-home__location"><span aria-hidden="true">⌖</span> Abidjan, Côte d'Ivoire</div>
         <h1 id="home-title" className="ac-home__title">

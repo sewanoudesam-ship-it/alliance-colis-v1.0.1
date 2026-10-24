@@ -92,8 +92,8 @@ export default function AdminApp() {
   }
 
   return (
-    <div className="ac-app">
-      <header className="ac-header" style={{ background: "#0F0B1C" }}>
+    <div className="ac-app ac-admin-app">
+      <header className="ac-header ac-header--admin" style={{ background: "#0F0B1C" }}>
         <div className="ac-header__bar">
           <div className="ac-header__brand">
             <img src={logo} alt="Alliance Colis" width={28} height={28} />

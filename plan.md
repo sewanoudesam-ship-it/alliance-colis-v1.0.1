@@ -1,50 +1,74 @@
-# Plan — Alliance Colis V1/V1.1
+# Plan — Alliance Colis V1/V1.1 et refonte design premium
 
-## Décisions d’implémentation
+## Référence produit et contraintes
 
 La feuille de route du 23 octobre 2026 reste la référence. Le développement et les tests avec l’argent fictif FeexPay Sandbox sont autorisés et doivent avancer. Le statut NO-GO concerne uniquement l’ouverture de l’argent réel Live tant que la certification FeexPay, les scénarios L1/L2/L3, le pilote Android GPS/dispatch, les mesures PWA et les runbooks de rollback ne sont pas prouvés.
 
-Les travaux sont séparés en lots indépendants :
+Les lots métier restent indépendants : sécurité et cohérence P0, console admin et opérations P1, observabilité P1, réclamations Lot A, avis Lot B et parrainage Lot C. Aucun changement design ne doit modifier les services Supabase, les statuts métier, les appels FeexPay/Mapbox, les RLS ou les règles financières.
 
-1. **P0 sécurité et cohérence** : conserver les privilèges de devis Mapbox déjà corrigés, auditer les ACL et ne pas toucher aux secrets ni aux workflows financiers sans preuve.
-2. **P1 opérations** : rendre la console administrateur exploitable pour contrôler KYC, boutiques, produits, utilisateurs, commandes, livraisons, dispatch et blocages logistiques.
-3. **P1 observabilité** : ajouter un rafraîchissement automatique contrôlé toutes les 30 secondes, l’heure de dernière synchronisation et des messages d’erreur explicites, sans inventer de métriques non disponibles.
-4. **P2 Lot A** : implémenter réclamations et service client uniquement après validation des tables, RLS et workflow de statuts existants.
-5. **P2 Lot B** : le socle avis et la modération serveur sont fondés ; l’écran client après livraison et la console de modération complète restent à finaliser.
-6. **P2 Lot C** : les décisions comptables sont validées et le Lot R0 de fondation du parrainage est appliqué en Sandbox ; aucune campagne ni rémunération n’est active.
+## État métier déjà livré au 24 octobre 2026
 
-## Design admin retenu
+- La console admin avec navigation responsive, rubriques dépliables, analytics et shell opérationnel est fusionnée dans `master`.
+- Le support et les avis disposent d’une base serveur, de RLS, de RPC et d’écrans dédiés selon les lots déjà fusionnés.
+- La fondation du parrainage R0 est présente en Sandbox, sans campagne active et sans bonus versé.
+- Les recettes Android GPS/dispatch, les scénarios FeexPay Sandbox, l’écran Avis après livraison, l’activation contrôlée d’une campagne et les tests de compensation restent à exécuter.
 
-- **Mouvement** : console d’opérations logistiques professionnelle, dense mais lisible, inspirée des back-offices de paiement et de dispatch ; pas de gros boutons décoratifs.
-- **Principes** : hiérarchie claire, actions dangereuses séparées, état réel toujours visible, priorité aux blocages et à la traçabilité.
-- **Palette** : indigo nuit pour la navigation et la confiance, ivoire pour la surface de travail, orange Alliance Colis pour les actions principales, rouge réservé aux actions irréversibles.
-- **Layout** : shell admin pleine largeur avec barre supérieure compacte, menu hamburger latéral dépliable, sections et sous-sections repliables, contenu principal responsive.
-- **Signature** : badges d’état, compteurs de file, barre de dernière synchronisation et panneaux opérationnels compacts.
-- **Interaction** : les rubriques se déplient sans perdre l’onglet actif ; les actions de mutation restent confirmables et non ambiguës ; le rafraîchissement automatique est visible et suspendable en cas d’erreur.
-- **Animation** : transitions courtes uniquement pour le drawer et les panneaux ; respect de `prefers-reduced-motion`.
-- **Typographie** : Space Grotesk pour les titres et Inter pour les données et contrôles.
+## Direction design retenue : Premium logistics editorial
 
-## État livré au 24 octobre 2026
+### Trois pistes évaluées
 
-- **PR #71 — Console admin** : navigation avec hamburger, rubriques dépliables, rafraîchissement analytics à 30 secondes et shell opérationnel fusionnés dans `master`.
-- **PR #72 — Support/Avis** : tickets, messages, historique, notes internes protégées, RLS, RPC et écran Support client/admin fusionnés dans `master`.
-- **PR #73 — Parrainage R0** : campagnes, relations, ledger append-only, événements, créances, anomalies, règles 2 %/5 filleuls/idempotence et RPC sécurisées fusionnés dans `master` et appliqués dans Supabase Sandbox.
-- **Aucune campagne active et aucun bonus** : la fondation financière est inactive par défaut et aucun wallet n’a été modifié.
-- **Tests réels encore nécessaires** : recettes Android GPS/dispatch, scénarios FeexPay Sandbox, écran Avis après livraison, activation contrôlée d’une campagne de parrainage et tests de compensation.
+- **Premium logistics editorial** — probabilité 0,07 : cockpit opérationnel inspiré des maisons de livraison premium, avec ivoire chaud, encre nuit, orange signature et données très lisibles.
+- **Neo-commerce radiant** — probabilité 0,04 : interface plus lumineuse, plus colorée, centrée sur la marketplace et les cartes produits.
+- **Quiet glass operations** — probabilité 0,08 : surfaces translucides, bleu froid et ambiance SaaS plus neutre.
 
-## Structure
+La direction retenue est **Premium logistics editorial**.
+
+### Design Movement
+
+Un croisement entre l’éditorial premium, le design de cockpit logistique et les codes de signalétique postale contemporaine : peu d’effets décoratifs, beaucoup de hiérarchie, des actions évidentes et une identité orange/noir immédiatement reconnaissable.
+
+### Principes
+
+1. **Clarté opérationnelle** : une action primaire par bloc, statuts lisibles, informations secondaires atténuées.
+2. **Densité maîtrisée** : plus d’air dans les dashboards, cartes structurées et meilleure lecture desktop sans perdre le mobile.
+3. **Confiance** : paiements, livraison, GPS et wallet affichés comme des signaux fiables, jamais comme des décorations.
+4. **Signature locale** : orange Alliance Colis, motif diagonal discret et micro-détails inspirés de l’étiquette colis.
+
+### Palette, layout et composants
+
+L’ivoire est la toile de fond chaleureuse. L’encre nuit porte la navigation et les décisions importantes. L’orange `#F06A18` est la couleur propriétaire des actions et de la progression. Le vert menthe confirme les événements réussis ; le bleu est réservé à l’information et au GPS.
+
+Les espaces professionnels adoptent un workspace en deux niveaux : barre d’identité compacte, puis sections organisées en cartes et rails horizontaux. L’admin conserve sa sidebar desktop et son drawer mobile. Client, vendeur et coursier utilisent des onglets segmentés et des blocs d’action empilés sur mobile.
+
+Les signatures visuelles sont un halo orange léger autour des surfaces actives, des badges avec point lumineux, des boutons avec profondeur courte et une bande diagonale Alliance Colis réservée aux headers et confirmations.
+
+### Interaction et animation
+
+Chaque interaction donne un retour tactile : survol discret, pression courte, loading visible et focus accessible. Transitions de 160–240 ms sur transform, opacity, border-color et box-shadow. Les succès conservent le sticker animé existant. Toutes les animations respectent `prefers-reduced-motion`.
+
+### Typographie et voix
+
+Space Grotesk est utilisé pour les titres et chiffres ; Inter pour les données et contrôles. Les CTA restent directs : « Lancer la livraison », « Confirmer la préparation », « Voir le suivi ». Les microcopies sont sobres : « Tout est prêt pour la prochaine étape. » et « Votre position est synchronisée. »
+
+## Implémentation design
+
+- `frontend/src/index.css` porte le système de design premium global : couleurs, surfaces, boutons, badges, formulaires, cartes, listes, onglets et responsive.
+- `frontend/src/AdminApp.tsx`, `frontend/src/PublicApp.tsx`, `frontend/src/components/layout/RoleRouter.tsx`, `frontend/src/components/courier/CourierDashboard.tsx` et `frontend/src/components/seller/SellerDashboard.tsx` portent uniquement des enveloppes CSS de rôle.
+- Aucun service métier ni aucune mutation financière n’est dupliqué dans le frontend.
+- Le lint et le build frontend doivent rester verts avant chaque publication.
+
+## Structure métier
 
 - `frontend/src/AdminApp.tsx` : protection admin et shell global.
-- `frontend/src/components/admin/AdminDashboard.tsx` : orchestration des données et des actions métier.
-- `frontend/src/components/admin/AdminNavigation.tsx` : navigation latérale, sections et sélection d’onglet.
-- `frontend/src/components/admin/AdminOverview.tsx` : indicateurs et file opérationnelle.
+- `frontend/src/components/admin/AdminDashboard.tsx` : orchestration des données et actions métier.
+- `frontend/src/components/admin/AdminNavigation.tsx` et `AdminOverview.tsx` : navigation et indicateurs admin.
 - `frontend/src/services/` : appels Supabase et RPC existants, sans logique financière côté navigateur.
 - `supabase/migrations/` : DDL, ACL et RLS versionnés avant consommation frontend.
 
-## Contraintes
+## Contraintes de sécurité et de livraison
 
 - Aucun changement direct non versionné sur les données métier.
 - Aucun nouveau privilège API large.
-- Aucun écran ne doit afficher une métrique calculée à partir d’un échantillon sans le signaler.
+- Aucune métrique calculée à partir d’un échantillon sans le signaler.
 - Les lots financiers peuvent être développés et testés en Sandbox ; leur activation Live reste séparée et bloquée tant que les critères de sortie ne sont pas prouvés.
 - Toute activation financière ultérieure doit être précédée d’une recette Sandbox, d’une vérification des écritures append-only et d’un plan de rollback documenté.

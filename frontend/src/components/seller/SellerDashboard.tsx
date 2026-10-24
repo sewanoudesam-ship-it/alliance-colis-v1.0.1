@@ -183,7 +183,7 @@ export default function SellerDashboard({ userId }: Props) {
   }
 
   return (
-    <div>
+    <div className="ac-professional-dashboard ac-professional-dashboard--seller">
       <h1 className="ac-page-title">{shop.name}</h1>
       <p className="ac-page-subtitle ac-flex ac-items-center ac-gap-8">
         Statut boutique :{" "}
