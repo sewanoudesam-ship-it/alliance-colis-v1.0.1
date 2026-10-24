@@ -17,9 +17,10 @@ type Props = {
   onProfileUpdated: () => void;
   onOpenTerms: () => void;
   onOpenPrivacy: () => void;
+  onOpenSupport: () => void;
 };
 
-export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onOpenCustomerSpace, onOpenProfessionalSpace, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy }: Props) {
+export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onOpenCustomerSpace, onOpenProfessionalSpace, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy, onOpenSupport }: Props) {
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
@@ -113,6 +114,7 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
         )}
 
         <p className="ac-drawer__section-label">Informations légales</p>
+        <button className="ac-drawer__item" onClick={onOpenSupport}>💬 Support et réclamations</button>
         <button className="ac-drawer__item" onClick={onOpenTerms}>📄 Conditions d'utilisation</button>
         <button className="ac-drawer__item" onClick={onOpenPrivacy}>🔒 Politique de confidentialité</button>
         <a className="ac-drawer__item" href="mailto:contact@alliancecolis.com">✉️ Contacter le service client</a>

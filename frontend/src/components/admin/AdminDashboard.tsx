@@ -14,13 +14,14 @@ import AdminAnalytics from "./AdminAnalytics";
 import AdminWithdrawals from "./AdminWithdrawals";
 import LiveTracking from "../tracking/LiveTracking";
 import AdminControlCenter from "./AdminControlCenter";
+import AdminSupport from "./AdminSupport";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
 
-export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals";
+export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -397,6 +398,7 @@ export default function AdminDashboard({ tab }: Props) {
 
       {!loading && tab === "warehouse" && <WarehouseSettings />}
       {!loading && tab === "withdrawals" && <AdminWithdrawals />}
+      {!loading && tab === "support" && <AdminSupport />}
     </div>
   );
 }

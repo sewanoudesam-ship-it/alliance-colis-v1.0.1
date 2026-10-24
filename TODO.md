@@ -12,7 +12,7 @@
 
 - [ ] Certifier FeexPay Payin Sandbox pour succès, refus, annulation, timeout, webhook rejoué, montant incohérent, référence absente et fulfillment unique.
 - [ ] Certifier FeexPay Payout Sandbox avec secret webhook, rejet sans secret, idempotence, reversal et rapprochement wallet.
-- [ ] Maintenir le statut NO-GO tant que les preuves E2E ne sont pas disponibles.
+- [ ] Maintenir le statut NO-GO uniquement pour l’argent réel Live tant que les preuves E2E et le pilote contrôlé ne sont pas disponibles.
 
 ## P1 opérations GPS et dispatch
 

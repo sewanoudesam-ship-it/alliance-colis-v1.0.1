@@ -13,6 +13,7 @@ import InstallBanner from "./components/layout/InstallBanner";
 import PaymentReturn from "./components/customer/PaymentReturn";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
+import CustomerSupport from "./components/customer/CustomerSupport";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { TabType } from "./types";
@@ -43,6 +44,7 @@ function readPublicNavigation() {
     trackingOrderId: params.get("order_id") ?? undefined,
     marketSearch: params.get("q") ?? "",
     marketShopId: params.get("shop_id") ?? undefined,
+    section: params.get("section") ?? undefined,
   };
 }
 export default function PublicApp() {
@@ -62,6 +64,7 @@ export default function PublicApp() {
   const [kycTarget, setKycTarget] = useState<"seller" | "courier" | null>(null);
   const [kycOverview, setKycOverview] = useState<KycOverview | null>(null);
   const [showAuth, setShowAuth] = useState(false);
+  const [section, setSection] = useState<string | undefined>(initialNavigation.section);
 
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
@@ -74,6 +77,7 @@ export default function PublicApp() {
     setTrackingOrderId(next.trackingOrderId);
     setMarketSearch(next.marketSearch);
     setMarketShopId(next.marketShopId);
+    setSection(next.section);
   }), []);
 
   useEffect(() => {
@@ -197,6 +201,7 @@ export default function PublicApp() {
           onProfileUpdated={refreshProfile}
           onOpenTerms={() => { setMenuOpen(false); setLegalView("terms"); }}
           onOpenPrivacy={() => { setMenuOpen(false); setLegalView("privacy"); }}
+          onOpenSupport={() => { setMenuOpen(false); navigateWithParams({ workspace: "customer", tab: "home", section: "support", order_id: undefined }); setSection("support"); }}
         />
       )}
 
@@ -222,6 +227,8 @@ export default function PublicApp() {
               }}
             />
           </Suspense>
+        ) : section === "support" ? (
+          <CustomerSupport />
         ) : profile ? (
           <RoleRouter
             profile={profile}
@@ -259,7 +266,7 @@ export default function PublicApp() {
               key={t.id}
               className={`ac-tabbar__item ${tab === t.id ? "active" : ""}`}
               onClick={() => {
-                navigateWithParams({ workspace: "customer", tab: t.id, order_id: t.id === "tracking" ? trackingOrderId : undefined, q: t.id === "market" ? marketSearch || undefined : undefined, shop_id: t.id === "market" ? marketShopId : undefined });
+                navigateWithParams({ workspace: "customer", tab: t.id, section: undefined, order_id: t.id === "tracking" ? trackingOrderId : undefined, q: t.id === "market" ? marketSearch || undefined : undefined, shop_id: t.id === "market" ? marketShopId : undefined });
               }}
             >
               <span className="ac-tabbar__icon">{t.icon}</span>
