@@ -124,8 +124,8 @@ export async function fetchVerifiedProviderStatus(
 export function normalizeCIPayoutPhone(value: unknown): string | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const digits = String(value).replace(/\D/g, "");
-  if (/^225(01|05|07)[0-9]{8}$/.test(digits)) return digits;
-  if (/^(01|05|07)[0-9]{8}$/.test(digits)) return `225${digits}`;
+  if (/^22501[0-9]{8}$/.test(digits)) return digits;
+  if (/^01[0-9]{8}$/.test(digits)) return `225${digits}`;
   return null;
 }
 
@@ -139,7 +139,7 @@ export async function fetchVerifiedPayoutStatus(
   reference: string,
   expectedAmount: number,
   expectedPhone: string,
-  expectedCallbackInfo?: string,
+  expectedCallbackInfo: string,
 ): Promise<ProviderPayoutStatusCheck> {
   let response: Response;
   try {
@@ -185,10 +185,9 @@ export async function fetchVerifiedPayoutStatus(
     return { valid: false, reason: "provider_phone_mismatch" };
   }
   if (
-    expectedCallbackInfo && snapshot.callback_info !== undefined &&
-    snapshot.callback_info !== null &&
-    (typeof snapshot.callback_info !== "string" ||
-      snapshot.callback_info !== expectedCallbackInfo)
+    !expectedCallbackInfo ||
+    typeof snapshot.callback_info !== "string" ||
+    snapshot.callback_info !== expectedCallbackInfo
   ) {
     return { valid: false, reason: "provider_callback_mismatch" };
   }
