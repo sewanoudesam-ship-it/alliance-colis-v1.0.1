@@ -15,9 +15,10 @@ import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
 import ReferralPanel from "./components/customer/ReferralPanel";
+import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
-import { getPrimaryRole, type TabType } from "./types";
+import type { TabType } from "./types";
 import logo from "./assets/logo.webp";
 
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
@@ -48,10 +49,21 @@ function readPublicNavigation() {
     section: params.get("section") ?? undefined,
   };
 }
+
+function formatReferralWindowTime(value: string) {
+  return new Intl.DateTimeFormat("fr-FR", {
+    timeZone: "Africa/Abidjan",
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
 export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
+  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "customer" || role === "seller" || role === "courier"));
+  const { campaignWindow: referralCampaignWindow, resolved: referralWindowResolved } = useReferralCampaignWindow(userId, referralEligible);
 
   const initialNavigation = readPublicNavigation();
   const [tab, setTab] = useState<TabType>(initialNavigation.tab);
@@ -111,6 +123,20 @@ export default function PublicApp() {
     }
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
   }
+
+  function openReferral() {
+    const professional = profile?.roles.some((role) => role === "seller" || role === "courier") ?? false;
+    navigateWithParams({ workspace: professional ? "professional" : "customer", tab: "home", section: "referral", order_id: undefined });
+    setSection("referral");
+    setMenuOpen(false);
+  }
+
+  useEffect(() => {
+    if (!referralWindowResolved || section !== "referral" || !profile) return;
+    if (referralEligible && referralCampaignWindow) return;
+    const professional = profile.roles.some((role) => role === "seller" || role === "courier");
+    navigateWithParams({ workspace: professional ? "professional" : "customer", section: undefined }, "replace");
+  }, [profile, referralCampaignWindow, referralEligible, referralWindowResolved, section]);
 
   function clearPaymentReturnParams() {
     navigateWithParams({ payment_return: undefined, payment_cancelled: undefined, order_id: undefined }, "replace");
@@ -204,11 +230,24 @@ export default function PublicApp() {
           onOpenTerms={() => { setMenuOpen(false); setLegalView("terms"); }}
           onOpenPrivacy={() => { setMenuOpen(false); setLegalView("privacy"); }}
           onOpenSupport={() => { setMenuOpen(false); navigateWithParams({ workspace: "customer", tab: "home", section: "support", order_id: undefined }); setSection("support"); }}
-          onOpenReferral={() => { setMenuOpen(false); navigateWithParams({ workspace: "customer", tab: "home", section: "referral", order_id: undefined }); setSection("referral"); }}
+          onOpenReferral={openReferral}
+          referralAvailable={Boolean(referralCampaignWindow)}
         />
       )}
 
       <main className="ac-main">
+        {referralCampaignWindow && profile && referralEligible && workspace === "professional" && section !== "referral" && !isPaymentReturn && !isPaymentCancelled && profile.roles.some((role) => role === "seller" || role === "courier") && (
+          <section className="ac-card ac-card--pad ac-mb-8" aria-label="Programme de parrainage">
+            <p className="ac-eyebrow">{referralCampaignWindow.is_open ? "Programme de parrainage actif" : "Programme de parrainage programmé"}</p>
+            <h2 className="ac-section-title">{referralCampaignWindow.campaign_name}</h2>
+            <p className="ac-text-sm">{referralCampaignWindow.is_open
+              ? `Le programme est ouvert jusqu’au ${formatReferralWindowTime(referralCampaignWindow.closes_at)}.`
+              : `Ouverture le ${formatReferralWindowTime(referralCampaignWindow.starts_at)} · fin le ${formatReferralWindowTime(referralCampaignWindow.closes_at)}.`}</p>
+            <button className="ac-btn ac-btn--primary ac-mt-8" type="button" onClick={openReferral}>
+              {referralCampaignWindow.is_open ? "Accéder au parrainage" : "Voir le programme"}
+            </button>
+          </section>
+        )}
         {isPaymentReturn || isPaymentCancelled ? (
           <PaymentReturn
             userId={user.id}
@@ -232,8 +271,10 @@ export default function PublicApp() {
           </Suspense>
         ) : section === "support" ? (
           <CustomerSupport />
-        ) : section === "referral" && profile && getPrimaryRole(profile) === "customer" ? (
-          <ReferralPanel initialCode={referralCode} />
+        ) : section === "referral" && profile && referralEligible && !referralWindowResolved ? (
+          <DeferredScreen label="Vérification de la programmation du parrainage…" />
+        ) : section === "referral" && profile && referralEligible && referralCampaignWindow ? (
+          <ReferralPanel initialCode={referralCode} programWindow={referralCampaignWindow} canRegisterCode={profile.roles.includes("customer")} />
         ) : profile ? (
           <RoleRouter
             profile={profile}
