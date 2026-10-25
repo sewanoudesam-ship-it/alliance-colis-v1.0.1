@@ -93,3 +93,7 @@ Le calcul financier reste exclusivement serveur : bonus fixe de 2 %, plafond de 
 ## Règles complémentaires R3 — création unique et activation différée
 
 La création d’une campagne produit d’abord une campagne unique en statut `draft`. Le système refuse une seconde campagne ouverte (`draft` ou `active`) tant que la précédente n’est pas clôturée. L’administration ne peut activer la campagne qu’avec l’action dédiée « Activer », lorsque sa date de début est encore future selon l’horloge PostgreSQL. L’activation conserve exactement le code, le nom et les fenêtres temporelles déjà enregistrés ; elle ne recrée pas une campagne et ne modifie aucun montant financier. Une campagne dont la date de début est dépassée ne présente pas d’action d’activation et doit être archivée ou corrigée selon le workflow d’administration.
+
+## Notifications partenaires — lot R4
+
+L’activation serveur d’une campagne déclenche une notification in-app `system` ciblée vers les profils actifs portant le rôle `seller` ou `courier`. La notification utilise `reference_type = referral_campaign` et l’identifiant de la campagne pour assurer l’idempotence. Le système réutilise le realtime et le push Web déjà branchés sur la table `notifications`. Cette information n’ajoute aucune entrée de menu ni aucun accès au programme pour les vendeurs et coursiers, conformément au cloisonnement de la fonctionnalité.

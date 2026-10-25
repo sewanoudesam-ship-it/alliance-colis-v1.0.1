@@ -87,3 +87,9 @@
 - [ ] L’activation est exécutée par un RPC serveur qui vérifie l’administration, la date future selon `now()` et l’absence d’une autre campagne ouverte.
 - [ ] L’activation ne recrée pas la campagne et ne modifie ni son code, ni son nom, ni ses dates, ni les règles financières.
 - [ ] Une campagne dont la date de début est passée ne peut pas être activée ; elle peut être archivée/clôturée sans supprimer son historique.
+
+## Lot R4 — notifications de lancement
+
+- [ ] Lorsqu’un administrateur active une campagne, une notification in-app est créée automatiquement pour chaque vendeur et coursier actif.
+- [ ] La notification réutilise le canal realtime et le push Web existants ; elle ne donne pas accès à une section de parrainage aux vendeurs/coursiers.
+- [ ] La notification est idempotente par utilisateur et campagne et ne doit pas être dupliquée lors d’une nouvelle tentative technique.
