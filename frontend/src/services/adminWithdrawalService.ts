@@ -15,10 +15,16 @@ export type AdminWithdrawal = {
   processed_at: string | null;
   provider_reference: string | null;
   rejection_reason: string | null;
+  attempt_id: string | null;
+  attempt_status: "processing" | "successful" | "failed" | "reconciliation_pending" | null;
+  attempt_last_error: string | null;
+  attempt_created_at: string | null;
 };
 
+export type PayoutMode = "launch" | "reconcile";
+
 export async function listAdminWithdrawals(status = "all"): Promise<AdminWithdrawal[]> {
-  const { data, error } = await supabase.rpc("list_admin_wallet_withdrawals", { p_status: status });
+  const { data, error } = await supabase.rpc("list_admin_wallet_withdrawals_v2", { p_status: status });
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount ?? 0) })) as AdminWithdrawal[];
 }
@@ -55,6 +61,8 @@ async function edgeErrorMessage(error: unknown): Promise<string> {
 
 export async function launchFeexPayPayout(
   requestId: string,
+  mode: PayoutMode = "launch",
+  providerReference?: string,
 ): Promise<{ ok: boolean; error?: string; status?: string }> {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   const accessToken = sessionData.session?.access_token;
@@ -63,7 +71,11 @@ export async function launchFeexPayPayout(
   }
 
   const { data, error } = await supabase.functions.invoke("feexpay-create-payout", {
-    body: { request_id: requestId },
+    body: {
+      request_id: requestId,
+      mode,
+      ...(providerReference?.trim() ? { provider_reference: providerReference.trim() } : {}),
+    },
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (error) return { ok: false, error: await edgeErrorMessage(error) };

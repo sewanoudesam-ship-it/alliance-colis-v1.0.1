@@ -191,6 +191,14 @@ Deno.test("normalise les numéros de bénéficiaire Moov CI au format FeexPay", 
     toFeexPayCIPayoutPhone("0212345678") === null,
     "unsupported prefixes must never be sent to FeexPay",
   );
+  assert(
+    toFeexPayCIPayoutPhone("0500000000") === null,
+    "an MTN-prefixed number must never be sent as a Moov payout",
+  );
+  assert(
+    normalizeCIPayoutPhone("+225 07 00000000") === null,
+    "an Orange-prefixed number must never be verified as a Moov beneficiary",
+  );
 });
 
 Deno.test("isole les bases d’API Sandbox et Production FeexPay", () => {
@@ -311,6 +319,20 @@ Deno.test(
               amount: 20000,
               phoneNumber: "2250140317901",
               callback_info: "another-attempt",
+              status: "SUCCESSFUL",
+            }),
+            { status: 200 },
+          ),
+        expectedReason: "provider_callback_mismatch",
+      },
+      {
+        name: "missing callback identity",
+        response: () =>
+          new Response(
+            JSON.stringify({
+              reference: "ref/123",
+              amount: 20000,
+              phoneNumber: "2250140317901",
               status: "SUCCESSFUL",
             }),
             { status: 200 },

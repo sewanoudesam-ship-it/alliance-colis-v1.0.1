@@ -54,6 +54,7 @@ function knownDatabaseError(message: string | undefined): string {
     "invalid_payout_amount",
     "invalid_payout_phone",
     "withdrawal_terminal_state",
+    "payout_rpc_upgrade_required",
   ];
   return known.find((code) => message?.includes(code)) ?? "payout_start_failed";
 }
@@ -96,7 +97,11 @@ Deno.serve(async (request) => {
   });
   const actor = await getAdminUser(request, service);
   if (!actor) return json({ error: "admin_required" }, 403);
-  let body: { request_id?: unknown };
+  let body: {
+    request_id?: unknown;
+    mode?: unknown;
+    provider_reference?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
@@ -104,6 +109,26 @@ Deno.serve(async (request) => {
   }
   if (typeof body.request_id !== "string" || !UUID.test(body.request_id)) {
     return json({ error: "request_id_required" }, 400);
+  }
+  const mode = body.mode === undefined || body.mode === "launch"
+    ? "launch"
+    : body.mode === "reconcile"
+    ? "reconcile"
+    : null;
+  if (!mode) return json({ error: "payout_mode_invalid" }, 400);
+  if (
+    body.provider_reference !== undefined &&
+    typeof body.provider_reference !== "string"
+  ) return json({ error: "provider_reference_invalid" }, 400);
+  const manualReference = typeof body.provider_reference === "string"
+    ? body.provider_reference.trim()
+    : "";
+  if (
+    manualReference.length > 256 ||
+    /[\u0000-\u001f\u007f]/.test(manualReference)
+  ) return json({ error: "provider_reference_invalid" }, 400);
+  if (mode === "launch" && manualReference) {
+    return json({ error: "provider_reference_not_allowed_for_launch" }, 400);
   }
 
   let apiKey: string;
@@ -125,15 +150,34 @@ Deno.serve(async (request) => {
     return json({ error: "feexpay_environment_misconfigured" }, 503);
   }
 
+  // A manual reconciliation must refer to an already persisted attempt. It may
+  // never create an attempt and then mistake an unrelated payout for this request.
+  const { data: existingAttempt, error: lookupError } = await service
+    .from("feexpay_payout_attempts")
+    .select("id")
+    .eq("withdrawal_request_id", body.request_id)
+    .maybeSingle();
+  if (lookupError) return json({ error: "payout_lookup_failed" }, 500);
+  if (mode === "reconcile" && !existingAttempt) {
+    return json({ error: "payout_reconciliation_attempt_required" }, 409);
+  }
+
   const { data: start, error: startError } = await service.rpc(
     "start_feexpay_payout",
     {
       p_request_id: body.request_id,
+      p_actor_id: actor.id,
     },
   );
   const attempt = Array.isArray(start) ? start[0] : start;
   if (startError || !attempt) {
-    return json({ error: knownDatabaseError(startError?.message) }, 409);
+    const code = knownDatabaseError(startError?.message);
+    const status = code === "admin_required"
+      ? 403
+      : code === "payout_start_failed"
+      ? 500
+      : 409;
+    return json({ error: code }, status);
   }
 
   const amount = Number(attempt.amount);
@@ -141,15 +185,29 @@ Deno.serve(async (request) => {
     return json({ error: "invalid_payout_amount" }, 500);
   }
   const phoneNumber = toFeexPayCIPayoutPhone(attempt.phone);
-  if (!phoneNumber || attempt.network !== "moov") {
+  if (
+    attempt.should_call_provider &&
+    (!phoneNumber || attempt.network !== "moov")
+  ) {
     return json({ error: "payout_network_or_phone_not_supported" }, 409);
   }
 
   if (!attempt.should_call_provider) {
-    if (!attempt.provider_reference) {
+    const storedReference = typeof attempt.provider_reference === "string"
+      ? attempt.provider_reference.trim()
+      : "";
+    if (
+      manualReference && storedReference &&
+      manualReference !== storedReference
+    ) {
+      return json({ error: "provider_reference_mismatch" }, 409);
+    }
+    const referenceToCheck = storedReference || manualReference;
+    if (!referenceToCheck) {
       const { error } = await service.rpc("finalize_feexpay_payout", {
         p_attempt_id: attempt.attempt_id,
         p_status: "RECONCILIATION_PENDING",
+        p_provider_reference: storedReference || null,
         p_provider_response: {
           verification_error: "provider_reference_missing",
         },
@@ -162,14 +220,15 @@ Deno.serve(async (request) => {
         status: "reconciliation_pending",
         attempt_id: attempt.attempt_id,
         reference: null,
-        message: "No new payout was sent; provider reconciliation is required.",
+        message:
+          "No new payout was sent; enter a FeexPay reference to reconcile this attempt.",
       }, 202);
     }
 
     const checked = await fetchVerifiedPayoutStatus(
       apiKey,
       baseUrl,
-      attempt.provider_reference,
+      referenceToCheck,
       amount,
       attempt.phone,
       attempt.attempt_id,
@@ -205,7 +264,10 @@ Deno.serve(async (request) => {
     const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
-      p_provider_reference: attempt.provider_reference,
+      // An unverified manual reference must not become the canonical reference.
+      p_provider_reference: checked.valid
+        ? checked.reference
+        : storedReference || null,
       p_provider_response: {
         status_check: checked.valid ? providerEvidence(checked.snapshot) : null,
         verification_error: checked.valid ? null : checked.reason,
@@ -219,8 +281,22 @@ Deno.serve(async (request) => {
       status: "reconciliation_pending",
       reason,
       attempt_id: attempt.attempt_id,
-      reference: attempt.provider_reference,
+      reference: checked.valid ? checked.reference : storedReference || null,
     }, 202);
+  }
+
+  if (!phoneNumber || attempt.network !== "moov") {
+    const { error } = await service.rpc("finalize_feexpay_payout", {
+      p_attempt_id: attempt.attempt_id,
+      p_status: "RECONCILIATION_PENDING",
+      p_provider_response: {
+        verification_error: "payout_network_or_phone_not_supported",
+      },
+      p_reason: "payout_network_or_phone_not_supported",
+      p_actor_id: actor.id,
+    });
+    if (error) return json({ error: "payout_finalize_failed" }, 500);
+    return json({ error: "payout_network_or_phone_not_supported" }, 409);
   }
 
   const motif = `AllianceColis${attempt.request_id.slice(0, 8).toUpperCase()}`;

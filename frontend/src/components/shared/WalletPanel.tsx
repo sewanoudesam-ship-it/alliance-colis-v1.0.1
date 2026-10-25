@@ -36,6 +36,12 @@ function friendlyError(error?: string) {
   if (error.includes("invalid_wallet_pin")) return "PIN incorrect. Vérifiez votre code à 5 chiffres.";
   if (error.includes("invalid_withdrawal_phone_prefix")) return "Le préfixe ne correspond pas au réseau choisi.";
   if (error.includes("invalid_wave_phone")) return "Le numéro Wave doit contenir 10 chiffres.";
+  if (error.includes("payout_network_not_supported")) return "Le retrait automatique est actuellement disponible uniquement vers un compte Moov CI.";
+  if (error.includes("invalid_payout_amount")) return "Le retrait FeexPay doit être d’au moins 100 FCFA et d’un montant entier.";
+  if (error.includes("withdrawal_idempotency_key_conflict")) return "Une demande existe déjà pour cette session avec un autre montant ou compte. Aucun nouveau débit n’a été effectué; vérifiez la demande avant d’en créer une autre.";
+  if (error.includes("withdrawal_idempotency_key_required")) return "Identifiant sécurisé manquant. Fermez puis rouvrez le formulaire avant de réessayer.";
+  if (error.includes("wallet_client_update_required")) return "Actualisez l’application pour utiliser la version sécurisée du wallet.";
+  if (error.includes("wallet_account_save_unconfirmed")) return "Le serveur n’a pas confirmé l’enregistrement du compte. Actualisez et vérifiez avant de réessayer.";
   if (error.includes("insufficient_available_balance")) return "Le montant dépasse votre solde disponible.";
   if (error.includes("withdrawal_account_limit")) return "Vous pouvez enregistrer au maximum 4 comptes.";
   return error;
@@ -56,6 +62,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const [label, setLabel] = useState("");
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
+  const [conflictingRequestId, setConflictingRequestId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
   const refreshInProgress = useRef(false);
   const onRetryRef = useRef(onRetry);
@@ -112,7 +119,8 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     };
   }, [wallet?.id, refreshWallet]);
 
-  const selectedAccount = useMemo(() => accounts.find((account) => account.id === selectedAccountId) ?? accounts[0], [accounts, selectedAccountId]);
+  const payoutAccounts = useMemo(() => accounts.filter((account) => account.network === "moov"), [accounts]);
+  const selectedAccount = useMemo(() => payoutAccounts.find((account) => account.id === selectedAccountId) ?? payoutAccounts[0], [payoutAccounts, selectedAccountId]);
   const available = wallet?.balance ?? 0;
   const availabilityHint = wallet?.wallet_type === "courier"
     ? "Disponibilité prévue 10 minutes après la fin réussie de la livraison."
@@ -141,12 +149,42 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   }
 
   async function handleWithdraw() {
+    if (conflictingRequestId) return;
     if (!selectedAccount) { setNotice({ type: "danger", text: "Sélectionnez un compte de réception." }); return; }
     const value = Number(amount);
-    if (!Number.isFinite(value) || value <= 0) { setNotice({ type: "danger", text: "Saisissez un montant de retrait valide." }); return; }
-    setBusy(true); const result = await requestWalletWithdrawal(selectedAccount.id, value, pin); setBusy(false);
-    if (result.error || !result.data) { setNotice({ type: "danger", text: friendlyError(result.error) }); return; }
-    setAmount(""); setPin(""); await refreshWallet(); setNotice({ type: "success", text: "Demande enregistrée. Vos fonds sont réservés et seront traités par l’administration." });
+    if (!Number.isSafeInteger(value) || value < 100) { setNotice({ type: "danger", text: "Le retrait FeexPay doit être d’au moins 100 FCFA et d’un montant entier." }); return; }
+    const storageKey = `alliance-colis:withdrawal-idempotency:${wallet?.id ?? ""}`;
+    let idempotencyKey: string;
+    try {
+      const previous = window.sessionStorage.getItem(storageKey);
+      idempotencyKey = previous && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(previous)
+        ? previous
+        : window.crypto.randomUUID();
+      window.sessionStorage.setItem(storageKey, idempotencyKey);
+    } catch {
+      setNotice({ type: "danger", text: "Le navigateur ne peut pas conserver la clé de sécurité de la demande. Activez le stockage de session puis réessayez; aucun retrait n’a été envoyé." });
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await requestWalletWithdrawal(selectedAccount.id, value, pin, idempotencyKey);
+      if (result.error === "withdrawal_idempotency_key_conflict" && result.data) {
+        await refreshWallet();
+        setConflictingRequestId(result.data.request_id);
+        setNotice({ type: "danger", text: `La demande #${result.data.request_id.slice(0, 8).toUpperCase()} existe déjà (${result.data.status}, ${formatFCFA(result.data.amount)}). Aucun nouveau débit n’a été effectué; vérifiez son état avant toute nouvelle demande.` });
+        return;
+      }
+      if (result.error || !result.data) { setNotice({ type: "danger", text: friendlyError(result.error) }); return; }
+      window.sessionStorage.removeItem(storageKey);
+      setConflictingRequestId(null);
+      setAmount(""); setPin("");
+      await refreshWallet();
+      setNotice({ type: "success", text: result.data.existing
+        ? "Cette demande avait déjà été enregistrée. Aucun nouveau débit n’a été effectué."
+        : "Demande enregistrée. Vos fonds sont réservés et seront traités par l’administration." });
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (loading && !wallet) return <div className="ac-card ac-card--pad"><p className="ac-text-sm">Chargement du portefeuille…</p></div>;
@@ -164,13 +202,13 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     </div>
     {financialPolicy && <div className="ac-alert ac-alert--info ac-mt-8" role="note"><strong>Règles de rémunération</strong><p className="ac-text-sm ac-mt-8">{financialPolicy}</p></div>}
     <div className="ac-wallet__actions"><button type="button" className={`ac-btn ${panel === "overview" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("overview")}>Vue d’ensemble</button><button type="button" className={`ac-btn ${panel === "withdraw" ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => setPanel("withdraw")}>Retirer mes gains</button></div>
-    {notice && <div className={`ac-alert ac-alert--${notice.type === "success" ? "success" : "danger"}`} role="status">{notice.text}</div>}
+    {notice && <div className={`ac-alert ac-alert--${notice.type === "success" ? "success" : "danger"}`} role="status">{notice.text}{conflictingRequestId && <button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => { try { window.sessionStorage.removeItem(`alliance-colis:withdrawal-idempotency:${wallet.id}`); setConflictingRequestId(null); setNotice({ type: "success", text: "Vous avez confirmé avoir vérifié la demande existante. Une nouvelle demande nécessitera une nouvelle confirmation." }); } catch { setNotice({ type: "danger", text: "Impossible de réinitialiser la clé de session; aucune nouvelle demande ne sera autorisée." }); } }}>J’ai vérifié la demande; permettre une nouvelle demande</button>}</div>}
 
     {panel === "withdraw" && <div className="ac-wallet__withdraw ac-card ac-card--pad">
       <div className="ac-section-title">Retirer mes gains</div>
       <p className="ac-text-sm">Choisissez l’un de vos comptes vérifiés. Une demande de retrait est réservée immédiatement puis traitée de façon sécurisée.</p>
       {!pinConfigured && <div className="ac-wallet__security"><strong>Activez votre PIN wallet</strong><p className="ac-text-sm">Ce code à 5 chiffres protège l’ajout de comptes et chaque retrait.</p><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Nouveau PIN (5 chiffres)" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Confirmer le PIN" value={pinConfirm} onChange={(event) => setPinConfirm(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-mt-8" onClick={() => void handleSetPin()} disabled={busy}>Activer le PIN</button></div>}
-      {accounts.length > 0 ? <><label className="ac-field"><span className="ac-field__label">Compte de réception</span><select className="ac-select" value={selectedAccount?.id ?? ""} onChange={(event) => { setSelectedAccountId(event.target.value); setNotice(null); }}><option value="">Sélectionner un compte</option>{accounts.map((account) => <option key={account.id} value={account.id}>{NETWORK_LABELS[account.network]} · {account.phone}</option>)}</select></label><div className="ac-form-grid"><input className="ac-input" inputMode="decimal" placeholder="Montant à retirer" value={amount} onChange={(event) => setAmount(event.target.value.replace(/[^0-9.]/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" onClick={() => void handleWithdraw()} disabled={busy || available <= 0}>Confirmer le retrait</button></> : <div className="ac-alert ac-alert--warning">Ajoutez d’abord un compte de réception sécurisé ci-dessous.</div>}
+      {payoutAccounts.length > 0 ? <><label className="ac-field"><span className="ac-field__label">Compte Moov de réception</span><select className="ac-select" value={selectedAccount?.id ?? ""} onChange={(event) => { setSelectedAccountId(event.target.value); if (!conflictingRequestId) setNotice(null); }}><option value="">Sélectionner un compte Moov</option>{payoutAccounts.map((account) => <option key={account.id} value={account.id}>{NETWORK_LABELS[account.network]} · {account.phone}</option>)}</select></label><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" placeholder="Montant entier (FCFA)" value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" onClick={() => void handleWithdraw()} disabled={busy || available <= 0 || Boolean(conflictingRequestId)}>Confirmer le retrait</button></> : <div className="ac-alert ac-alert--warning">Le retrait automatique FeexPay est actuellement disponible uniquement vers un numéro Moov CI commençant par 01. Ajoutez un compte Moov ci-dessous.</div>}
     </div>}
 
     <div className="ac-wallet__accounts ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-items-center"><div><div className="ac-section-title">Comptes de réception</div><p className="ac-text-sm">Jusqu’à 4 comptes Mobile Money autorisés.</p></div><span className="ac-badge ac-badge--info">{accounts.length}/4</span></div><div className="ac-wallet__account-list">{[1, 2, 3, 4].map((accountSlot) => { const account = accounts.find((item) => item.slot === accountSlot); return <div className="ac-wallet-account" key={accountSlot}><span className="ac-wallet-account__slot">{accountSlot}</span>{account ? <div className="ac-wallet-account__main"><strong>{NETWORK_LABELS[account.network]}</strong><span>{account.phone}{account.label ? ` · ${account.label}` : ""}</span></div> : <span className="ac-text-sm">Compte non configuré</span>}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { setSlot(accountSlot); if (account) { setNetwork(account.network); setPhone(account.phone); setLabel(account.label ?? ""); } }}>Configurer</button></div>; })}</div><div className="ac-wallet__account-form"><div className="ac-form-grid"><select className="ac-select" value={network} onChange={(event) => setNetwork(event.target.value as Network)}><option value="moov">Moov Money</option><option value="mtn">MTN Mobile Money</option><option value="orange">Orange Money</option><option value="wave">Wave</option></select><input className="ac-input" inputMode="tel" placeholder="Numéro de réception" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><p className="ac-text-sm">{NETWORK_HINTS[network]}</p><div className="ac-form-grid"><input className="ac-input" placeholder="Nom du compte (facultatif)" value={label} onChange={(event) => setLabel(event.target.value)} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--dark" onClick={() => void handleSaveAccount()} disabled={busy || !phone}>Enregistrer le compte {slot}</button><p className="ac-text-xs">La compatibilité opérateur/numéro est contrôlée côté serveur. Le PIN ne quitte jamais cette opération sécurisée.</p></div></div>

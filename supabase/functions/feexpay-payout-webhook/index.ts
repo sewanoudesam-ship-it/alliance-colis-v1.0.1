@@ -164,27 +164,6 @@ Deno.serve(async (request) => {
     return json({ error: "provider_reference_mismatch" }, 409);
   }
 
-  if (!attempt.provider_reference) {
-    const { data: linked, error: linkError } = await service
-      .from("feexpay_payout_attempts")
-      .update({ provider_reference: reference })
-      .eq("id", attempt.id)
-      .is("provider_reference", null)
-      .select(selectFields)
-      .maybeSingle();
-    if (linkError) return json({ error: "payout_reference_link_failed" }, 500);
-    if (linked) {
-      attempt = linked as PayoutAttempt;
-    } else {
-      const refreshed = await findAttemptById(service, attempt.id);
-      if (refreshed.error) return json({ error: "payout_lookup_failed" }, 500);
-      if (!refreshed.data || refreshed.data.provider_reference !== reference) {
-        return json({ error: "provider_reference_mismatch" }, 409);
-      }
-      attempt = refreshed.data;
-    }
-  }
-
   const checked = await fetchVerifiedPayoutStatus(
     apiKey,
     baseUrl,
@@ -198,7 +177,8 @@ Deno.serve(async (request) => {
     const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.id,
       p_status: "RECONCILIATION_PENDING",
-      p_provider_reference: reference,
+      // Never link a webhook-supplied reference before provider verification.
+      p_provider_reference: attempt.provider_reference,
       p_provider_response: {
         webhook: webhookEvidence,
         verification_error: checked.reason,

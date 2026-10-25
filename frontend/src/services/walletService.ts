@@ -37,6 +37,19 @@ export type WithdrawalRequest = {
   amount: number;
   network: string;
   phone: string;
+  existing?: boolean;
+};
+
+type WalletRpcResult = {
+  ok?: boolean;
+  error_code?: string;
+  id?: string;
+  request_id?: string;
+  status?: string;
+  amount?: number | string;
+  network?: string;
+  phone?: string;
+  existing?: boolean;
 };
 
 export async function getWallet(): Promise<Wallet | null> {
@@ -106,13 +119,26 @@ export async function getWalletPinStatus(): Promise<boolean | null> {
 }
 
 export async function saveWithdrawalAccount(slot: number, network: string, phone: string, label: string, pin: string): Promise<{ ok: boolean; error?: string }> {
-  const { error } = await supabase.rpc("upsert_wallet_withdrawal_account", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
-  return error ? { ok: false, error: error.message } : { ok: true };
+  const { data, error } = await supabase.rpc("upsert_wallet_withdrawal_account_v2", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
+  if (error) return { ok: false, error: error.message };
+  const row = data as WalletRpcResult | null;
+  if (row?.ok !== true) return { ok: false, error: row?.error_code ?? "wallet_account_save_unconfirmed" };
+  return { ok: true };
 }
 
-export async function requestWalletWithdrawal(accountId: string, amount: number, pin: string): Promise<{ data: WithdrawalRequest | null; error?: string }> {
-  const { data, error } = await supabase.rpc("create_wallet_withdrawal", { p_account_id: accountId, p_amount: amount, p_pin: pin });
+export async function requestWalletWithdrawal(accountId: string, amount: number, pin: string, idempotencyKey: string): Promise<{ data: WithdrawalRequest | null; error?: string }> {
+  const { data, error } = await supabase.rpc("create_wallet_withdrawal_v2", { p_account_id: accountId, p_amount: amount, p_pin: pin, p_idempotency_key: idempotencyKey });
   if (error) return { data: null, error: error.message };
-  const row = Array.isArray(data) ? data[0] : data;
-  return { data: row ? { request_id: row.request_id, status: row.status, amount: Number(row.amount), network: row.network, phone: row.phone } : null };
+  const row = data as WalletRpcResult | null;
+  if (!row) return { data: null, error: "withdrawal_response_unconfirmed" };
+  const result = row.request_id ? {
+    request_id: row.request_id,
+    status: row.status ?? "pending",
+    amount: Number(row.amount ?? 0),
+    network: row.network ?? "",
+    phone: row.phone ?? "",
+    existing: Boolean(row.existing),
+  } : null;
+  if (row.ok !== true) return { data: result, error: row.error_code ?? "withdrawal_request_failed" };
+  return { data: result, error: result ? undefined : "withdrawal_response_unconfirmed" };
 }
