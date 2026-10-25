@@ -115,7 +115,7 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
         )}
 
         <p className="ac-drawer__section-label">Informations légales</p>
-        <button className="ac-drawer__item" onClick={onOpenReferral}>◇ Parrainage et bonus</button>
+        {role === "customer" && <button className="ac-drawer__item" onClick={onOpenReferral}>◇ Parrainage et bonus</button>}
         <button className="ac-drawer__item" onClick={onOpenSupport}>💬 Support et réclamations</button>
         <button className="ac-drawer__item" onClick={onOpenTerms}>📄 Conditions d'utilisation</button>
         <button className="ac-drawer__item" onClick={onOpenPrivacy}>🔒 Politique de confidentialité</button>

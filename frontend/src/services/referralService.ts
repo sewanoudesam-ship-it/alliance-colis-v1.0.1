@@ -19,7 +19,7 @@ export type ReferralOverview = { campaigns: number; active_campaigns: number; re
 
 function message(error: { message?: string } | null, fallback: string) { return error?.message ?? fallback; }
 export async function listActiveReferralCampaigns(): Promise<ReferralCampaign[]> {
-  const { data, error } = await supabase.from("referral_campaigns").select("id,code,name,status,bonus_rate,max_direct_referrals,starts_at,closes_at,created_at,updated_at").eq("status", "active").order("created_at", { ascending: false }).limit(20);
+  const { data, error } = await supabase.rpc("list_current_referral_campaigns");
   if (error) throw new Error(message(error, "Impossible de charger la campagne de parrainage."));
   return (data ?? []) as ReferralCampaign[];
 }
@@ -53,8 +53,8 @@ export async function getAdminReferralOverview(): Promise<ReferralOverview> {
   if (error) throw new Error(message(error, "Impossible de charger les indicateurs de parrainage."));
   return data as ReferralOverview;
 }
-export async function saveAdminReferralCampaign(input: { id?: string; code: string; name: string; status: ReferralCampaign["status"] }): Promise<string> {
-  const { data, error } = await supabase.rpc("admin_upsert_referral_campaign", { p_campaign_id: input.id ?? null, p_code: input.code, p_name: input.name, p_status: input.status, p_starts_at: input.status === "active" ? new Date().toISOString() : null, p_closes_at: null });
+export async function saveAdminReferralCampaign(input: { id?: string; code: string; name: string; status: ReferralCampaign["status"]; startsAt?: string | null; closesAt?: string | null }): Promise<string> {
+  const { data, error } = await supabase.rpc("admin_upsert_referral_campaign", { p_campaign_id: input.id ?? null, p_code: input.code, p_name: input.name, p_status: input.status, p_starts_at: input.startsAt ?? null, p_closes_at: input.closesAt ?? null });
   if (error) throw new Error(message(error, "Impossible d’enregistrer la campagne."));
   return data as string;
 }

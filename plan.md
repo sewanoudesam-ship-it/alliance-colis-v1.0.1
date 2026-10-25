@@ -72,3 +72,12 @@ Space Grotesk est utilisé pour les titres et chiffres ; Inter pour les données
 - Aucune métrique calculée à partir d’un échantillon sans le signaler.
 - Les lots financiers peuvent être développés et testés en Sandbox ; leur activation Live reste séparée et bloquée tant que les critères de sortie ne sont pas prouvés.
 - Toute activation financière ultérieure doit être précédée d’une recette Sandbox, d’une vérification des écritures append-only et d’un plan de rollback documenté.
+
+
+## Règles métier du programme de parrainage — lot R2
+
+Le programme de parrainage est une fonctionnalité réservée à l’espace client. Les comptes ayant pour rôle primaire `seller`, `seller_pending`, `courier` ou `courier_pending` ne doivent jamais voir son entrée de menu, son écran, son lien ou ses données, même si une URL de navigation est saisie manuellement. Le backend ne doit exposer comme campagne opérationnelle qu’une campagne `active` dont `starts_at <= now()` et dont `closes_at` est nul ou strictement supérieur à `now()`.
+
+L’administration peut programmer une campagne avec un calendrier et une heure de début et de fin. Les valeurs sont converties en `timestamptz` avec le fuseau explicite `Africa/Abidjan` (UTC en Côte d’Ivoire), puis la base décide de l’état temporel avec son horloge serveur. Une campagne future reste enregistrée mais ne crée aucun code, aucune relation et aucun bonus. Une campagne clôturée disparaît immédiatement de la visibilité opérationnelle ; les écritures historiques restent conservées pour l’audit financier.
+
+Le calcul financier reste exclusivement serveur : bonus fixe de 2 %, plafond de cinq filleuls directs, idempotence sur `source_commission_id`, ledger append-only et aucune rémunération calculée à partir de l’horloge ou d’un montant fourni par le navigateur.

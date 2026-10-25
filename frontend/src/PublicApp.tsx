@@ -17,7 +17,7 @@ import CustomerSupport from "./components/customer/CustomerSupport";
 import ReferralPanel from "./components/customer/ReferralPanel";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
-import type { TabType } from "./types";
+import { getPrimaryRole, type TabType } from "./types";
 import logo from "./assets/logo.webp";
 
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
@@ -232,7 +232,7 @@ export default function PublicApp() {
           </Suspense>
         ) : section === "support" ? (
           <CustomerSupport />
-        ) : section === "referral" ? (
+        ) : section === "referral" && profile && getPrimaryRole(profile) === "customer" ? (
           <ReferralPanel initialCode={referralCode} />
         ) : profile ? (
           <RoleRouter
