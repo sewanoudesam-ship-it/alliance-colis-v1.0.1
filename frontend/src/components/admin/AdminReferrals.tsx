@@ -42,7 +42,7 @@ export default function AdminReferrals() {
   const [overview, setOverview] = useState<ReferralOverview | null>(null);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [startsAt, setStartsAt] = useState(() => datePartsInAbidjan(new Date()));
+  const [startsAt, setStartsAt] = useState(() => datePartsInAbidjan(new Date(Date.now() + 5 * 60_000)));
   const [closesAt, setClosesAt] = useState("");
   const [nowMs, setNowMs] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -70,9 +70,23 @@ export default function AdminReferrals() {
     return () => window.clearTimeout(timer);
   }, []);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   async function createCampaign() {
-    if (closesAt && closesAt <= startsAt) {
+    if (!startsAt || !closesAt) {
+      setError("Les dates de début et de fin sont obligatoires.");
+      return;
+    }
+    if (closesAt <= startsAt) {
       setError("La fin de campagne doit être strictement postérieure au début.");
+      return;
+    }
+    const startsAtIso = abidjanInputToIso(startsAt);
+    if (!startsAtIso || new Date(startsAtIso).getTime() <= Date.now()) {
+      setError("Le début doit être futur pour laisser le temps d’activer la campagne.");
       return;
     }
     setBusy(true);
@@ -83,13 +97,14 @@ export default function AdminReferrals() {
         code,
         name,
         status: "draft",
-        startsAt: abidjanInputToIso(startsAt),
+        startsAt: startsAtIso,
         closesAt: abidjanInputToIso(closesAt),
       });
       setCode("");
       setName("");
+      setStartsAt(datePartsInAbidjan(new Date(Date.now() + 5 * 60_000)));
       setClosesAt("");
-      setSuccess("Brouillon unique enregistré. Utilisez le bouton Activer lorsque la date de début est encore à venir.");
+      setSuccess("Brouillon enregistré. Après activation, vendeurs et coursiers verront le programme programmé ; les opérations s’ouvriront au début et disparaîtront automatiquement à l’heure de fin.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Impossible d’enregistrer la campagne.");
@@ -159,14 +174,14 @@ export default function AdminReferrals() {
 
       <div className="ac-card ac-card--pad ac-mb-8">
         <h3 className="ac-section-title">Créer une campagne unique</h3>
-        <p className="ac-text-sm ac-mb-8">La création produit d’abord un brouillon. Les dates sont enregistrées en heure d’Abidjan (UTC+00), puis l’administration doit l’activer avant son début.</p>
+          <p className="ac-text-sm ac-mb-8">La création produit d’abord un brouillon. Les dates sont enregistrées en heure d’Abidjan (UTC+00). Après activation, vendeurs et coursiers voient la programmation ; le serveur autorise les opérations uniquement dans cette fenêtre et l’interface se retire à la fin exacte.</p>
         <div className="ac-form-grid">
           <label className="ac-field"><span className="ac-label">Code campagne</span><input className="ac-input" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="TERRAIN-2026" /></label>
           <label className="ac-field"><span className="ac-label">Nom public</span><input className="ac-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Campagne terrain Alliance Colis" /></label>
           <label className="ac-field"><span className="ac-label">Début — Abidjan (UTC+00)</span><input className="ac-input" type="datetime-local" step="60" value={startsAt} onChange={(event) => setStartsAt(event.target.value)} required /></label>
-          <label className="ac-field"><span className="ac-label">Fin — Abidjan (UTC+00), optionnelle</span><input className="ac-input" type="datetime-local" step="60" value={closesAt} min={startsAt} onChange={(event) => setClosesAt(event.target.value)} /></label>
+          <label className="ac-field"><span className="ac-label">Fin — Abidjan (UTC+00), obligatoire</span><input className="ac-input" type="datetime-local" step="60" value={closesAt} min={startsAt} onChange={(event) => setClosesAt(event.target.value)} required /></label>
         </div>
-        <button className="ac-btn ac-btn--primary ac-mt-8" type="button" onClick={() => void createCampaign()} disabled={busy || code.trim().length < 4 || name.trim().length < 3 || !startsAt}>
+        <button className="ac-btn ac-btn--primary ac-mt-8" type="button" onClick={() => void createCampaign()} disabled={busy || code.trim().length < 4 || name.trim().length < 3 || !startsAt || !closesAt || closesAt <= startsAt}>
           {busy ? "Enregistrement…" : "Créer le brouillon"}
         </button>
       </div>
@@ -184,10 +199,10 @@ export default function AdminReferrals() {
                   <span className="ac-row__meta">Ouverture : {formatAbidjan(campaign.starts_at)} · fermeture : {formatAbidjan(campaign.closes_at)}</span>
                 </div>
                 <div className="ac-flex ac-gap-8 ac-items-center">
-                  <span className={`ac-badge ${campaign.status === "active" ? "ac-badge--success" : "ac-badge--neutral"}`}>{campaign.status}</span>
+                  <span className={`ac-badge ${campaign.status === "active" && campaign.closes_at && new Date(campaign.closes_at).getTime() > nowMs ? "ac-badge--success" : "ac-badge--neutral"}`}>{campaign.status === "active" && campaign.closes_at && new Date(campaign.closes_at).getTime() <= nowMs ? "terminée automatiquement" : campaign.status}</span>
                   {campaign.status === "draft" && campaign.starts_at && new Date(campaign.starts_at).getTime() > nowMs && <button className="ac-btn ac-btn--primary ac-btn--sm" type="button" onClick={() => void activateCampaign(campaign)} disabled={busy}>Activer</button>}
                   {campaign.status === "draft" && campaign.starts_at && new Date(campaign.starts_at).getTime() <= nowMs && <span className="ac-badge ac-badge--warning">Date dépassée</span>}
-                  {(campaign.status === "draft" || campaign.status === "active") && <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={() => void closeCampaign(campaign)} disabled={busy}>{campaign.status === "draft" ? "Archiver" : "Désactiver"}</button>}
+                  {(campaign.status === "draft" || campaign.status === "active") && <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={() => void closeCampaign(campaign)} disabled={busy}>{campaign.status === "draft" || (campaign.closes_at && new Date(campaign.closes_at).getTime() <= nowMs) ? "Archiver" : "Désactiver"}</button>}
                 </div>
               </div>
             ))}

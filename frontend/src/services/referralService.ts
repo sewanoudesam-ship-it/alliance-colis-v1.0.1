@@ -12,12 +12,38 @@ export type ReferralCampaign = {
   created_at: string;
   updated_at: string;
 };
+export type ReferralCampaignWindow = {
+  campaign_id: string;
+  campaign_name: string;
+  starts_at: string;
+  closes_at: string;
+  server_now: string;
+  is_open: boolean;
+};
 export type ReferralInvite = { campaign_id: string; code: string; status: string };
 export type ReferralRelationship = { id: string; campaign_id: string; referrer_id: string; referred_user_id: string; status: string; created_at: string };
 export type ReferralBonus = { id: string; campaign_id: string; referred_user_id: string; source_commission_amount: number; bonus_rate: number; bonus_amount: number; compensated_amount: number; receivable_amount: number; status: string; calculated_at: string; paid_at: string | null };
 export type ReferralOverview = { campaigns: number; active_campaigns: number; relationships: number; active_relationships: number; calculated_bonus: number; payable_bonus: number; open_anomalies: number; open_receivables: number };
 
 function message(error: { message?: string } | null, fallback: string) { return error?.message ?? fallback; }
+
+export async function getReferralCampaignWindow(): Promise<ReferralCampaignWindow | null> {
+  const { data, error } = await supabase.rpc("get_referral_campaign_window");
+  if (error) throw new Error(message(error, "Impossible de vérifier la période du parrainage."));
+  const row = (Array.isArray(data) ? data[0] : data) as Partial<ReferralCampaignWindow> | null;
+  if (!row || typeof row.campaign_id !== "string" || typeof row.campaign_name !== "string" || typeof row.is_open !== "boolean") return null;
+  if (typeof row.starts_at !== "string" || typeof row.closes_at !== "string" || typeof row.server_now !== "string") return null;
+  if (![row.starts_at, row.closes_at, row.server_now].every((value) => Number.isFinite(Date.parse(value)))) return null;
+  return {
+    campaign_id: row.campaign_id,
+    campaign_name: row.campaign_name,
+    starts_at: row.starts_at,
+    closes_at: row.closes_at,
+    server_now: row.server_now,
+    is_open: row.is_open,
+  };
+}
+
 export async function listActiveReferralCampaigns(): Promise<ReferralCampaign[]> {
   const { data, error } = await supabase.rpc("list_current_referral_campaigns");
   if (error) throw new Error(message(error, "Impossible de charger la campagne de parrainage."));
