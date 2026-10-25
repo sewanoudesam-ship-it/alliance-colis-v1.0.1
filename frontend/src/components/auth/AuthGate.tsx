@@ -86,6 +86,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const [country, setCountry] = useState("CI");
   const [signupReferralCode, setSignupReferralCode] = useState(initialReferralCode.trim().toUpperCase());
   const [referralCampaignWindow, setReferralCampaignWindow] = useState<ReferralCampaignWindow | null>(null);
+  const [referralCampaignResolved, setReferralCampaignResolved] = useState(!initialReferralCode.trim());
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [newPassword, setNewPassword] = useState("");
@@ -98,8 +99,17 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
     if (isResetRoute) return;
     let disposed = false;
     void getPublicReferralCampaignWindow()
-      .then((window) => { if (!disposed) setReferralCampaignWindow(window); })
-      .catch((error) => { console.error("getPublicReferralCampaignWindow:", error); });
+      .then((window) => {
+        if (disposed) return;
+        setReferralCampaignWindow(window);
+        setReferralCampaignResolved(true);
+      })
+      .catch((error) => {
+        if (disposed) return;
+        console.error("getPublicReferralCampaignWindow:", error);
+        setReferralCampaignWindow(null);
+        setReferralCampaignResolved(true);
+      });
     return () => { disposed = true; };
   }, [isResetRoute]);
 
@@ -240,11 +250,20 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
       setMessage({ type: "danger", text: "Vous devez accepter les Conditions d'utilisation pour continuer." });
       return;
     }
+    if (initialReferralCode.trim() && referralCampaignResolved && !referralCampaignWindow?.is_open) {
+      setMessage({ type: "danger", text: "Cette campagne de parrainage n'est plus active. Demandez un nouveau lien." });
+      return;
+    }
 
     setLoading(true);
     const selected = COUNTRIES.find((c) => c.code === country);
     const fullPhone = `${selected?.prefix ?? ""}${phone}`;
-    const referralCode = referralCampaignWindow?.is_open ? signupReferralCode.trim().toUpperCase() : "";
+    const referralCode = (referralCampaignWindow?.is_open || initialReferralCode.trim()) ? signupReferralCode.trim().toUpperCase() : "";
+    if (initialReferralCode.trim() && !referralCode) {
+      setLoading(false);
+      setMessage({ type: "danger", text: "Le code de parrainage est obligatoire pour ce lien." });
+      return;
+    }
 
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -376,9 +395,9 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
                       <input className="ac-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="XX XX XX XX" />
                     </div>
                   </div>
-                  {referralCampaignWindow?.is_open && (
+                  {(Boolean(initialReferralCode.trim()) && !referralCampaignResolved) || referralCampaignWindow?.is_open ? (
                     <div className="ac-field">
-                      <label className="ac-label">Code de parrainage (facultatif)</label>
+                      <label className="ac-label">Code de parrainage{initialReferralCode.trim() ? " (obligatoire)" : " (facultatif)"}</label>
                       <input
                         className="ac-input"
                         value={signupReferralCode}
@@ -389,7 +408,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
                       />
                       <span className="ac-help-text">Le code sera validé par le serveur pendant la campagne active.</span>
                     </div>
-                  )}
+                  ) : null}
                 </>
               )}
 

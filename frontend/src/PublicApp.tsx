@@ -172,10 +172,14 @@ export default function PublicApp() {
   // même si Supabase a déjà restauré une session de récupération.
   if (isPasswordResetRoute) return <AuthGate />;
 
+  // Un lien de parrainage est un parcours d'acquisition : il doit toujours
+  // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
+  if (referralCode.trim()) return <AuthGate initialReferralCode={referralCode} />;
+
   // Le catalogue public ne dépend pas de la session. Le rendre pendant la
   // restauration évite de laisser l’écran vide sans exposer de données privées.
   if (initializing || !user) {
-    if (showAuth || referralCode.trim()) return <AuthGate initialReferralCode={referralCode} />;
+    if (showAuth) return <AuthGate />;
     return <PublicMarketplace onRequestAuth={() => setShowAuth(true)} />;
   }
 
