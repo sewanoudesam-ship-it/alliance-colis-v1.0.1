@@ -424,6 +424,7 @@ export default function CourierDashboard({ userId }: Props) {
                 <p className="ac-text-sm ac-mt-8"><strong>Point B · Livraison :</strong> {d.delivery_address}</p>
               </div>
               <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.delivery_fee)}</p>
+              {d.status === "waiting" && <div className="ac-alert ac-alert--info ac-mb-8">Cette course est en attente de dispatch. Le système recherche automatiquement un coursier disponible.</div>}
               {NEXT_STATUS[d.status] && (
                 <button className="ac-btn ac-btn--dark" disabled={busyDeliveryId === d.id} onClick={() => void handleAdvance(d)}>{busyDeliveryId === d.id ? "Traitement…" : NEXT_LABEL[d.status]}</button>
               )}

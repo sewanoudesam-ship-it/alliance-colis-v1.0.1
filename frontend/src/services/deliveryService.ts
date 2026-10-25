@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Delivery, DeliveryConfirmationQr, DeliveryStatus, DispatchOffer, LogisticsQueueItem } from "../types";
+import type { Delivery, DeliveryConfirmationQr, DeliveryRequest, DeliveryStatus, DispatchOffer, LogisticsQueueItem, Order } from "../types";
 
 export async function updateCourierPresence(input: {
   isOnline: boolean;
@@ -120,15 +120,36 @@ export async function assignNearestCourier(deliveryId: string): Promise<{ succes
 export async function listCourierMissions(courierId: string): Promise<Delivery[]> {
   const { data, error } = await supabase
     .from("deliveries")
-    .select("*, orders(*), delivery_requests(*)")
+    .select("*")
     .eq("courier_id", courierId)
-    .in("status", ["assigned", "accepted", "picked_up", "in_progress"])
+    .in("status", ["waiting", "assigned", "accepted", "picked_up", "in_progress"])
     .order("created_at", { ascending: false });
   if (error) {
     console.error("listCourierMissions:", error.message);
     return [];
   }
-  return (data ?? []) as Delivery[];
+  const missions = (data ?? []) as Delivery[];
+  if (missions.length === 0) return missions;
+
+  const requestIds = missions.map((mission) => mission.delivery_request_id).filter((id): id is string => Boolean(id));
+  const orderIds = missions.map((mission) => mission.order_id).filter((id): id is string => Boolean(id));
+  const [{ data: requests, error: requestsError }, { data: orders, error: ordersError }] = await Promise.all([
+    requestIds.length > 0
+      ? supabase.from("delivery_requests").select("*").in("id", requestIds)
+      : Promise.resolve({ data: [], error: null }),
+    orderIds.length > 0
+      ? supabase.from("orders").select("*").in("id", orderIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (requestsError) console.warn("listCourierMissions: destination details unavailable", requestsError.message);
+  if (ordersError) console.warn("listCourierMissions: order details unavailable", ordersError.message);
+  const requestById = new Map((requests as DeliveryRequest[] ?? []).map((request) => [request.id, request]));
+  const orderById = new Map((orders as Order[] ?? []).map((order) => [order.id, order]));
+  return missions.map((mission) => ({
+    ...mission,
+    delivery_requests: mission.delivery_request_id ? requestById.get(mission.delivery_request_id) ?? null : null,
+    orders: mission.order_id ? orderById.get(mission.order_id) ?? null : null,
+  }));
 }
 
 export type AdminCourierAssignmentOption = {
