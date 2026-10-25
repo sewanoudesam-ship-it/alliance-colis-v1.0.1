@@ -70,6 +70,15 @@ Deno.serve(async (request) => {
   if (deliveryError) return json({ error: "delivery_creation_failed", package_id: packageId }, 500);
   if (!isUuid(deliveryId)) return json({ error: "invalid_delivery_id", package_id: packageId }, 500);
 
+  const { error: orderStatusError } = await supabase
+    .from("orders")
+    .update({ status: "in_delivery", updated_at: new Date().toISOString() })
+    .eq("id", orderId)
+    .in("status", ["paid", "preparing"]);
+  if (orderStatusError) {
+    return json({ error: "order_status_update_failed", order_id: orderId, package_id: packageId, delivery_id: deliveryId }, 500);
+  }
+
   const { data: administrators, error: administratorsError } = await supabase.from("profiles").select("id").contains("roles", ["admin"]).eq("is_active", true);
   if (administratorsError) return json({ outcome: "delivery_created", order_id: orderId, package_id: packageId, delivery_id: deliveryId, admin_notification: "failed" });
 
