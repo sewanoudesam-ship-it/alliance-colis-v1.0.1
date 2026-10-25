@@ -399,7 +399,11 @@ export default function CourierDashboard({ userId }: Props) {
                 <span className="ac-row__title">{d.order_id ? `Commande #${d.order_id.slice(0, 8).toUpperCase()}` : `Course ${d.delivery_mode ?? "externe"}`}</span>
                 <span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[d.status]}</span>
               </div>
-              <p className="ac-text-sm ac-mb-8">{d.delivery_address}</p>
+              <div className="ac-card ac-card--soft ac-mb-8" style={{ padding: 12 }}>
+                <p className="ac-text-sm"><strong>{d.status === "accepted" ? "Étape 1 — Récupération au point A" : d.status === "picked_up" || d.status === "in_progress" ? "Étape 2 — Livraison vers le point B" : "Mission assignée"}</strong></p>
+                <p className="ac-text-sm ac-mt-8"><strong>Point A · Collecte :</strong> {d.pickup_address}</p>
+                <p className="ac-text-sm ac-mt-8"><strong>Point B · Livraison :</strong> {d.delivery_address}</p>
+              </div>
               <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.delivery_fee)}</p>
               {NEXT_STATUS[d.status] && (
                 <button className="ac-btn ac-btn--dark" disabled={busyDeliveryId === d.id} onClick={() => void handleAdvance(d)}>{busyDeliveryId === d.id ? "Traitement…" : NEXT_LABEL[d.status]}</button>
