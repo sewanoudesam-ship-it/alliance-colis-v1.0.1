@@ -23,6 +23,13 @@ const json = (body: unknown, status = 200) =>
   });
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function hasControlCharacters(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
 const PROVIDER_FIELDS = [
   "reference",
   "status",
@@ -125,7 +132,7 @@ Deno.serve(async (request) => {
     : "";
   if (
     manualReference.length > 256 ||
-    /[\u0000-\u001f\u007f]/.test(manualReference)
+    hasControlCharacters(manualReference)
   ) return json({ error: "provider_reference_invalid" }, 400);
   if (mode === "launch" && manualReference) {
     return json({ error: "provider_reference_not_allowed_for_launch" }, 400);
@@ -289,6 +296,7 @@ Deno.serve(async (request) => {
     const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
+      p_provider_reference: null,
       p_provider_response: {
         verification_error: "payout_network_or_phone_not_supported",
       },
@@ -323,6 +331,7 @@ Deno.serve(async (request) => {
     const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
+      p_provider_reference: null,
       p_provider_response: { state: "provider_response_unknown" },
       p_reason: "provider_response_unknown",
       p_actor_id: actor.id,
@@ -356,6 +365,7 @@ Deno.serve(async (request) => {
     const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
+      p_provider_reference: null,
       p_provider_response: {
         launch: safeLaunch,
         http_status: providerResponse.status,

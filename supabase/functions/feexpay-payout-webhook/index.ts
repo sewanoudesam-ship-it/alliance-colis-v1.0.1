@@ -184,6 +184,7 @@ Deno.serve(async (request) => {
         verification_error: checked.reason,
       },
       p_reason: checked.reason,
+      p_actor_id: null,
     });
     if (error) return json({ error: "payout_finalize_failed" }, 500);
     return json({
@@ -208,6 +209,7 @@ Deno.serve(async (request) => {
         status: safeWebhookPayload(checked.snapshot as ProviderPayload),
       },
       p_reason: finalStatus === "FAILED" ? "feexpay_payout_failed" : null,
+      p_actor_id: null,
     },
   );
   if (finalizeError) return json({ error: "payout_finalize_failed" }, 500);

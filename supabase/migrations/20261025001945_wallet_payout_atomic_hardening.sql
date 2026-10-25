@@ -443,10 +443,10 @@ GRANT EXECUTE ON FUNCTION public.start_feexpay_payout(uuid, uuid)
 CREATE OR REPLACE FUNCTION public.finalize_feexpay_payout(
   p_attempt_id uuid,
   p_status text,
-  p_provider_reference text DEFAULT NULL,
-  p_provider_response jsonb DEFAULT '{}'::jsonb,
-  p_reason text DEFAULT NULL,
-  p_actor_id uuid DEFAULT NULL
+  p_provider_reference text,
+  p_provider_response jsonb,
+  p_reason text,
+  p_actor_id uuid
 )
 RETURNS TABLE(attempt_id uuid, request_id uuid, status text, refunded boolean)
 LANGUAGE plpgsql
@@ -634,6 +634,29 @@ REVOKE ALL ON FUNCTION public.finalize_feexpay_payout(uuid, text, text, jsonb, t
 GRANT EXECUTE ON FUNCTION public.finalize_feexpay_payout(uuid, text, text, jsonb, text, uuid)
   TO service_role;
 
+-- Keep the previous 5-argument API unambiguous and fail-closed while Edge
+-- Functions roll. New admin calls must provide p_actor_id; webhooks pass NULL.
+CREATE OR REPLACE FUNCTION public.finalize_feexpay_payout(
+  p_attempt_id uuid,
+  p_status text,
+  p_provider_reference text DEFAULT NULL,
+  p_provider_response jsonb DEFAULT '{}'::jsonb,
+  p_reason text DEFAULT NULL
+)
+RETURNS TABLE(attempt_id uuid, request_id uuid, status text, refunded boolean)
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  RAISE EXCEPTION 'payout_rpc_upgrade_required';
+END;
+$$;
+REVOKE ALL ON FUNCTION public.finalize_feexpay_payout(uuid, text, text, jsonb, text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.finalize_feexpay_payout(uuid, text, text, jsonb, text)
+  TO service_role;
+
 -- Admin-only read model for safe reconciliation without fetching client/raw provider data.
 CREATE OR REPLACE FUNCTION public.list_admin_wallet_withdrawals_v2(p_status text DEFAULT 'pending')
 RETURNS TABLE(
@@ -698,6 +721,11 @@ BEGIN
      OR pg_catalog.has_function_privilege('authenticated', 'public.finalize_feexpay_payout(uuid, text, text, jsonb, text, uuid)', 'EXECUTE')
      OR NOT pg_catalog.has_function_privilege('service_role', 'public.finalize_feexpay_payout(uuid, text, text, jsonb, text, uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'payout_finalize_acl_invalid';
+  END IF;
+  IF pg_catalog.has_function_privilege('anon', 'public.finalize_feexpay_payout(uuid, text, text, jsonb, text)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('authenticated', 'public.finalize_feexpay_payout(uuid, text, text, jsonb, text)', 'EXECUTE')
+     OR NOT pg_catalog.has_function_privilege('service_role', 'public.finalize_feexpay_payout(uuid, text, text, jsonb, text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'legacy_payout_finalize_acl_invalid';
   END IF;
   IF pg_catalog.has_function_privilege('anon', 'public.create_wallet_withdrawal_v2(uuid, numeric, text, uuid)', 'EXECUTE')
      OR NOT pg_catalog.has_function_privilege('authenticated', 'public.create_wallet_withdrawal_v2(uuid, numeric, text, uuid)', 'EXECUTE') THEN
