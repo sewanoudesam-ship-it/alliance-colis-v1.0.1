@@ -251,7 +251,13 @@ export async function confirmCustomerDelivery(
     console.error("confirmCustomerDelivery:", error.message);
     return { success: false, error: error.message };
   }
-  return { success: data === true };
+  // Le RPC est contractuellement booléen. Ne jamais transformer une réponse
+  // vide ou fausse en simple erreur générique côté interface.
+  if (data !== true) {
+    console.error("confirmCustomerDelivery: unexpected RPC result", data);
+    return { success: false, error: "confirmation_not_recorded" };
+  }
+  return { success: true };
 }
 
 /** Suivi client : une livraison est rattachée directement à une commande. */

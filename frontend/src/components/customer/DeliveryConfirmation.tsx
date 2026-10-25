@@ -35,6 +35,7 @@ function errorMessage(error?: string) {
   if (error?.includes("authentication_required")) return "Votre session a expiré. Reconnectez-vous puis réessayez.";
   if (error?.includes("delivery_not_confirmable")) return "Cette livraison ne peut plus être confirmée dans son état actuel.";
   if (error?.includes("delivery_not_accessible")) return "Cette livraison n’est pas rattachée à votre compte client.";
+  if (error?.includes("confirmation_not_recorded")) return "Le serveur n’a pas enregistré la réception. Actualisez le suivi puis réessayez.";
   return "La confirmation n’a pas abouti. Actualisez le suivi puis réessayez.";
 }
 
