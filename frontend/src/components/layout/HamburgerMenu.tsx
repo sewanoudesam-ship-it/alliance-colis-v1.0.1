@@ -115,7 +115,7 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
           </>
         )}
 
-        {referralAvailable && (role === "customer" || role === "seller" || role === "courier") && (
+        {referralAvailable && (role === "seller" || role === "courier") && (
           <>
             <p className="ac-drawer__section-label">Programme</p>
             <button className="ac-drawer__item" onClick={onOpenReferral}>◇ Parrainage et bonus</button>

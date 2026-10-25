@@ -62,7 +62,9 @@ export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
-  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "customer" || role === "seller" || role === "courier"));
+  // Un compte client peut être filleul, mais ne participe jamais au programme.
+  // L'accès partenaire exige un rôle vendeur/coursier effectivement actif.
+  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "seller" || role === "courier"));
   const { campaignWindow: referralCampaignWindow, resolved: referralWindowResolved } = useReferralCampaignWindow(userId, referralEligible);
 
   const initialNavigation = readPublicNavigation();
