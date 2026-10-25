@@ -27,6 +27,16 @@ export type ReferralOverview = { campaigns: number; active_campaigns: number; re
 
 function message(error: { message?: string } | null, fallback: string) { return error?.message ?? fallback; }
 
+export async function getPublicReferralCampaignWindow(): Promise<ReferralCampaignWindow | null> {
+  const { data, error } = await supabase.rpc("get_public_referral_campaign_window");
+  if (error) throw new Error(message(error, "Impossible de vérifier la disponibilité du parrainage."));
+  const row = (Array.isArray(data) ? data[0] : data) as Partial<ReferralCampaignWindow> | null;
+  if (!row || typeof row.campaign_id !== "string" || typeof row.campaign_name !== "string" || row.is_open !== true) return null;
+  if (typeof row.starts_at !== "string" || typeof row.closes_at !== "string" || typeof row.server_now !== "string") return null;
+  if (![row.starts_at, row.closes_at, row.server_now].every((value) => Number.isFinite(Date.parse(value)))) return null;
+  return row as ReferralCampaignWindow;
+}
+
 export async function getReferralCampaignWindow(): Promise<ReferralCampaignWindow | null> {
   const { data, error } = await supabase.rpc("get_referral_campaign_window");
   if (error) throw new Error(message(error, "Impossible de vérifier la période du parrainage."));
@@ -52,6 +62,11 @@ export async function listActiveReferralCampaigns(): Promise<ReferralCampaign[]>
 export async function getOrCreateReferralInvite(campaignId: string): Promise<ReferralInvite> {
   const { data, error } = await supabase.rpc("get_or_create_referral_invite_code", { p_campaign_id: campaignId });
   if (error) throw new Error(message(error, "Impossible de créer votre code de parrainage."));
+  return (Array.isArray(data) ? data[0] : data) as ReferralInvite;
+}
+export async function updateReferralInviteCode(campaignId: string, code: string): Promise<ReferralInvite> {
+  const { data, error } = await supabase.rpc("update_referral_invite_code", { p_campaign_id: campaignId, p_code: code.trim() });
+  if (error) throw new Error(message(error, "Impossible de modifier votre code de parrainage."));
   return (Array.isArray(data) ? data[0] : data) as ReferralInvite;
 }
 export async function registerReferralByCode(code: string): Promise<string> {

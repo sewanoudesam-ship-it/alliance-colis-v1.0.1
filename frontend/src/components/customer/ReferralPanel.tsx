@@ -6,6 +6,7 @@ import {
   listMyReferralBonuses,
   listMyReferralRelationships,
   registerReferralByCode,
+  updateReferralInviteCode,
   type ReferralBonus,
   type ReferralCampaign,
   type ReferralCampaignWindow,
@@ -29,6 +30,7 @@ function formatProgramDate(value: string) {
 export default function ReferralPanel({ initialCode = "", programWindow, canRegisterCode }: Props) {
   const [campaign, setCampaign] = useState<ReferralCampaign | null>(null);
   const [inviteCode, setInviteCode] = useState("");
+  const [customCode, setCustomCode] = useState("");
   const [codeInput, setCodeInput] = useState(initialCode);
   const [relationships, setRelationships] = useState<ReferralRelationship[]>([]);
   const [bonuses, setBonuses] = useState<ReferralBonus[]>([]);
@@ -58,7 +60,9 @@ export default function ReferralPanel({ initialCode = "", programWindow, canRegi
       setCampaign(active);
       setRelationships(links);
       setBonuses(ledger);
-      setInviteCode(active ? (await getOrCreateReferralInvite(active.id)).code : "");
+      const invite = active ? await getOrCreateReferralInvite(active.id) : null;
+      setInviteCode(invite?.code ?? "");
+      setCustomCode(invite?.code ?? "");
     } catch (error) {
       setNotice({ type: "danger", text: error instanceof Error ? error.message : "Impossible de charger le parrainage." });
     } finally {
@@ -101,6 +105,22 @@ export default function ReferralPanel({ initialCode = "", programWindow, canRegi
     }
   }
 
+  async function saveCustomCode() {
+    if (!campaign || !customCode.trim()) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const invite = await updateReferralInviteCode(campaign.id, customCode);
+      setInviteCode(invite.code);
+      setCustomCode(invite.code);
+      setNotice({ type: "success", text: "Votre code personnel a été modifié." });
+    } catch (error) {
+      setNotice({ type: "danger", text: error instanceof Error ? error.message : "Code personnel non accepté." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section aria-labelledby="referral-title">
       <div className="ac-flex ac-justify-between ac-items-center ac-mb-16" style={{ gap: 12, flexWrap: "wrap" }}>
@@ -136,6 +156,21 @@ export default function ReferralPanel({ initialCode = "", programWindow, canRegi
                   <strong style={{ fontSize: 28, letterSpacing: 2 }}>{inviteCode || "—"}</strong>
                   <button className="ac-btn ac-btn--primary" type="button" onClick={() => void copyOrShare()} disabled={!inviteCode}>Partager mon invitation</button>
                 </div>
+                <div className="ac-flex ac-gap-8 ac-mt-8" style={{ flexWrap: "wrap" }}>
+                  <input
+                    className="ac-input"
+                    style={{ maxWidth: 260 }}
+                    value={customCode}
+                    onChange={(event) => setCustomCode(event.target.value)}
+                    placeholder="VotrePrénom1234"
+                    autoComplete="off"
+                    maxLength={64}
+                  />
+                  <button className="ac-btn ac-btn--outline" type="button" onClick={() => void saveCustomCode()} disabled={busy || !customCode.trim() || customCode === inviteCode}>
+                    {busy ? "Enregistrement…" : "Modifier mon code"}
+                  </button>
+                </div>
+                <p className="ac-help-text ac-mt-8">Le code doit commencer par votre prénom et se terminer par 1 à 4 chiffres, par exemple Samson456 ou Jeanne1234.</p>
                 <p className="ac-text-sm ac-mt-8">Campagne : {campaign.name}. Le bonus est de {campaign.bonus_rate}% de la commission acquise du client parrainé, sans chaîne indirecte. Le code ne révèle aucune donnée personnelle.</p>
               </div>
 

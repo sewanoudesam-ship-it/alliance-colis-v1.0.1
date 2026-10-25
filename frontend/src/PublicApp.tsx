@@ -175,7 +175,7 @@ export default function PublicApp() {
   // Le catalogue public ne dépend pas de la session. Le rendre pendant la
   // restauration évite de laisser l’écran vide sans exposer de données privées.
   if (initializing || !user) {
-    if (showAuth) return <AuthGate />;
+    if (showAuth || referralCode.trim()) return <AuthGate initialReferralCode={referralCode} />;
     return <PublicMarketplace onRequestAuth={() => setShowAuth(true)} />;
   }
 

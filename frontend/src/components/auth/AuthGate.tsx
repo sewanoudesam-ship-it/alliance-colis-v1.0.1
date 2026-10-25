@@ -7,6 +7,7 @@ import LegalPage from "../legal/LegalPage";
 import Footer from "../layout/Footer";
 import logo from "../../assets/logo.webp";
 import type { AuthError } from "@supabase/supabase-js";
+import { getPublicReferralCampaignWindow, registerReferralByCode, type ReferralCampaignWindow } from "../../services/referralService";
 
 /**
  * Convertit une erreur Supabase Auth en message lisible. Filet de sécurité
@@ -33,6 +34,7 @@ const RESET_PASSWORD_PATH = "/reset-password";
 const PRODUCTION_ORIGIN = "https://www.alliancecolis.com";
 const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
 const RECOVERY_VALIDITY_MS = 180_000;
+const PENDING_REFERRAL_CODE_KEY = "alliance_colis_pending_referral_code";
 
 function getRecoveryRedirectUrl() {
   const hostname = window.location.hostname;
@@ -64,10 +66,12 @@ function passwordStrengthError(value: string): string | null {
   return null;
 }
 
-export default function AuthGate() {
+type AuthGateProps = { initialReferralCode?: string };
+
+export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const isResetRoute = window.location.pathname.replace(/\/$/, "") === RESET_PASSWORD_PATH;
   const recoveryRedirectPresent = isResetRoute && (initialRecoveryRedirect || hasRecoveryRedirect());
-  const [view, setView] = useState<View>(() => isResetRoute ? "reset" : "login");
+  const [view, setView] = useState<View>(() => isResetRoute ? "reset" : initialReferralCode.trim() ? "signup" : "login");
   const [legalView, setLegalView] = useState<LegalView>(null);
   const [message, setMessage] = useState<{ type: "danger" | "success" | "info"; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -80,6 +84,8 @@ export default function AuthGate() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [country, setCountry] = useState("CI");
+  const [signupReferralCode, setSignupReferralCode] = useState(initialReferralCode.trim().toUpperCase());
+  const [referralCampaignWindow, setReferralCampaignWindow] = useState<ReferralCampaignWindow | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [newPassword, setNewPassword] = useState("");
@@ -87,6 +93,39 @@ export default function AuthGate() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showResetConfirmation, setShowResetConfirmation] = useState(false);
   const [recoveryState, setRecoveryState] = useState<RecoveryState>(() => isResetRoute ? "checking" : "idle");
+
+  useEffect(() => {
+    if (isResetRoute) return;
+    let disposed = false;
+    void getPublicReferralCampaignWindow()
+      .then((window) => { if (!disposed) setReferralCampaignWindow(window); })
+      .catch((error) => { console.error("getPublicReferralCampaignWindow:", error); });
+    return () => { disposed = true; };
+  }, [isResetRoute]);
+
+  useEffect(() => {
+    if (!referralCampaignWindow) return;
+    const closesAt = Date.parse(referralCampaignWindow.closes_at);
+    const serverNow = Date.parse(referralCampaignWindow.server_now);
+    if (!Number.isFinite(closesAt) || !Number.isFinite(serverNow)) return;
+    const timer = window.setTimeout(() => setReferralCampaignWindow(null), Math.max(0, closesAt - serverNow) + 100);
+    return () => window.clearTimeout(timer);
+  }, [referralCampaignWindow]);
+
+  async function attachPendingReferralCode(code: string) {
+    const normalized = code.trim();
+    if (!normalized) return;
+    try {
+      await registerReferralByCode(normalized);
+      window.localStorage.removeItem(PENDING_REFERRAL_CODE_KEY);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "";
+      if (/campaign_not_active|referral_code_invalid|already_attached|self_referral/i.test(detail)) {
+        window.localStorage.removeItem(PENDING_REFERRAL_CODE_KEY);
+      }
+      console.warn("registerReferralByCode:", error);
+    }
+  }
 
   useEffect(() => {
     let timeoutId: number | undefined;
@@ -173,9 +212,13 @@ export default function AuthGate() {
       return;
     }
     setLoading(true);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) setMessage({ type: "danger", text: friendlyAuthError(error) });
+    else {
+      const pendingCode = window.localStorage.getItem(PENDING_REFERRAL_CODE_KEY);
+      if (pendingCode && data.session) await attachPendingReferralCode(pendingCode);
+    }
   }
 
   async function handleSignup() {
@@ -201,8 +244,9 @@ export default function AuthGate() {
     setLoading(true);
     const selected = COUNTRIES.find((c) => c.code === country);
     const fullPhone = `${selected?.prefix ?? ""}${phone}`;
+    const referralCode = referralCampaignWindow?.is_open ? signupReferralCode.trim().toUpperCase() : "";
 
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -212,6 +256,7 @@ export default function AuthGate() {
           country,
           terms_accepted: true,
           terms_version: TERMS_VERSION,
+          referral_code: referralCode || undefined,
         },
       },
     });
@@ -222,8 +267,12 @@ export default function AuthGate() {
       return;
     }
 
+    if (referralCode) {
+      window.localStorage.setItem(PENDING_REFERRAL_CODE_KEY, referralCode);
+      if (data.session) await attachPendingReferralCode(referralCode);
+    }
     setLoading(false);
-    setMessage({ type: "success", text: "Compte créé avec succès. Vous pouvez vous connecter." });
+    setMessage({ type: "success", text: referralCode ? "Compte créé. Votre code de parrainage sera activé après la confirmation et la connexion." : "Compte créé avec succès. Vous pouvez vous connecter." });
     setView("login");
   }
 
@@ -327,6 +376,20 @@ export default function AuthGate() {
                       <input className="ac-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="XX XX XX XX" />
                     </div>
                   </div>
+                  {referralCampaignWindow?.is_open && (
+                    <div className="ac-field">
+                      <label className="ac-label">Code de parrainage (facultatif)</label>
+                      <input
+                        className="ac-input"
+                        value={signupReferralCode}
+                        onChange={(e) => setSignupReferralCode(e.target.value.toUpperCase())}
+                        placeholder="Ex : SAMSON456"
+                        autoComplete="off"
+                        maxLength={64}
+                      />
+                      <span className="ac-help-text">Le code sera validé par le serveur pendant la campagne active.</span>
+                    </div>
+                  )}
                 </>
               )}
 
