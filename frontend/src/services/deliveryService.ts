@@ -120,7 +120,7 @@ export async function assignNearestCourier(deliveryId: string): Promise<{ succes
 export async function listCourierMissions(courierId: string): Promise<Delivery[]> {
   const { data, error } = await supabase
     .from("deliveries")
-    .select("*, orders(*)")
+    .select("*, orders(*), delivery_requests(*)")
     .eq("courier_id", courierId)
     .in("status", ["assigned", "accepted", "picked_up", "in_progress"])
     .order("created_at", { ascending: false });
@@ -181,16 +181,16 @@ export async function getCourierDelivery(deliveryId: string): Promise<Delivery |
 }
 
 /** Mise à jour opérationnelle via un RPC qui impose le propriétaire et la transition. */
-export async function updateDeliveryStatus(deliveryId: string, status: DeliveryStatus): Promise<boolean> {
+export async function updateDeliveryStatus(deliveryId: string, status: DeliveryStatus): Promise<{ success: boolean; error?: string }> {
   const { data, error } = await supabase.rpc("courier_update_delivery_status", {
     p_delivery_id: deliveryId,
     p_status: status,
   });
   if (error) {
     console.error("updateDeliveryStatus:", error.message);
-    return false;
+    return { success: false, error: error.message };
   }
-  return data === true;
+  return { success: data === true };
 }
 
 export async function acceptAssignedDelivery(deliveryId: string): Promise<{ success: boolean; error?: string }> {

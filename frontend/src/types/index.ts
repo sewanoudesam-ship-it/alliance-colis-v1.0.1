@@ -253,6 +253,7 @@ export type DeliveryStatus =
 export type Delivery = {
   id: string;
   order_id: string | null;
+  delivery_request_id?: string | null;
   package_id?: string | null;
   courier_id?: string | null;
   delivery_mode?: "L1" | "L2" | "L3" | null;
@@ -283,6 +284,8 @@ export type Delivery = {
   delivered_at?: string | null;
   created_at: string;
   updated_at: string;
+  orders?: Order | null;
+  delivery_requests?: DeliveryRequest | null;
 };
 
 export type CustomerServiceHistoryItem = {

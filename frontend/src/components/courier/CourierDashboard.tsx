@@ -43,6 +43,16 @@ function readCourierTab(): Tab {
   return value && COURIER_TABS.has(value) ? value : "active";
 }
 
+function deliveryDestination(delivery: Delivery): { latitude: number; longitude: number } | null {
+  const latitude = delivery.delivery_requests?.delivery_latitude ?? delivery.orders?.delivery_latitude;
+  const longitude = delivery.delivery_requests?.delivery_longitude ?? delivery.orders?.delivery_longitude;
+  if (typeof latitude !== "number" || !Number.isFinite(latitude)
+    || typeof longitude !== "number" || !Number.isFinite(longitude)
+    || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180
+    || (latitude === 0 && longitude === 0)) return null;
+  return { latitude, longitude };
+}
+
 const NEXT_STATUS: Record<string, DeliveryStatus | null> = {
   assigned: "accepted",
   accepted: "picked_up",
@@ -268,8 +278,12 @@ export default function CourierDashboard({ userId }: Props) {
     }
   }
 
-  function openGoogleMaps() {
-    window.open("https://www.google.com/maps", "_blank", "noopener,noreferrer");
+  function openGoogleMaps(delivery?: Delivery) {
+    const destination = delivery ? deliveryDestination(delivery) : null;
+    const url = destination
+      ? `https://www.google.com/maps/dir/?api=1&destination=${destination.latitude},${destination.longitude}&travelmode=driving`
+      : "https://www.google.com/maps";
+    window.open(url, "_blank", "noopener,noreferrer");
   }
 
   async function toggleAvailability() {
@@ -309,10 +323,15 @@ export default function CourierDashboard({ userId }: Props) {
         return;
       }
     } else {
-      const ok = await updateDeliveryStatus(delivery.id, next);
+      const result = await updateDeliveryStatus(delivery.id, next);
       setBusyDeliveryId(null);
-      if (!ok) {
-        setMissionMessage("La mise à jour de la mission a échoué. Actualisez puis réessayez.");
+      if (!result.success) {
+        const error = result.error ?? "delivery_transition_failed";
+        setMissionMessage(error.includes("delivery_not_accessible")
+          ? "Cette mission n’est plus accessible à votre compte. Actualisez la page."
+          : error.includes("delivery_transition_not_allowed")
+            ? "La mission a déjà changé d’état. Actualisez la page."
+            : "La mise à jour de la mission a échoué. Vérifiez votre connexion puis réessayez.");
         return;
       }
     }
@@ -352,7 +371,7 @@ export default function CourierDashboard({ userId }: Props) {
             <strong>Autorisation de position :</strong> appuyez sur « En ligne », puis choisissez « Autoriser » dans la demande du navigateur. Si la permission a été refusée, ouvrez les paramètres du site dans Chrome et autorisez la localisation, puis vérifiez Google Maps.
             <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8">
               <button className="ac-btn ac-btn--primary ac-btn--sm" type="button" onClick={toggleOnline}>Autoriser ma position</button>
-              <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={openGoogleMaps}>Ouvrir Google Maps ↗</button>
+              <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={() => openGoogleMaps()}>Ouvrir Google Maps ↗</button>
             </div>
           </div>
         )}
@@ -407,6 +426,17 @@ export default function CourierDashboard({ userId }: Props) {
               <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.delivery_fee)}</p>
               {NEXT_STATUS[d.status] && (
                 <button className="ac-btn ac-btn--dark" disabled={busyDeliveryId === d.id} onClick={() => void handleAdvance(d)}>{busyDeliveryId === d.id ? "Traitement…" : NEXT_LABEL[d.status]}</button>
+              )}
+              {(d.status === "picked_up" || d.status === "in_progress") && (
+                <div className="ac-mt-8">
+                  {deliveryDestination(d) ? (
+                    <button type="button" className="ac-btn ac-btn--outline" onClick={() => openGoogleMaps(d)}>
+                      Ouvrir l’itinéraire Google Maps ↗
+                    </button>
+                  ) : (
+                    <div className="ac-alert ac-alert--danger" role="alert">Les coordonnées GPS du point B ne sont pas disponibles pour cette mission.</div>
+                  )}
+                </div>
               )}
               {d.status === "in_progress" && <p className="ac-alert ac-alert--info ac-mt-8">Le coursier ne clôture pas la livraison. Seul le client confirme la réception depuis son espace.</p>}
               {confirmationQr?.delivery_id === d.id && <DeliveryConfirmationQr delivery={d} payload={confirmationQr} />}
