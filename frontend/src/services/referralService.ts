@@ -58,6 +58,11 @@ export async function saveAdminReferralCampaign(input: { id?: string; code: stri
   if (error) throw new Error(message(error, "Impossible d’enregistrer la campagne."));
   return data as string;
 }
+export async function activateAdminReferralCampaign(id: string): Promise<string> {
+  const { data, error } = await supabase.rpc("admin_activate_referral_campaign", { p_campaign_id: id });
+  if (error) throw new Error(message(error, "Impossible d’activer la campagne."));
+  return data as string;
+}
 export async function closeAdminReferralCampaign(id: string): Promise<string> {
   const { data, error } = await supabase.rpc("close_referral_campaign", { p_campaign_id: id, p_reason: "Clôture décidée par l’administration." });
   if (error) throw new Error(message(error, "Impossible de clôturer la campagne."));

@@ -81,3 +81,15 @@ Le programme de parrainage est une fonctionnalité réservée à l’espace clie
 L’administration peut programmer une campagne avec un calendrier et une heure de début et de fin. Les valeurs sont converties en `timestamptz` avec le fuseau explicite `Africa/Abidjan` (UTC en Côte d’Ivoire), puis la base décide de l’état temporel avec son horloge serveur. Une campagne future reste enregistrée mais ne crée aucun code, aucune relation et aucun bonus. Une campagne clôturée disparaît immédiatement de la visibilité opérationnelle ; les écritures historiques restent conservées pour l’audit financier.
 
 Le calcul financier reste exclusivement serveur : bonus fixe de 2 %, plafond de cinq filleuls directs, idempotence sur `source_commission_id`, ledger append-only et aucune rémunération calculée à partir de l’horloge ou d’un montant fourni par le navigateur.
+
+## Règles métier du programme de parrainage — lot R2
+
+Le programme de parrainage est une fonctionnalité réservée à l’espace client. Les comptes ayant pour rôle primaire `seller`, `seller_pending`, `courier` ou `courier_pending` ne doivent jamais voir son entrée de menu, son écran, son lien ou ses données, même si une URL de navigation est saisie manuellement. Le backend ne doit exposer comme campagne opérationnelle qu’une campagne `active` dont `starts_at <= now()` et dont `closes_at` est nul ou strictement supérieur à `now()`.
+
+L’administration peut programmer une campagne avec un calendrier et une heure de début et de fin. Les valeurs sont converties en `timestamptz` avec le fuseau explicite `Africa/Abidjan` (UTC en Côte d’Ivoire), puis la base décide de l’état temporel avec son horloge serveur. Une campagne future reste enregistrée mais ne crée aucun code, aucune relation et aucun bonus. Une campagne clôturée disparaît immédiatement de la visibilité opérationnelle ; les écritures historiques restent conservées pour l’audit financier.
+
+Le calcul financier reste exclusivement serveur : bonus fixe de 2 %, plafond de cinq filleuls directs, idempotence sur `source_commission_id`, ledger append-only et aucune rémunération calculée à partir de l’horloge ou d’un montant fourni par le navigateur.
+
+## Règles complémentaires R3 — création unique et activation différée
+
+La création d’une campagne produit d’abord une campagne unique en statut `draft`. Le système refuse une seconde campagne ouverte (`draft` ou `active`) tant que la précédente n’est pas clôturée. L’administration ne peut activer la campagne qu’avec l’action dédiée « Activer », lorsque sa date de début est encore future selon l’horloge PostgreSQL. L’activation conserve exactement le code, le nom et les fenêtres temporelles déjà enregistrés ; elle ne recrée pas une campagne et ne modifie aucun montant financier. Une campagne dont la date de début est dépassée ne présente pas d’action d’activation et doit être archivée ou corrigée selon le workflow d’administration.

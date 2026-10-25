@@ -69,3 +69,21 @@
 - [ ] Le dashboard administrateur affiche un calendrier et une heure de début ainsi qu’un calendrier et une heure de fin, avec le fuseau `Africa/Abidjan` clairement indiqué et une validation empêchant une fin antérieure au début.
 - [ ] La désactivation/clôture d’une campagne la retire immédiatement de la visibilité opérationnelle sans supprimer les relations, le ledger, les événements, les créances ou les anomalies historiques.
 - [ ] Le calcul financier reste serveur, idempotent sur `source_commission_id`, limité à 2 % et cinq filleuls directs, sans dépendre de l’horloge ou de montants fournis par le navigateur.
+
+## Lot R2 — visibilité et programmation du parrainage
+
+- [ ] Le programme de parrainage est visible uniquement dans l’espace client ; il disparaît totalement des comptes `seller`, `seller_pending`, `courier` et `courier_pending`, y compris lorsqu’une URL de section est saisie manuellement.
+- [ ] Lorsqu’aucune campagne serveur n’est actuellement ouverte, aucun bouton, écran, code d’invitation, bonus ou lien de parrainage n’est présenté dans les espaces opérationnels non concernés.
+- [ ] Une campagne `active` n’est opérationnelle que lorsque `starts_at <= now()` et que `closes_at` est nul ou strictement supérieur à `now()` selon l’horloge PostgreSQL ; une campagne future ne génère ni code, ni relation, ni bonus.
+- [ ] Le dashboard administrateur affiche un calendrier et une heure de début ainsi qu’un calendrier et une heure de fin, avec le fuseau `Africa/Abidjan` clairement indiqué et une validation empêchant une fin antérieure au début.
+- [ ] La désactivation/clôture d’une campagne la retire immédiatement de la visibilité opérationnelle sans supprimer les relations, le ledger, les événements, les créances ou les anomalies historiques.
+- [ ] Le calcul financier reste serveur, idempotent sur `source_commission_id`, limité à 2 % et cinq filleuls directs, sans dépendre de l’horloge ou de montants fournis par le navigateur.
+
+## Lot R3 — création unique et activation différée
+
+- [ ] La section de création produit une seule campagne ouverte à la fois ; une campagne `draft` ou `active` empêche toute nouvelle création jusqu’à sa clôture.
+- [ ] La création enregistre d’abord la campagne en `draft`, sans rendre le programme visible ni générer de bonus.
+- [ ] Une campagne `draft` dont la date de début est encore future affiche un bouton **Activer** dédié.
+- [ ] L’activation est exécutée par un RPC serveur qui vérifie l’administration, la date future selon `now()` et l’absence d’une autre campagne ouverte.
+- [ ] L’activation ne recrée pas la campagne et ne modifie ni son code, ni son nom, ni ses dates, ni les règles financières.
+- [ ] Une campagne dont la date de début est passée ne peut pas être activée ; elle peut être archivée/clôturée sans supprimer son historique.

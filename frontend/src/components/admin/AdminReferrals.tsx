@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { closeAdminReferralCampaign, getAdminReferralOverview, listAdminReferralCampaigns, saveAdminReferralCampaign, type ReferralCampaign, type ReferralOverview } from "../../services/referralService";
+import { activateAdminReferralCampaign, closeAdminReferralCampaign, getAdminReferralOverview, listAdminReferralCampaigns, saveAdminReferralCampaign, type ReferralCampaign, type ReferralOverview } from "../../services/referralService";
 import { formatDateShort, formatFCFA } from "../../utils/format";
 
 const ABIDJAN_TIME_ZONE = "Africa/Abidjan";
@@ -44,6 +44,7 @@ export default function AdminReferrals() {
   const [name, setName] = useState("");
   const [startsAt, setStartsAt] = useState(() => datePartsInAbidjan(new Date()));
   const [closesAt, setClosesAt] = useState("");
+  const [nowMs, setNowMs] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +57,7 @@ export default function AdminReferrals() {
       const [items, stats] = await Promise.all([listAdminReferralCampaigns(), getAdminReferralOverview()]);
       setCampaigns(items);
       setOverview(stats);
+      setNowMs(Date.now());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Impossible de charger le programme de parrainage.");
     } finally {
@@ -80,14 +82,14 @@ export default function AdminReferrals() {
       await saveAdminReferralCampaign({
         code,
         name,
-        status: "active",
+        status: "draft",
         startsAt: abidjanInputToIso(startsAt),
         closesAt: abidjanInputToIso(closesAt),
       });
       setCode("");
       setName("");
       setClosesAt("");
-      setSuccess("Campagne programmée. Elle apparaîtra automatiquement à l’heure serveur prévue.");
+      setSuccess("Brouillon unique enregistré. Utilisez le bouton Activer lorsque la date de début est encore à venir.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Impossible d’enregistrer la campagne.");
@@ -96,14 +98,34 @@ export default function AdminReferrals() {
     }
   }
 
+  async function activateCampaign(campaign: ReferralCampaign) {
+    if (!campaign.starts_at || new Date(campaign.starts_at).getTime() <= nowMs) {
+      setError("Cette campagne ne peut plus être activée : sa date de début est passée.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await activateAdminReferralCampaign(campaign.id);
+      setSuccess("Campagne activée. Le serveur la rendra visible à sa date de début.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Impossible d’activer la campagne.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function closeCampaign(campaign: ReferralCampaign) {
-    if (!window.confirm(`Désactiver la campagne « ${campaign.name} » ? Les historiques financiers seront conservés.`)) return;
+    const action = campaign.status === "draft" ? "archiver" : "désactiver";
+    if (!window.confirm(`${action[0].toUpperCase()}${action.slice(1)} la campagne « ${campaign.name} » ? Les historiques financiers seront conservés.`)) return;
     setBusy(true);
     setError(null);
     setSuccess(null);
     try {
       await closeAdminReferralCampaign(campaign.id);
-      setSuccess("Campagne désactivée. Elle est retirée de la visibilité opérationnelle.");
+      setSuccess(campaign.status === "draft" ? "Brouillon archivé." : "Campagne désactivée. Elle est retirée de la visibilité opérationnelle.");
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Impossible de désactiver la campagne.");
@@ -136,8 +158,8 @@ export default function AdminReferrals() {
       )}
 
       <div className="ac-card ac-card--pad ac-mb-8">
-        <h3 className="ac-section-title">Programmer une campagne</h3>
-        <p className="ac-text-sm ac-mb-8">Les dates sont enregistrées en heure d’Abidjan (UTC+00). L’horloge PostgreSQL décide seule de l’ouverture effective.</p>
+        <h3 className="ac-section-title">Créer une campagne unique</h3>
+        <p className="ac-text-sm ac-mb-8">La création produit d’abord un brouillon. Les dates sont enregistrées en heure d’Abidjan (UTC+00), puis l’administration doit l’activer avant son début.</p>
         <div className="ac-form-grid">
           <label className="ac-field"><span className="ac-label">Code campagne</span><input className="ac-input" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="TERRAIN-2026" /></label>
           <label className="ac-field"><span className="ac-label">Nom public</span><input className="ac-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="Campagne terrain Alliance Colis" /></label>
@@ -145,7 +167,7 @@ export default function AdminReferrals() {
           <label className="ac-field"><span className="ac-label">Fin — Abidjan (UTC+00), optionnelle</span><input className="ac-input" type="datetime-local" step="60" value={closesAt} min={startsAt} onChange={(event) => setClosesAt(event.target.value)} /></label>
         </div>
         <button className="ac-btn ac-btn--primary ac-mt-8" type="button" onClick={() => void createCampaign()} disabled={busy || code.trim().length < 4 || name.trim().length < 3 || !startsAt}>
-          {busy ? "Enregistrement…" : "Programmer et activer"}
+          {busy ? "Enregistrement…" : "Créer le brouillon"}
         </button>
       </div>
 
@@ -163,7 +185,9 @@ export default function AdminReferrals() {
                 </div>
                 <div className="ac-flex ac-gap-8 ac-items-center">
                   <span className={`ac-badge ${campaign.status === "active" ? "ac-badge--success" : "ac-badge--neutral"}`}>{campaign.status}</span>
-                  {campaign.status === "active" && <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={() => void closeCampaign(campaign)} disabled={busy}>Désactiver</button>}
+                  {campaign.status === "draft" && campaign.starts_at && new Date(campaign.starts_at).getTime() > nowMs && <button className="ac-btn ac-btn--primary ac-btn--sm" type="button" onClick={() => void activateCampaign(campaign)} disabled={busy}>Activer</button>}
+                  {campaign.status === "draft" && campaign.starts_at && new Date(campaign.starts_at).getTime() <= nowMs && <span className="ac-badge ac-badge--warning">Date dépassée</span>}
+                  {(campaign.status === "draft" || campaign.status === "active") && <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={() => void closeCampaign(campaign)} disabled={busy}>{campaign.status === "draft" ? "Archiver" : "Désactiver"}</button>}
                 </div>
               </div>
             ))}
