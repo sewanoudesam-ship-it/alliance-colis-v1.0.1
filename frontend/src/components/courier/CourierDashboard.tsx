@@ -53,6 +53,11 @@ function deliveryDestination(delivery: Delivery): { latitude: number; longitude:
   return { latitude, longitude };
 }
 
+function deliveryContactPhone(delivery: Delivery): string | null {
+  const phone = delivery.delivery_requests?.recipient_phone ?? delivery.orders?.customer_phone;
+  return phone?.trim() || null;
+}
+
 const NEXT_STATUS: Record<string, DeliveryStatus | null> = {
   assigned: "accepted",
   accepted: "picked_up",
@@ -422,6 +427,16 @@ export default function CourierDashboard({ userId }: Props) {
                 <p className="ac-text-sm"><strong>{d.status === "accepted" ? "Étape 1 — Récupération au point A" : d.status === "picked_up" || d.status === "in_progress" ? "Étape 2 — Livraison vers le point B" : "Mission assignée"}</strong></p>
                 <p className="ac-text-sm ac-mt-8"><strong>Point A · Collecte :</strong> {d.pickup_address}</p>
                 <p className="ac-text-sm ac-mt-8"><strong>Point B · Livraison :</strong> {d.delivery_address}</p>
+              </div>
+              <div className="ac-card ac-card--soft ac-mb-8" style={{ padding: 12, borderColor: "rgba(10,86,168,0.25)" }}>
+                <p className="ac-text-sm"><strong>Contact à appeler pour remettre le colis</strong></p>
+                {deliveryContactPhone(d) ? (
+                  <a className="ac-btn ac-btn--outline ac-mt-8" href={`tel:${deliveryContactPhone(d)}`}>
+                    ☎ Appeler le destinataire · {deliveryContactPhone(d)}
+                  </a>
+                ) : (
+                  <p className="ac-text-sm ac-mt-8">Aucun numéro de destinataire n’a été renseigné pour cette mission. Contactez l’administration avant de vous déplacer.</p>
+                )}
               </div>
               <p className="ac-text-sm ac-mb-8">Frais de livraison : {formatFCFA(d.delivery_fee)}</p>
               {d.status === "waiting" && <div className="ac-alert ac-alert--info ac-mb-8">Cette course est en attente de dispatch. Le système recherche automatiquement un coursier disponible.</div>}
