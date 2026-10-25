@@ -63,6 +63,16 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     setDelivery(currentDelivery);
   }
 
+  async function refreshSelectedRequest() {
+    if (!selectedRequest) return;
+    const [request, currentDelivery] = await Promise.all([
+      getCustomerDeliveryRequest(selectedRequest.id),
+      getDeliveryByRequest(selectedRequest.id),
+    ]);
+    setSelectedRequest(request);
+    setDelivery(currentDelivery);
+  }
+
   useEffect(() => {
     let mounted = true;
     async function loadOrders() {
@@ -172,7 +182,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         </div>
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">La course est enregistrée. La livraison sera créée après confirmation du paiement.</p></div>}
-        {delivery && <><p className="ac-section-title">Suivi live de la course</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
+        {delivery && <><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelectedRequest} /><p className="ac-section-title">Suivi live de la course</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
       </div>
     );
   }
