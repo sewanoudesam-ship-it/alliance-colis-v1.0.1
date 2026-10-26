@@ -10,6 +10,7 @@ export type DeliveryRequestDraftInput = {
   deliveryAddress: string;
   deliveryLatitude: number;
   deliveryLongitude: number;
+  pickupContactPhone?: string;
   recipientPhone?: string;
   instructions?: string;
   originShopId?: string;
@@ -25,6 +26,7 @@ export async function createDeliveryRequestDraft(input: DeliveryRequestDraftInpu
     p_delivery_address: input.deliveryAddress,
     p_delivery_latitude: input.deliveryLatitude,
     p_delivery_longitude: input.deliveryLongitude,
+    p_pickup_contact_phone: input.pickupContactPhone?.trim() || null,
     p_recipient_phone: input.recipientPhone?.trim() || null,
     p_instructions: input.instructions?.trim() || null,
     p_origin_shop_id: input.originShopId ?? null,
