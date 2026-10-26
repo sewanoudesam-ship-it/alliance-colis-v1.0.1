@@ -37,11 +37,15 @@ export async function getDeliveryByRequest(requestId: string) {
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (error) {
-    console.error("getDeliveryByRequest:", error.message);
+  if (!error && data) return data;
+  if (error) console.warn("getDeliveryByRequest direct read unavailable, using customer RPC:", error.message);
+  const fallback = await supabase.rpc("get_customer_delivery_by_request", { p_request_id: requestId });
+  if (fallback.error) {
+    console.error("getDeliveryByRequest customer RPC:", fallback.error.message);
     return null;
   }
-  return data;
+  const row = Array.isArray(fallback.data) ? fallback.data[0] : fallback.data;
+  return row ?? null;
 }
 
 export async function listAdminDeliveryRequests(): Promise<AdminDeliveryRequest[]> {
