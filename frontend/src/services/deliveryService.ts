@@ -240,7 +240,7 @@ export async function getCourierDeliveryConfirmationQr(deliveryId: string): Prom
 export async function confirmCustomerDelivery(
   deliveryId: string,
   token: string | null,
-  method: "qr" | "manual",
+  method: "qr" | "manual" | "manual_code",
 ): Promise<{ success: boolean; error?: string }> {
   const { data, error } = await supabase.rpc("customer_confirm_delivery", {
     p_delivery_id: deliveryId,

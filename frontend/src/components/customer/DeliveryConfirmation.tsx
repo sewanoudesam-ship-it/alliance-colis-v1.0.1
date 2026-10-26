@@ -48,7 +48,7 @@ export default function DeliveryConfirmation({ delivery, onConfirmed }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
 
-  const submitToken = useCallback(async (rawValue: string, method: "qr" | "manual") => {
+  const submitToken = useCallback(async (rawValue: string, method: "qr" | "manual_code") => {
     if (busy) return;
     const payload = readScan(rawValue);
     const token = payload.token?.replace(/^Bearer\s+/i, "").trim();
@@ -144,7 +144,7 @@ export default function DeliveryConfirmation({ delivery, onConfirmed }: Props) {
         <summary className="ac-text-sm">Saisir le code manuellement</summary>
         <div className="ac-flex ac-gap-8 ac-mt-8" style={{ alignItems: "flex-start" }}>
           <input className="ac-input" value={manualToken} onChange={(event) => setManualToken(event.target.value)} placeholder="Collez le code complet communiqué par le coursier" aria-label="Code manuel de confirmation" autoComplete="off" spellCheck={false} />
-          <button type="button" className="ac-btn ac-btn--outline" disabled={busy || !manualToken.trim()} onClick={() => void submitToken(manualToken, "qr")}>Valider</button>
+          <button type="button" className="ac-btn ac-btn--outline" disabled={busy || !manualToken.trim()} onClick={() => void submitToken(manualToken, "manual_code")}>Valider</button>
         </div>
       </details>
     </div>
