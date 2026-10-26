@@ -261,6 +261,8 @@ export type Delivery = {
   origin_shop_id?: string | null;
   pickup_latitude?: number | null;
   pickup_longitude?: number | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
   status: DeliveryStatus;
   pickup_address: string;
   delivery_address: string;

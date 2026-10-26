@@ -44,8 +44,8 @@ function readCourierTab(): Tab {
 }
 
 function deliveryDestination(delivery: Delivery): { latitude: number; longitude: number } | null {
-  const latitude = delivery.delivery_requests?.delivery_latitude ?? delivery.orders?.delivery_latitude;
-  const longitude = delivery.delivery_requests?.delivery_longitude ?? delivery.orders?.delivery_longitude;
+  const latitude = delivery.delivery_latitude ?? delivery.delivery_requests?.delivery_latitude ?? delivery.orders?.delivery_latitude;
+  const longitude = delivery.delivery_longitude ?? delivery.delivery_requests?.delivery_longitude ?? delivery.orders?.delivery_longitude;
   if (typeof latitude !== "number" || !Number.isFinite(latitude)
     || typeof longitude !== "number" || !Number.isFinite(longitude)
     || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180

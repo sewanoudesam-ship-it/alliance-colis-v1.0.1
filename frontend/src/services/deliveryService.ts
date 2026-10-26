@@ -269,11 +269,15 @@ export async function getDeliveryByOrder(orderId: string): Promise<Delivery | nu
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (error) {
-    console.error("getDeliveryByOrder:", error.message);
+  if (!error && data) return data as Delivery;
+  if (error) console.warn("getDeliveryByOrder direct read unavailable, using customer RPC:", error.message);
+  const fallback = await supabase.rpc("get_customer_delivery_by_order", { p_order_id: orderId });
+  if (fallback.error) {
+    console.error("getDeliveryByOrder customer RPC:", fallback.error.message);
     return null;
   }
-  return data as Delivery | null;
+  const row = Array.isArray(fallback.data) ? fallback.data[0] : fallback.data;
+  return (row ?? null) as Delivery | null;
 }
 
 export async function calculateDeliveryRoute(deliveryId: string): Promise<{
