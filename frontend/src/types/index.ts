@@ -334,6 +334,7 @@ export type DeliveryRequest = {
   delivery_address: string;
   delivery_latitude: number;
   delivery_longitude: number;
+  pickup_contact_phone?: string | null;
   recipient_phone?: string | null;
   payer_phone?: string | null;
   instructions?: string | null;

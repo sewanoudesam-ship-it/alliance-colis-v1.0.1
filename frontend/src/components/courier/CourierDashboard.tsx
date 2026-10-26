@@ -58,6 +58,11 @@ function deliveryContactPhone(delivery: Delivery): string | null {
   return phone?.trim() || null;
 }
 
+function pickupContactPhone(delivery: Delivery): string | null {
+  const phone = delivery.delivery_requests?.pickup_contact_phone;
+  return phone?.trim() || null;
+}
+
 const NEXT_STATUS: Record<string, DeliveryStatus | null> = {
   assigned: "accepted",
   accepted: "picked_up",
@@ -429,7 +434,19 @@ export default function CourierDashboard({ userId }: Props) {
                 <p className="ac-text-sm ac-mt-8"><strong>Point B · Livraison :</strong> {d.delivery_address}</p>
               </div>
               <div className="ac-card ac-card--soft ac-mb-8" style={{ padding: 12, borderColor: "rgba(10,86,168,0.25)" }}>
-                <p className="ac-text-sm"><strong>Contact à appeler pour remettre le colis</strong></p>
+                {d.delivery_mode !== "L1" && (
+                  <>
+                    <p className="ac-text-sm"><strong>Contact à appeler au point de collecte</strong></p>
+                    {pickupContactPhone(d) ? (
+                      <a className="ac-btn ac-btn--outline ac-mt-8" href={`tel:${pickupContactPhone(d)}`}>
+                        ☎ Appeler le contact de collecte · {pickupContactPhone(d)}
+                      </a>
+                    ) : (
+                      <p className="ac-text-sm ac-mt-8">Aucun contact de collecte n’a été renseigné pour cette mission.</p>
+                    )}
+                  </>
+                )}
+                <p className="ac-text-sm" style={{ marginTop: d.delivery_mode !== "L1" ? 12 : 0 }}><strong>Contact à appeler pour remettre le colis</strong></p>
                 {deliveryContactPhone(d) ? (
                   <a className="ac-btn ac-btn--outline ac-mt-8" href={`tel:${deliveryContactPhone(d)}`}>
                     ☎ Appeler le destinataire · {deliveryContactPhone(d)}
