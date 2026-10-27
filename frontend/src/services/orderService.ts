@@ -16,9 +16,12 @@ export type GeocodedAddress = {
   longitude: number;
   relevance: number | null;
   feature_type: string | null;
+  matched_query?: string;
 };
 
-export async function geocodeDeliveryAddress(query: string, proximity?: { latitude: number; longitude: number }): Promise<{ success: boolean; results: GeocodedAddress[]; error?: string }> {
+export type GeocodeSearchMethod = "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match";
+
+export async function geocodeDeliveryAddress(query: string, proximity?: { latitude: number; longitude: number }): Promise<{ success: boolean; results: GeocodedAddress[]; searchMethod?: GeocodeSearchMethod; geminiExpansionUsed?: boolean; error?: string }> {
   const { data, error } = await supabase.functions.invoke("geocode-delivery-address", {
     body: { query: query.trim(), proximity },
   });
@@ -36,7 +39,12 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
     }
     return { success: false, results: [], error: data?.error ?? "Adresse introuvable." };
   }
-	return { success: true, results: Array.isArray(data.results) ? data.results : [] };
+	return {
+    success: true,
+    results: Array.isArray(data.results) ? data.results : [],
+    searchMethod: typeof data.search_method === "string" ? data.search_method as GeocodeSearchMethod : undefined,
+    geminiExpansionUsed: data.gemini_expansion_used === true,
+  };
 }
 
 /** Transforme une position GPS confirmée en adresse lisible sans exposer la clé Mapbox. */
