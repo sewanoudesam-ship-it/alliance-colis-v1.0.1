@@ -40,6 +40,7 @@ function friendlyError(error?: string) {
   if (error.includes("invalid_payout_amount")) return "Le retrait FeexPay doit être d’au moins 100 FCFA et d’un montant entier.";
   if (error.includes("withdrawal_idempotency_key_conflict")) return "Une demande existe déjà pour cette session avec un autre montant ou compte. Aucun nouveau débit n’a été effectué; vérifiez la demande avant d’en créer une autre.";
   if (error.includes("withdrawal_idempotency_key_required")) return "Identifiant sécurisé manquant. Fermez puis rouvrez le formulaire avant de réessayer.";
+  if (error.includes("withdrawal_backend_idempotency_contract_missing")) return "Le backend live ne fournit pas l’API idempotente attendue pour créer un retrait. Aucun retrait n’a été envoyé; le parcours reste bloqué pour éviter un doublon. Une correction serveur est nécessaire.";
   if (error.includes("wallet_client_update_required")) return "Actualisez l’application pour utiliser la version sécurisée du wallet.";
   if (error.includes("wallet_account_save_unconfirmed")) return "Le serveur n’a pas confirmé l’enregistrement du compte. Actualisez et vérifiez avant de réessayer.";
   if (error.includes("insufficient_available_balance")) return "Le montant dépasse votre solde disponible.";

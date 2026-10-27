@@ -1,10 +1,11 @@
 import { useRef, useState } from "react";
-import { cancelUnpaidOrder, checkoutCart, geocodeDeliveryAddress, quoteDeliveryRoute, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
+import { cancelUnpaidOrder, checkoutCart, quoteDeliveryRoute, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { clearCart } from "../../services/cartService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
+import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 
 type Props = {
   userId: string;
@@ -27,8 +28,6 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [locationSource, setLocationSource] = useState<"gps" | "manual_confirmation" | "geocoded_address">("gps");
   const [locationConfirmed, setLocationConfirmed] = useState(false);
-  const [geocoding, setGeocoding] = useState(false);
-  const [geocodedResults, setGeocodedResults] = useState<GeocodedAddress[]>([]);
   const [locating, setLocating] = useState(false);
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
@@ -74,29 +73,14 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     );
   }
 
-  async function searchAddress() {
-    if (address.trim().length < 3) {
-      setError("Saisissez au moins un quartier, une commune ou un point de repère.");
-      return;
-    }
-    setGeocoding(true);
-    setError(null);
+  function handleAddressChange(nextAddress: string) {
+    setAddress(nextAddress);
+    setLatitude("");
+    setLongitude("");
+    setAccuracyM(null);
+    setLocationSource("manual_confirmation");
+    setLocationConfirmed(false);
     setNotice(null);
-    try {
-      const proximity = Number.isFinite(Number(latitude)) && Number.isFinite(Number(longitude))
-        ? { latitude: Number(latitude), longitude: Number(longitude) }
-        : undefined;
-      const result = await geocodeDeliveryAddress(address, proximity);
-      if (!result.success) {
-        setError(result.error ?? "Le repère n'a pas pu être recherché.");
-        return;
-      }
-      setGeocodedResults(result.results);
-      if (result.results.length === 0) setNotice("Aucun repère fiable trouvé. Ajoutez une précision ou utilisez votre position GPS.");
-      else setNotice("Sélectionnez le résultat qui correspond exactement à votre lieu.");
-    } finally {
-      setGeocoding(false);
-    }
   }
 
   function selectGeocodedAddress(result: GeocodedAddress) {
@@ -222,6 +206,14 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     }
   }
 
+  const proximityLatitude = Number(latitude);
+  const proximityLongitude = Number(longitude);
+  const addressProximity = latitude.trim() !== "" && longitude.trim() !== ""
+    && Number.isFinite(proximityLatitude) && proximityLatitude >= -90 && proximityLatitude <= 90
+    && Number.isFinite(proximityLongitude) && proximityLongitude >= -180 && proximityLongitude <= 180
+    && !(proximityLatitude === 0 && proximityLongitude === 0)
+    ? { latitude: proximityLatitude, longitude: proximityLongitude }
+    : undefined;
   const isCancelled = createdOrder?.status === "cancelled";
 
   if (paymentLocked && createdOrder && paymentStatus) {
@@ -251,23 +243,15 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 
       {step === "address" && (
         <div className="ac-card ac-card--pad">
-          <div className="ac-field">
-            <label className="ac-label" htmlFor="checkout-address">Adresse / quartier / point de repère</label>
-            <input id="checkout-address" className="ac-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ex : Yopougon, Soghon, marché Kassemblé" disabled={processing} />
-            <button type="button" className="ac-btn ac-btn--outline ac-mt-4" onClick={() => void searchAddress()} disabled={processing || geocoding}>
-              {geocoding ? "Recherche du repère…" : "Rechercher ce lieu sur la carte"}
-            </button>
-          </div>
-          {geocodedResults.length > 0 && (
-            <div className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Résultats de recherche d'adresse">
-              <strong>Repères trouvés</strong>
-              {geocodedResults.map((result) => (
-                <button type="button" key={`${result.id ?? result.place_name}-${result.latitude}`} className="ac-btn ac-btn--ghost ac-mt-4" style={{ width: "100%", textAlign: "left" }} onClick={() => selectGeocodedAddress(result)}>
-                  {result.place_name}
-                </button>
-              ))}
-            </div>
-          )}
+          <AddressAutocompleteInput
+            label="Adresse / quartier / point de repère"
+            value={address}
+            onChange={handleAddressChange}
+            onSelect={selectGeocodedAddress}
+            placeholder="Ex : Yopougon, Soghon, marché Kassemblé"
+            disabled={processing}
+            proximity={addressProximity}
+          />
           <div className="ac-field">
             <label className="ac-label" htmlFor="checkout-phone">Numéro à débiter</label>
             <input id="checkout-phone" className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} />

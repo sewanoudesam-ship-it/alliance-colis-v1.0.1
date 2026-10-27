@@ -4,20 +4,8 @@ import { launchFeexPayPayout, listAdminWithdrawals, reviewAdminWithdrawal, type 
 
 const NETWORK_LABELS: Record<string, string> = { moov: "Moov Money", mtn: "MTN Mobile Money", orange: "Orange Money", wave: "Wave" };
 const STATUS_LABELS: Record<AdminWithdrawal["status"], string> = { pending: "À traiter", processing: "En traitement", paid: "Payé", rejected: "Rejeté", failed: "Échec — clôturé" };
-const ATTEMPT_STATUS_LABELS: Record<NonNullable<AdminWithdrawal["attempt_status"]>, string> = { processing: "En cours", successful: "Réussi", failed: "Échec confirmé", reconciliation_pending: "À réconcilier" };
 
-type AdminAction = "launch" | "reconcile" | "rejected" | null;
-
-function formatAttemptAge(value: string | null) {
-  if (!value) return null;
-  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 1000));
-  if (!Number.isFinite(elapsedSeconds)) return null;
-  if (elapsedSeconds < 60) return "moins d’une minute";
-  if (elapsedSeconds < 3600) return `${Math.floor(elapsedSeconds / 60)} min`;
-  const hours = Math.floor(elapsedSeconds / 3600);
-  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
-  return `${hours} h ${minutes} min`;
-}
+type AdminAction = "payout" | "rejected" | null;
 
 function errorLabel(error?: string) {
   if (error?.includes("provider_reference_required")) return "La référence du prestataire manque; le paiement ne peut pas être confirmé.";
@@ -54,9 +42,8 @@ export default function AdminWithdrawals() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [action, setAction] = useState<AdminAction>(null);
   const [reason, setReason] = useState("");
-  const [providerReference, setProviderReference] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: "success" | "danger" | "info"; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -79,7 +66,6 @@ export default function AdminWithdrawals() {
     setActionId(item.id);
     setAction(next);
     setReason("");
-    setProviderReference(next === "reconcile" ? item.provider_reference ?? "" : "");
     setNotice(null);
   }
 
@@ -87,35 +73,30 @@ export default function AdminWithdrawals() {
     setActionId(null);
     setAction(null);
     setReason("");
-    setProviderReference("");
   }
 
   async function submitAction(item: AdminWithdrawal) {
     if (!action || submitting) return;
-    if (action === "launch" || action === "reconcile") {
-      if (action === "reconcile" && !item.provider_reference && !providerReference.trim()) {
-        setNotice({ type: "danger", text: "Saisissez la référence FeexPay existante; aucun nouveau payout ne sera envoyé." });
-        return;
-      }
+    if (action === "payout") {
       setSubmitting(true);
       try {
-        const result = await launchFeexPayPayout(
-          item.id,
-          action,
-          providerReference.trim() || undefined,
-        );
+        const result = await launchFeexPayPayout(item.id);
         if (!result.ok) {
           setNotice({ type: "danger", text: errorLabel(result.error) });
           return;
         }
-        const text = result.status === "successful" || result.status === "paid"
+        const normalizedStatus = result.status?.toLowerCase();
+        const text = normalizedStatus === "successful" || normalizedStatus === "paid"
           ? "FeexPay a confirmé le crédit; le retrait est marqué payé."
-          : result.status === "failed"
+          : normalizedStatus === "failed"
           ? "FeexPay a confirmé l’échec; les fonds réservés ont été recrédités une seule fois."
-          : action === "reconcile"
-          ? "Vérification effectuée. Si FeexPay ne confirme pas un statut terminal, les fonds restent réservés et aucun nouveau payout n’est envoyé."
-          : "La tentative est enregistrée. Aucun second payout ne sera envoyé automatiquement.";
-        setNotice({ type: "success", text });
+          : "Le serveur a enregistré ou vérifié la tentative. Une tentative existante n’est pas renvoyée automatiquement.";
+        const type = normalizedStatus === "successful" || normalizedStatus === "paid"
+          ? "success"
+          : normalizedStatus === "failed"
+          ? "danger"
+          : "info";
+        setNotice({ type, text });
         cancelAction();
         await refresh();
       } finally {
@@ -164,9 +145,10 @@ export default function AdminWithdrawals() {
       </div>
     </div>
 
-    {notice && <div className={`ac-alert ac-alert--${notice.type === "success" ? "success" : "danger"} ac-mb-8`} role="status">{notice.text}</div>}
-    {error && <div className="ac-alert ac-alert--danger ac-mb-8">{error}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => void refresh()}>Réessayer</button></div>}
-    {loading ? <div className="ac-skeleton" style={{ height: 180 }} /> : items.length === 0 ? <div className="ac-empty"><div className="ac-empty__icon">✓</div><div className="ac-empty__title">Aucune demande dans cette file</div></div> : (
+      {notice && <div className={`ac-alert ac-alert--${notice.type} ac-mb-8`} role="status">{notice.text}</div>}
+      {error && <div className="ac-alert ac-alert--danger ac-mb-8">{error}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => void refresh()}>Réessayer</button></div>}
+      <div className="ac-alert ac-alert--info ac-mb-8" role="note">Le RPC de liste live ne fournit pas les détails des tentatives. Le bouton ci-dessous relit l’état côté serveur; l’Edge Function n’accepte pas de référence Payout saisie dans le navigateur.</div>
+      {loading ? <div className="ac-skeleton" style={{ height: 180 }} /> : items.length === 0 ? <div className="ac-empty"><div className="ac-empty__icon">✓</div><div className="ac-empty__title">Aucune demande dans cette file</div></div> : (
       <div className="ac-admin-withdrawals__list">
         {items.map((item) => {
           const editing = actionId === item.id;
@@ -185,35 +167,26 @@ export default function AdminWithdrawals() {
               <div><span className="ac-text-xs">Contact</span><span className="ac-text-sm">{item.owner_email ?? item.owner_phone ?? "Non renseigné"}</span></div>
             </div>
             {item.provider_reference && <p className="ac-text-sm ac-mt-8">Référence FeexPay : <code>{item.provider_reference}</code></p>}
-            {item.attempt_id && <div className="ac-alert ac-alert--info ac-mt-8">
-              <strong>Tentative FeexPay : {ATTEMPT_STATUS_LABELS[item.attempt_status ?? "processing"]}</strong>
-              {item.attempt_created_at && <p className="ac-text-sm">Démarrée il y a {formatAttemptAge(item.attempt_created_at) ?? "un délai inconnu"}.</p>}
-              {item.attempt_last_error && <p className="ac-text-sm">Dernier contrôle : {errorLabel(item.attempt_last_error)}</p>}
-            </div>}
             {item.rejection_reason && <div className="ac-alert ac-alert--warning ac-mt-8"><strong>Motif :</strong> {item.rejection_reason}</div>}
             {editing ? <div className="ac-admin-withdrawal-card__form">
-              <strong>{action === "launch" ? "Lancer le Payout FeexPay" : action === "reconcile" ? "Réconcilier la tentative existante" : "Rejeter la demande avant tout envoi"}</strong>
+              <strong>{action === "payout" ? "Traiter / vérifier via FeexPay" : "Rejeter la demande avant tout envoi"}</strong>
               {action === "rejected" && <textarea className="ac-input" rows={3} placeholder="Motif obligatoire" value={reason} onChange={(event) => setReason(event.target.value)} />}
               {action === "rejected" && <p className="ac-text-sm">Le rejet est refusé par la base dès qu’une tentative Payout existe. Un échec après envoi doit être confirmé par FeexPay.</p>}
-              {action === "reconcile" && !item.provider_reference && <input className="ac-input" maxLength={256} autoComplete="off" placeholder="Référence FeexPay existante" value={providerReference} onChange={(event) => setProviderReference(event.target.value)} />}
-              {action === "reconcile" && <p className="ac-text-sm">Cette action ne soumet jamais de nouveau payout. La référence n’est enregistrée qu’après validation côté FeexPay.</p>}
-              {action === "launch" && <p className="ac-text-sm">Le numéro et le montant sont contrôlés côté serveur. Une tentative persistée sera seulement vérifiée; aucun second payout ne sera soumis.</p>}
+              {action === "payout" && <p className="ac-text-sm">Le numéro et le montant sont contrôlés côté serveur. Toute tentative persistée est réconciliée par le backend, sans renvoi automatique.</p>}
               <div className="ac-flex ac-gap-8">
-                <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => void submitAction(item)} disabled={submitting}>{action === "launch" ? "Lancer Payout" : action === "reconcile" ? "Vérifier / réconcilier" : "Confirmer le rejet"}</button>
+                <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => void submitAction(item)} disabled={submitting}>{action === "payout" ? "Traiter / vérifier" : "Confirmer le rejet"}</button>
                 <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={cancelAction} disabled={submitting}>Annuler</button>
               </div>
             </div> : <div className="ac-flex ac-gap-8 ac-mt-16 ac-flex-wrap">
               {item.status === "pending" && <>
-                {isMoov && item.attempt_id && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "reconcile")}>Vérifier tentative existante</button>}
-                {isMoov && !item.attempt_id && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "launch")}>Lancer Payout FeexPay</button>}
+                {isMoov && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "payout")}>Traiter / vérifier via FeexPay</button>}
                 {!isMoov && <p className="ac-text-sm">Le payout automatique FeexPay est configuré uniquement pour Moov CI.</p>}
-                {!item.attempt_id && <button type="button" className="ac-btn ac-btn--danger ac-btn--sm" onClick={() => startAction(item, "rejected")}>Rejeter</button>}
+                <button type="button" className="ac-btn ac-btn--danger ac-btn--sm" onClick={() => startAction(item, "rejected")}>Rejeter avant tout envoi</button>
               </>}
               {item.status === "processing" && <>
-                {isMoov && item.attempt_id && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "reconcile")}>Vérifier / réconcilier FeexPay</button>}
-                {isMoov && !item.attempt_id && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "launch")}>Lancer Payout FeexPay</button>}
+                {isMoov && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => startAction(item, "payout")}>Traiter / vérifier via FeexPay</button>}
                 {!isMoov && <p className="ac-text-sm">Aucun payout automatique n’est disponible pour ce réseau.</p>}
-                {!item.attempt_id && <button type="button" className="ac-btn ac-btn--danger ac-btn--sm" onClick={() => startAction(item, "rejected")}>Rejeter avant envoi</button>}
+                <button type="button" className="ac-btn ac-btn--danger ac-btn--sm" onClick={() => startAction(item, "rejected")}>Rejeter avant tout envoi</button>
               </>}
               {item.status === "failed" && <p className="ac-text-sm">Échec confirmé par FeexPay; les fonds ont été recrédités. Une nouvelle tentative exige une nouvelle demande.</p>}
             </div>}

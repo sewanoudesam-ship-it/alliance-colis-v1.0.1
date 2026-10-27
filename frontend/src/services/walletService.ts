@@ -119,16 +119,22 @@ export async function getWalletPinStatus(): Promise<boolean | null> {
 }
 
 export async function saveWithdrawalAccount(slot: number, network: string, phone: string, label: string, pin: string): Promise<{ ok: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("upsert_wallet_withdrawal_account_v2", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
+  const { data, error } = await supabase.rpc("upsert_wallet_withdrawal_account", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
   if (error) return { ok: false, error: error.message };
-  const row = data as WalletRpcResult | null;
-  if (row?.ok !== true) return { ok: false, error: row?.error_code ?? "wallet_account_save_unconfirmed" };
+  const row = (Array.isArray(data) ? data[0] : data) as { id?: string } | null;
+  if (typeof row?.id !== "string") return { ok: false, error: "wallet_account_save_unconfirmed" };
   return { ok: true };
 }
 
 export async function requestWalletWithdrawal(accountId: string, amount: number, pin: string, idempotencyKey: string): Promise<{ data: WithdrawalRequest | null; error?: string }> {
+  // Do not fall back to create_wallet_withdrawal: the live RPC does not accept
+  // an idempotency key, so an uncertain retry could create another withdrawal.
   const { data, error } = await supabase.rpc("create_wallet_withdrawal_v2", { p_account_id: accountId, p_amount: amount, p_pin: pin, p_idempotency_key: idempotencyKey });
-  if (error) return { data: null, error: error.message };
+  if (error) {
+    const code = (error as { code?: string }).code;
+    if (code === "PGRST202" || code === "42883") return { data: null, error: "withdrawal_backend_idempotency_contract_missing" };
+    return { data: null, error: error.message };
+  }
   const row = data as WalletRpcResult | null;
   if (!row) return { data: null, error: "withdrawal_response_unconfirmed" };
   const result = row.request_id ? {

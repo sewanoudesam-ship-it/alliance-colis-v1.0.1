@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { geocodeDeliveryAddress, reverseGeocodeDeliveryLocation } from "../../services/orderService";
+import { reverseGeocodeDeliveryLocation } from "../../services/orderService";
 import { createDeliveryRequestDraft, quoteDeliveryRequest, setDeliveryRequestPayerPhone, type DeliveryRequestMode } from "../../services/deliveryRequestService";
 import { listDeliveryOriginShops } from "../../services/shopService";
 import { formatFCFA } from "../../utils/format";
 import type { Shop } from "../../types";
 import { createFeexPayDeliveryPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
+import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 
 type Point = { address: string; latitude: string; longitude: string; confirmed: boolean };
 function emptyPoint(): Point { return { address: "", latitude: "", longitude: "", confirmed: false }; }
@@ -41,22 +42,9 @@ export default function ExternalDelivery() {
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
       const reverse = await reverseGeocodeDeliveryLocation(coords.latitude, coords.longitude);
       const next = { address: reverse.address ?? "Position GPS actuelle", latitude: coords.latitude.toFixed(7), longitude: coords.longitude.toFixed(7), confirmed: false };
-      if (kind === "pickup") setPickup(next); else setDestination(next);
+      updatePoint(kind, next);
       setNotice("Position GPS récupérée. Vérifiez le lieu puis confirmez-le.");
     }, () => setError("Position GPS indisponible. Autorisez la localisation ou saisissez les coordonnées manuellement."), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-  }
-
-  async function searchPoint(kind: "pickup" | "destination") {
-    const point = kind === "pickup" ? pickup : destination;
-    if (point.address.trim().length < 3) { setError("Saisissez un quartier ou un point de repère avant la recherche."); return; }
-    setBusy(true); setError(null);
-    const result = await geocodeDeliveryAddress(point.address);
-    setBusy(false);
-    const first = result.results[0];
-    if (!result.success || !first) { setError(result.error ?? "Aucun lieu fiable trouvé."); return; }
-    const next = { address: first.place_name, latitude: first.latitude.toFixed(7), longitude: first.longitude.toFixed(7), confirmed: false };
-    if (kind === "pickup") setPickup(next); else setDestination(next);
-    setNotice("Lieu trouvé. Vérifiez le résultat puis confirmez le point GPS.");
   }
 
   async function submit() {
@@ -93,39 +81,64 @@ export default function ExternalDelivery() {
   }
 
   function updatePoint(kind: "pickup" | "destination", patch: Partial<Point>) {
+    const addressEdited = Object.prototype.hasOwnProperty.call(patch, "address")
+      && !Object.prototype.hasOwnProperty.call(patch, "latitude")
+      && !Object.prototype.hasOwnProperty.call(patch, "longitude");
     const nextPoint = (current: Point): Point => ({
       ...current,
       ...patch,
+      ...(addressEdited ? { latitude: "", longitude: "" } : {}),
       confirmed: Object.prototype.hasOwnProperty.call(patch, "confirmed") ? Boolean(patch.confirmed) : false,
     });
     if (kind === "pickup") setPickup(nextPoint); else setDestination(nextPoint);
+    setQuote(null);
+    setRequestId(null);
+    setError(null);
+    setNotice(null);
   }
 
   function selectShop(shopId: string) {
     const shop = shops.find((item) => item.id === shopId);
     setOriginShopId(shopId);
-    if (shop?.shop_lat != null && shop.shop_lng != null) setPickup({ address: shop.address ?? shop.name, latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true });
+    if (!shopId) {
+      updatePoint("pickup", emptyPoint());
+      return;
+    }
+    if (shop?.shop_lat != null && shop.shop_lng != null) {
+      updatePoint("pickup", { address: shop.address ?? shop.name, latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true });
+    } else {
+      updatePoint("pickup", emptyPoint());
+      setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
+    }
+  }
+
+  function changeMode(nextMode: DeliveryRequestMode) {
+    if (nextMode === mode || busy || requestId || paymentStatus) return;
+    setMode(nextMode);
+    setOriginShopId("");
+    updatePoint("pickup", emptyPoint());
   }
 
   return <div>
     <h1 className="ac-page-title">Course externe</h1>
     <p className="ac-page-subtitle">Déplacez un colis d’un point A à un point B, sans passer par la Marketplace.</p>
     <div className="ac-card ac-card--pad ac-mb-8">
-      <div className="ac-tabs"><button className={`ac-tab ${mode === "L2" ? "active" : ""}`} onClick={() => { setMode("L2"); setOriginShopId(""); }}>Course A → B</button><button className={`ac-tab ${mode === "L3" ? "active" : ""}`} onClick={() => setMode("L3")}>Boutique → client</button></div>
+      <div className="ac-tabs"><button className={`ac-tab ${mode === "L2" ? "active" : ""}`} onClick={() => changeMode("L2")} disabled={busy || Boolean(requestId) || Boolean(paymentStatus)}>Course A → B</button><button className={`ac-tab ${mode === "L3" ? "active" : ""}`} onClick={() => changeMode("L3")} disabled={busy || Boolean(requestId) || Boolean(paymentStatus)}>Boutique → client</button></div>
       <p className="ac-text-sm ac-mt-8">{mode === "L2" ? "Indiquez librement le point de récupération et le point de livraison." : "Sélectionnez une boutique approuvée et géolocalisée comme origine."}</p>
-      {mode === "L3" && <label className="ac-field ac-mt-8"><span className="ac-label">Boutique d’origine</span><select className="ac-input" value={originShopId} onChange={(event) => selectShop(event.target.value)}><option value="">Sélectionner une boutique</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}{shop.address ? ` · ${shop.address}` : ""}</option>)}</select></label>}
-      <PointForm label="Point de récupération" point={pickup} locked={mode === "L3"} onChange={(patch) => updatePoint("pickup", patch)} onSearch={() => void searchPoint("pickup")} onCurrent={() => void locatePoint("pickup")} />
-      <PointForm label="Point de livraison" point={destination} onChange={(patch) => updatePoint("destination", patch)} onSearch={() => void searchPoint("destination")} onCurrent={() => void locatePoint("destination")} />
-      <div className="ac-form-grid">{mode === "L2" && <label className="ac-field"><span className="ac-label">Téléphone au point de récupération</span><input className="ac-input" type="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} placeholder="07 XX XX XX XX" required /><small className="ac-help">Le coursier appellera cette personne pour vous identifier au point A.</small></label>}<label className="ac-field"><span className="ac-label">Téléphone du destinataire</span><input className="ac-input" type="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" /><small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small></label><label className="ac-field"><span className="ac-label">Numéro Mobile Money à débiter</span><input className="ac-input" value={payerPhone} onChange={(event) => setPayerPhone(event.target.value)} placeholder="07 XX XX XX XX" required /><small className="ac-help">Numéro du compte qui paie la course, selon l’opérateur choisi.</small></label></div><label className="ac-field ac-mt-8"><span className="ac-label">Instructions</span><input className="ac-input" value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" /></label>
+      {requestId && !paymentStatus && <button type="button" className="ac-btn ac-btn--outline ac-mt-8" onClick={() => { setRequestId(null); setQuote(null); setError(null); setNotice("Vous pouvez modifier les informations; un nouveau devis sera requis."); }}>Modifier les informations de la demande</button>}
+      {mode === "L3" && <label className="ac-field ac-mt-8"><span className="ac-label">Boutique d’origine</span><select className="ac-input" value={originShopId} onChange={(event) => selectShop(event.target.value)} disabled={busy || Boolean(requestId) || Boolean(paymentStatus)}><option value="">Sélectionner une boutique</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}{shop.address ? ` · ${shop.address}` : ""}</option>)}</select></label>}
+      <PointForm label="Point de récupération" point={pickup} locked={mode === "L3" || Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("pickup", patch)} onCurrent={() => void locatePoint("pickup")} />
+      <PointForm label="Point de livraison" point={destination} locked={Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("destination", patch)} onCurrent={() => void locatePoint("destination")} />
+      <div className="ac-form-grid">{mode === "L2" && <label className="ac-field"><span className="ac-label">Téléphone au point de récupération</span><input className="ac-input" type="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Le coursier appellera cette personne pour vous identifier au point A.</small></label>}<label className="ac-field"><span className="ac-label">Téléphone du destinataire</span><input className="ac-input" type="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small></label><label className="ac-field"><span className="ac-label">Numéro Mobile Money à débiter</span><input className="ac-input" value={payerPhone} onChange={(event) => setPayerPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Numéro du compte qui paie la course, selon l’opérateur choisi.</small></label></div><label className="ac-field ac-mt-8"><span className="ac-label">Instructions</span><input className="ac-input" value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /></label>
       {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
       {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
-      <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || (mode === "L3" && !originShopId)} onClick={() => void submit()}>{busy ? "Calcul du devis…" : "Obtenir le devis serveur"}</button>
+      <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || Boolean(requestId) || (mode === "L3" && !originShopId)} onClick={() => void submit()}>{busy ? "Calcul du devis…" : "Obtenir le devis serveur"}</button>
       {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><label className="ac-field ac-mt-8"><span className="ac-label">Opérateur Mobile Money</span><select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></label>{!paymentStatus && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}{paymentStatus && requestId && <PaymentStatusAnimation deliveryRequestId={requestId} amount={quote.deliveryFee ?? 0} initialStatus={paymentStatus} initialReference={paymentReference} onContinue={() => setNotice("Le statut du paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.")} onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setNotice(null); window.setTimeout(() => void pay(), 0); }} continueLabel="Continuer" />}</div>}
     </div>
   </div>;
 }
 
-function PointForm({ label, point, locked = false, onChange, onSearch, onCurrent }: { label: string; point: Point; locked?: boolean; onChange: (patch: Partial<Point>) => void; onSearch: () => void; onCurrent: () => void }) {
+function PointForm({ label, point, locked = false, busy = false, onChange, onCurrent }: { label: string; point: Point; locked?: boolean; busy?: boolean; onChange: (patch: Partial<Point>) => void; onCurrent: () => void }) {
   const confirmationId = `confirm-gps-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-  return <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">{label}</h2><label className="ac-field"><span className="ac-label">Adresse ou repère</span><input className="ac-input" value={point.address} disabled={locked} onChange={(event) => onChange({ address: event.target.value })} placeholder="Commune, quartier, repère…" /></label>{!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onSearch}>Rechercher ce lieu</button><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent}>Utiliser ma position</button></div>}<div className="ac-form-grid ac-mt-8"><label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked} onChange={(event) => onChange({ latitude: event.target.value })} /></label><label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked} onChange={(event) => onChange({ longitude: event.target.value })} /></label></div><div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked} onChange={(event) => onChange({ confirmed: event.target.checked })} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div></div>;
+  return <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">{label}</h2><AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false })} placeholder="Commune, quartier, repère…" />{!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}<div className="ac-form-grid ac-mt-8"><label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label><label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked || busy} onChange={(event) => onChange({ longitude: event.target.value })} /></label></div><div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onChange({ confirmed: event.target.checked })} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div></div>;
 }

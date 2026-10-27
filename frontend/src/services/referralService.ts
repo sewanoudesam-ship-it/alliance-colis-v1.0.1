@@ -104,8 +104,9 @@ export async function activateAdminReferralCampaign(id: string): Promise<string>
   if (error) throw new Error(message(error, "Impossible d’activer la campagne."));
   return data as string;
 }
-export async function closeAdminReferralCampaign(id: string): Promise<string> {
+export async function closeAdminReferralCampaign(id: string): Promise<boolean> {
   const { data, error } = await supabase.rpc("close_referral_campaign", { p_campaign_id: id, p_reason: "Clôture décidée par l’administration." });
   if (error) throw new Error(message(error, "Impossible de clôturer la campagne."));
-  return data as string;
+  if (data !== true) throw new Error("campaign_close_not_applied");
+  return true;
 }

@@ -57,9 +57,9 @@ export default function AdminApp() {
     );
   }
 
-  // Un compte authentifié mais non-admin n'est pas valide dans l'environnement
-  // administrateur : réponse 404 neutre, sans divulguer le rôle ou l'email.
-  if (profile && !profile.roles.includes("admin")) {
+  // Seul un profil actif avec le rôle admin est valide ici : réponse 404
+  // neutre, sans divulguer le rôle ou l'email.
+  if (!profile || !profile.is_active || !profile.roles.includes("admin")) {
     return <NotFoundScreen onLogout={logout} />;
   }
 
