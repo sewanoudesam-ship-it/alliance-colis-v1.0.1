@@ -5,6 +5,8 @@ import { formatFCFA } from "../../utils/format";
 import type { Product } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import ProductDetails from "./ProductDetails";
+import { listActiveCategories } from "../../services/categoryService";
+import type { ProductCategory } from "../../types";
 
 type Props = { userId?: string; onAddedToCart?: (cartCount?: number) => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
@@ -19,6 +21,9 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
   const [cartError, setCartError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [selectedCategoryId, setSelectedCategoryId] = useState("");
+  const [categoryLoadError, setCategoryLoadError] = useState<string | null>(null);
   const requestId = useRef(0);
 
   const load = useCallback(async (query: string, offset: number, append: boolean) => {
@@ -30,7 +35,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
     }
 
     try {
-      const page = await listMarketplaceProducts(query, shopId, offset);
+      const page = await listMarketplaceProducts(query, shopId, offset, selectedCategoryId || undefined);
       if (requestId.current !== currentRequest) return;
       setLoadError(null);
       setProducts((current) => append ? [...current, ...page.products] : page.products);
@@ -49,13 +54,24 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
         setLoadingMore(false);
       }
     }
-  }, [shopId]);
+  }, [selectedCategoryId, shopId]);
+
+  useEffect(() => {
+    void listActiveCategories()
+      .then(setCategories)
+      .catch((cause) => setCategoryLoadError(cause instanceof Error ? cause.message : "Les catégories ne peuvent pas être chargées."));
+  }, []);
 
   useEffect(() => {
     const delay = search.trim() ? 350 : 0;
     const timeout = window.setTimeout(() => { void load(search, 0, false); }, delay);
     return () => window.clearTimeout(timeout);
   }, [search, load]);
+
+  function selectCategory(categoryId: string) {
+    setSelectedCategoryId(categoryId);
+    setProducts([]);
+  }
 
   async function handleAdd(productId: string) {
     if (!userId) {
@@ -101,6 +117,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
 
       {cartError && <div className="ac-alert ac-alert--danger" role="alert">{cartError}</div>}
       {loadError && <div className="ac-alert ac-alert--danger" role="alert">{loadError}</div>}
+      {categoryLoadError && <div className="ac-alert ac-alert--danger" role="alert">{categoryLoadError}</div>}
 
       <div className="ac-field">
         <input
@@ -110,6 +127,15 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
+
+      {categories.length > 0 && (
+        <div className="ac-field" aria-label="Filtrer par catégorie">
+          <select className="ac-select" value={selectedCategoryId} onChange={(event) => selectCategory(event.target.value)}>
+            <option value="">Toutes les catégories</option>
+            {categories.map((category) => <option key={category.id} value={category.id}>{category.icon ?? "•"} {category.name}</option>)}
+          </select>
+        </div>
+      )}
 
       {loading && products.length === 0 && (
         <div className="ac-product-grid">

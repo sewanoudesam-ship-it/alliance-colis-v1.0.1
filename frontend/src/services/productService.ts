@@ -1,13 +1,13 @@
 import { supabase } from "../lib/supabase";
 import type { Product, ProductStatus } from "../types";
 
-const PRODUCT_SELECT = "*, shops(name)";
+const PRODUCT_SELECT = "*, shops(name), categories(id,name,slug,icon,active,sort_order)";
 export const MARKETPLACE_PAGE_SIZE = 24;
 
 export type MarketplaceProductPage = { products: Product[]; hasMore: boolean; nextOffset: number };
 
 /** Marketplace public : les produits approuvés restent visibles même si la jointure boutique échoue. */
-export async function listMarketplaceProducts(search?: string, shopId?: string, offset = 0): Promise<MarketplaceProductPage> {
+export async function listMarketplaceProducts(search?: string, shopId?: string, offset = 0, categoryId?: string): Promise<MarketplaceProductPage> {
   const safeOffset = Math.max(0, Math.floor(offset));
   let query = supabase
     .from("products")
@@ -18,6 +18,7 @@ export async function listMarketplaceProducts(search?: string, shopId?: string, 
     .range(safeOffset, safeOffset + MARKETPLACE_PAGE_SIZE - 1);
 
   if (shopId) query = query.eq("shop_id", shopId);
+  if (categoryId) query = query.eq("category_id", categoryId);
   if (search && search.trim().length > 0) {
     query = query.ilike("name", `%${search.trim()}%`);
   }
@@ -36,6 +37,7 @@ export async function listMarketplaceProducts(search?: string, shopId?: string, 
       .order("id", { ascending: true })
       .range(safeOffset, safeOffset + MARKETPLACE_PAGE_SIZE - 1);
     if (shopId) fallbackQuery = fallbackQuery.eq("shop_id", shopId);
+    if (categoryId) fallbackQuery = fallbackQuery.eq("category_id", categoryId);
     if (search && search.trim().length > 0) {
       fallbackQuery = fallbackQuery.ilike("name", `%${search.trim()}%`);
     }
@@ -76,6 +78,7 @@ export async function createProduct(payload: {
   description?: string;
   price: number;
   stock_quantity: number;
+  category_id: string;
   image_url?: string;
   status?: ProductStatus;
 }): Promise<{ success: boolean; error?: string }> {
@@ -91,6 +94,7 @@ export async function updateProduct(productId: string, payload: {
   name: string;
   description?: string;
   price: number;
+  category_id: string;
   image_url?: string;
 }): Promise<{ success: boolean; error?: string }> {
   const { data: current, error: currentError } = await supabase
@@ -99,13 +103,14 @@ export async function updateProduct(productId: string, payload: {
     .eq("id", productId)
     .maybeSingle();
   if (currentError || !current) return { success: false, error: "Ce produit n'est plus accessible." };
-  const { data, error } = await supabase.rpc("seller_update_product", {
+  const { data, error } = await supabase.rpc("seller_update_product_with_category", {
     p_product_id: productId,
     p_expected_status: current.status,
     p_name: payload.name,
     p_description: payload.description ?? null,
     p_price: payload.price,
     p_image_url: payload.image_url ?? null,
+    p_category_id: payload.category_id,
   });
   if (error || !data) return { success: false, error: "Modification non confirmée. Actualisez la fiche avant de réessayer." };
   return { success: true };

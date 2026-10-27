@@ -107,6 +107,15 @@ export type Shop = {
 
 export type ProductStatus = "draft" | "pending" | "approved" | "rejected" | "hidden" | "deleted";
 
+export type ProductCategory = {
+  id: string;
+  name: string;
+  slug: string;
+  icon?: string | null;
+  active: boolean;
+  sort_order: number;
+};
+
 export type Product = {
   id: string;
   shop_id: string;
@@ -128,6 +137,7 @@ export type Product = {
   created_at: string;
   updated_at: string;
   shops?: { name: string } | null;
+  categories?: ProductCategory | null;
 };
 
 export type CartItem = {
