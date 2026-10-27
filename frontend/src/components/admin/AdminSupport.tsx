@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { decideClaimFinancialCase, listAdminClaimFinancialCases, listAdminSupportTickets, updateAdminSupportTicket } from "../../services/supportService";
 import type { ClaimFinancialCase, SupportTicket, SupportTicketStatus } from "../../types";
 import { formatDateShort, formatFCFA } from "../../utils/format";
@@ -19,7 +19,7 @@ export default function AdminSupport() {
   const [fees, setFees] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
 
-  async function load() {
+  const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
       const [nextTickets, nextClaims] = await Promise.all([
@@ -29,8 +29,8 @@ export default function AdminSupport() {
       setTickets(nextTickets); setClaims(nextClaims);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Impossible de charger la file Support."); }
     finally { setLoading(false); }
-  }
-  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [status]);
+  }, [status]);
+  useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
   async function changeStatus(ticket: SupportTicket, nextStatus: SupportTicketStatus) {
     setBusyId(ticket.id); setError(null);
