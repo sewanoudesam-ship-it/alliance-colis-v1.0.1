@@ -30,6 +30,7 @@ export default function AddressAutocompleteInput({
   const [results, setResults] = useState<GeocodedAddress[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [searchedQuery, setSearchedQuery] = useState("");
 
   const query = value.trim();
@@ -47,6 +48,7 @@ export default function AddressAutocompleteInput({
     const timer = window.setTimeout(() => {
       setLoading(true);
       setError(null);
+      setWarning(null);
       setSearchedQuery(query);
       void geocodeDeliveryAddress(
         query,
@@ -57,10 +59,14 @@ export default function AddressAutocompleteInput({
         if (requestSequence.current !== sequence) return;
         setResults(response.success ? response.results : []);
         setError(response.success ? null : response.error ?? "La recherche de lieu est indisponible.");
+        setWarning(response.success && response.noConfidentMatch
+          ? "Aucun candidat n’est suffisamment fiable. Vérifiez le lieu avant de confirmer le point GPS."
+          : null);
       }).catch(() => {
         if (requestSequence.current !== sequence) return;
         setResults([]);
         setError("La recherche de lieu est momentanément indisponible. Réessayez.");
+        setWarning(null);
       }).finally(() => {
         if (requestSequence.current === sequence) setLoading(false);
       });
@@ -77,6 +83,7 @@ export default function AddressAutocompleteInput({
     selectedValue.current = null;
     setResults([]);
     setError(null);
+    setWarning(null);
     setSearchedQuery("");
     setLoading(false);
     onChange(nextValue);
@@ -87,6 +94,7 @@ export default function AddressAutocompleteInput({
     selectedValue.current = result.place_name.trim();
     setResults([]);
     setError(null);
+    setWarning(null);
     setSearchedQuery("");
     setLoading(false);
     onSelect(result);
@@ -115,6 +123,7 @@ export default function AddressAutocompleteInput({
       )}
       {loading && <span className="ac-help-text" role="status">Recherche de lieux en Côte d’Ivoire…</span>}
       {error && <div className="ac-text-sm" role="alert">{error}</div>}
+      {warning && <div className="ac-text-sm" role="status">{warning}</div>}
       {showNoResults && <div className="ac-text-sm" role="status">Aucune suggestion trouvée. Précisez le quartier ou le repère.</div>}
       {results.length > 0 && (
         <ul id={listId} className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Suggestions d’adresse en Côte d’Ivoire">
@@ -127,7 +136,8 @@ export default function AddressAutocompleteInput({
                 onClick={() => handleSelect(result)}
                 disabled={disabled}
               >
-                {result.place_name}
+                <span>{result.place_name}</span>
+                {result.match_confidence && <small className="ac-help-text"> · confiance {result.match_confidence === "high" ? "élevée" : result.match_confidence === "medium" ? "moyenne" : "faible"}</small>}
               </button>
             </li>
           ))}
