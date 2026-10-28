@@ -21,7 +21,7 @@ export type GeocodedAddress = {
   match_reason?: string;
 };
 
-export type GeocodeSearchMethod = "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match";
+export type GeocodeSearchMethod = "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
 
 type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown };
 

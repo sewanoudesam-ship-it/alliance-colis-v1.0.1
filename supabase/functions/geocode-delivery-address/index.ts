@@ -176,6 +176,36 @@ Deno.serve(async (request) => {
     const reason = error instanceof Error ? error.message : "unknown";
     console.error("gemini_interpretation_failed", { reason });
     const timedOut = error instanceof DOMException && error.name === "TimeoutError";
+    // Gemini enriches and ranks the search, but it must not block a real
+    // provider result. Mapbox remains the sole source of coordinates.
+    try {
+      const fallback = await mapboxSearch(query, mapboxToken, body.proximity);
+      const fallbackResults = fallback.map((candidate) => ({
+        ...candidate,
+        match_confidence: "low" as const,
+        match_reason: "Résultat Mapbox direct ; interprétation Gemini indisponible, confirmation utilisateur requise.",
+      }));
+      if (fallbackResults.length > 0) {
+        return json({
+          success: true,
+          query,
+          interpreted_query: query,
+          intent: "address_or_landmark",
+          locality: null,
+          neighborhood: null,
+          landmark: null,
+          results: fallbackResults.slice(0, 5),
+          search_method: "mapbox_fallback_after_gemini_error",
+          gemini_interpretation_used: false,
+          gemini_ranking_used: false,
+          candidates_count: fallbackResults.length,
+          attempted_queries: [query],
+          no_confident_match: true,
+        });
+      }
+    } catch {
+      console.error("mapbox_fallback_after_gemini_failed");
+    }
     return json({
       error: timedOut ? "gemini_timeout" : "gemini_search_unavailable",
       message: timedOut
