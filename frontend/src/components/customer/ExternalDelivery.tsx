@@ -7,6 +7,7 @@ import type { Shop } from "../../types";
 import { createFeexPayDeliveryPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
+import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 
 type Point = { address: string; latitude: string; longitude: string; confirmed: boolean };
 function emptyPoint(): Point { return { address: "", latitude: "", longitude: "", confirmed: false }; }
@@ -140,5 +141,20 @@ export default function ExternalDelivery() {
 
 function PointForm({ label, point, locked = false, busy = false, onChange, onCurrent }: { label: string; point: Point; locked?: boolean; busy?: boolean; onChange: (patch: Partial<Point>) => void; onCurrent: () => void }) {
   const confirmationId = `confirm-gps-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
-  return <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">{label}</h2><AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false })} placeholder="Commune, quartier, repère…" />{!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}<div className="ac-form-grid ac-mt-8"><label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label><label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked || busy} onChange={(event) => onChange({ longitude: event.target.value })} /></label></div><div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onChange({ confirmed: event.target.checked })} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div></div>;
+  const latitude = Number(point.latitude);
+  const longitude = Number(point.longitude);
+  const coordinatesValid = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+    && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
+    && !(latitude === 0 && longitude === 0);
+  return <div className="ac-card ac-card--pad ac-mt-8">
+    <h2 className="ac-section-title">{label}</h2>
+    <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false })} placeholder="Commune, quartier, repère…" />
+    {!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}
+    <div className="ac-form-grid ac-mt-8">
+      <label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label>
+      <label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked || busy} onChange={(event) => onChange({ longitude: event.target.value })} /></label>
+    </div>
+    {coordinatesValid && <DeliveryLocationMap latitude={latitude} longitude={longitude} disabled={locked || busy} onChange={(nextLatitude, nextLongitude) => onChange({ latitude: nextLatitude.toFixed(7), longitude: nextLongitude.toFixed(7) })} />}
+    <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onChange({ confirmed: event.target.checked })} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
+  </div>;
 }

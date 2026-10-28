@@ -138,6 +138,10 @@ export default function AddressAutocompleteInput({
               >
                 <span>{result.place_name}</span>
                 {result.match_confidence && <small className="ac-help-text"> · confiance {result.match_confidence === "high" ? "élevée" : result.match_confidence === "medium" ? "moyenne" : "faible"}</small>}
+                <small className="ac-help-text" style={{ display: "block" }}>
+                  {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}
+                  {result.match_reason ? ` · ${result.match_reason}` : ""}
+                </small>
               </button>
             </li>
           ))}

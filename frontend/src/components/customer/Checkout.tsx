@@ -6,6 +6,7 @@ import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
+import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 
 type Props = {
   userId: string;
@@ -279,6 +280,19 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
               <input id="checkout-longitude" className="ac-input" inputMode="decimal" value={longitude} onChange={(e) => { setLongitude(e.target.value); setLocationSource("manual_confirmation"); setLocationConfirmed(false); }} placeholder="Ex : -4.008256" disabled={processing} />
             </div>
           </div>
+          {addressProximity && <DeliveryLocationMap
+            latitude={addressProximity.latitude}
+            longitude={addressProximity.longitude}
+            disabled={processing}
+            onChange={(nextLatitude, nextLongitude) => {
+              setLatitude(nextLatitude.toFixed(7));
+              setLongitude(nextLongitude.toFixed(7));
+              setAccuracyM(null);
+              setLocationSource("manual_confirmation");
+              setLocationConfirmed(false);
+              setNotice("Point GPS déplacé. Vérifiez les coordonnées puis confirmez explicitement le lieu.");
+            }}
+          />}
           <label className="ac-check ac-mb-8">
             <input type="checkbox" checked={locationConfirmed} onChange={(e) => setLocationConfirmed(e.target.checked)} disabled={processing} />
             <span>Je confirme que ce point GPS correspond au lieu exact de livraison{accuracyM != null ? ` (précision estimée : ${accuracyM} m)` : ""}.</span>
