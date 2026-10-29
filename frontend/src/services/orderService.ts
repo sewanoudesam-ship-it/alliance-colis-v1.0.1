@@ -21,9 +21,45 @@ export type GeocodedAddress = {
   match_reason?: string;
 };
 
-export type GeocodeSearchMethod = "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
+export type GeocodeSearchMethod = "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
 
 type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown };
+type GeocodeCandidatePayload = {
+  id?: unknown;
+  place_name?: unknown;
+  latitude?: unknown;
+  longitude?: unknown;
+  relevance?: unknown;
+  feature_type?: unknown;
+  matched_query?: unknown;
+  match_confidence?: unknown;
+  match_reason?: unknown;
+};
+
+function isValidGeocodeCoordinate(latitude: unknown, longitude: unknown): latitude is number {
+  return typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+    && typeof longitude === "number" && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
+    && !(latitude === 0 && longitude === 0);
+}
+
+function parseGeocodeResults(value: unknown): GeocodedAddress[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((candidate: GeocodeCandidatePayload) => {
+    if (typeof candidate?.place_name !== "string" || !candidate.place_name.trim()
+      || !isValidGeocodeCoordinate(candidate.latitude, candidate.longitude)) return [];
+    return [{
+      id: typeof candidate.id === "string" ? candidate.id : null,
+      place_name: candidate.place_name,
+      latitude: candidate.latitude,
+      longitude: candidate.longitude as number,
+      relevance: typeof candidate.relevance === "number" && Number.isFinite(candidate.relevance) ? candidate.relevance : null,
+      feature_type: typeof candidate.feature_type === "string" ? candidate.feature_type : null,
+      matched_query: typeof candidate.matched_query === "string" ? candidate.matched_query : undefined,
+      match_confidence: candidate.match_confidence === "high" || candidate.match_confidence === "medium" || candidate.match_confidence === "low" ? candidate.match_confidence : undefined,
+      match_reason: typeof candidate.match_reason === "string" ? candidate.match_reason : undefined,
+    }];
+  });
+}
 
 async function readGeocodeError(error: unknown): Promise<GeocodeErrorBody> {
   const response = (error as { context?: Response } | null)?.context;
@@ -39,6 +75,9 @@ async function readGeocodeError(error: unknown): Promise<GeocodeErrorBody> {
 function geocodeErrorMessage(code: unknown, fallback: string): string {
   const messages: Record<string, string> = {
     unauthorized: "Votre session a expiré. Reconnectez-vous avant de rechercher une adresse.",
+    here_not_configured: "Le service de recherche HERE n’est pas configuré. Contactez le support.",
+    here_search_unavailable: "La recherche d’adresse est temporairement indisponible. Vérifiez votre connexion puis réessayez.",
+    service_not_configured: "Le service de recherche d’adresse n’est pas configuré.",
     gemini_timeout: "La recherche prend trop de temps. Réessayez dans quelques secondes.",
     gemini_search_unavailable: "Le service d’interprétation est momentanément indisponible. Réessayez.",
     gemini_not_configured: "Le service de recherche d’adresse n’est pas configuré.",
@@ -48,9 +87,12 @@ function geocodeErrorMessage(code: unknown, fallback: string): string {
   return typeof code === "string" && messages[code] ? messages[code] : fallback;
 }
 
-export async function geocodeDeliveryAddress(query: string, proximity?: { latitude: number; longitude: number }): Promise<{ success: boolean; results: GeocodedAddress[]; interpretedQuery?: string; intent?: string; locality?: string | null; neighborhood?: string | null; landmark?: string | null; searchMethod?: GeocodeSearchMethod; geminiInterpretationUsed?: boolean; geminiRankingUsed?: boolean; candidatesCount?: number; attemptedQueries?: string[]; noConfidentMatch?: boolean; retryable?: boolean; error?: string }> {
+export async function geocodeDeliveryAddress(query: string, proximity?: { latitude: number; longitude: number }): Promise<{ success: boolean; results: GeocodedAddress[]; query?: string; interpretedQuery?: string; intent?: string; locality?: string | null; neighborhood?: string | null; landmark?: string | null; searchMethod?: GeocodeSearchMethod; hereUsed?: boolean; mapboxUsed?: boolean; geminiInterpretationUsed?: boolean; googleMapsGroundingUsed?: boolean; geminiRankingUsed?: boolean; candidatesCount?: number; attemptedQueries?: string[]; noConfidentMatch?: boolean; retryable?: boolean; error?: string }> {
+  const validProximity = proximity && isValidGeocodeCoordinate(proximity.latitude, proximity.longitude)
+    ? { latitude: proximity.latitude, longitude: proximity.longitude }
+    : undefined;
   const invoke = () => supabase.functions.invoke("geocode-delivery-address", {
-    body: { query: query.trim(), proximity },
+    body: { query: query.trim(), ...(validProximity ? { proximity: validProximity } : {}) },
   });
   let response = await invoke();
   const firstStatus = (response.error as { context?: Response } | null)?.context?.status;
@@ -62,25 +104,38 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
   if (error) {
     console.error("geocodeDeliveryAddress:", error.message);
     const details = await readGeocodeError(error);
+    const status = (error as { context?: Response } | null)?.context?.status;
     return {
       success: false,
       results: [],
       retryable: details.retryable === true,
-      error: geocodeErrorMessage(details.error, "La recherche d’adresse est momentanément indisponible. Réessayez."),
+      error: geocodeErrorMessage(details.error, status === 401
+        ? "Votre session a expiré. Reconnectez-vous avant de rechercher une adresse."
+        : status === 502 || status === 503 || status === 504
+          ? "La recherche d’adresse est temporairement indisponible. Vérifiez votre connexion puis réessayez."
+          : "La recherche d’adresse est momentanément indisponible. Réessayez."),
     };
   }
   if (!data?.success) {
     return { success: false, results: [], error: geocodeErrorMessage(data?.error, "Adresse introuvable ou non suffisamment fiable.") };
   }
-	return {
+		return {
     success: true,
-    results: Array.isArray(data.results) ? data.results : [],
+    results: parseGeocodeResults(data.results),
     interpretedQuery: typeof data.interpreted_query === "string" ? data.interpreted_query : undefined,
     intent: typeof data.intent === "string" ? data.intent : undefined,
     locality: typeof data.locality === "string" ? data.locality : null,
     neighborhood: typeof data.neighborhood === "string" ? data.neighborhood : null,
     landmark: typeof data.landmark === "string" ? data.landmark : null,
-    searchMethod: typeof data.search_method === "string" ? data.search_method as GeocodeSearchMethod : undefined,
+    searchMethod: data.search_method === "here_discover_multi_query" || data.search_method === "gemini_first_multi_query"
+      || data.search_method === "mapbox" || data.search_method === "gemini_query_expansion_mapbox"
+      || data.search_method === "mapbox_no_match" || data.search_method === "mapbox_fallback_after_gemini_error"
+      ? data.search_method
+      : undefined,
+    hereUsed: data.here_used === true,
+    mapboxUsed: data.mapbox_used === true,
+    query: typeof data.query === "string" ? data.query : query.trim(),
+    googleMapsGroundingUsed: data.google_maps_grounding_used === true,
     geminiInterpretationUsed: data.gemini_interpretation_used === true,
     geminiRankingUsed: data.gemini_ranking_used === true,
     candidatesCount: typeof data.candidates_count === "number" ? data.candidates_count : undefined,

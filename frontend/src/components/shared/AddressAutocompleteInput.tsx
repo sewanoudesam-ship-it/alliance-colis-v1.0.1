@@ -12,7 +12,7 @@ type Props = {
 };
 
 const MIN_QUERY_LENGTH = 3;
-const DEBOUNCE_MS = 350;
+const DEBOUNCE_MS = 400;
 
 export default function AddressAutocompleteInput({
   label,
@@ -137,7 +137,7 @@ export default function AddressAutocompleteInput({
                 disabled={disabled}
               >
                 <span>{result.place_name}</span>
-                {result.match_confidence && <small className="ac-help-text"> · confiance {result.match_confidence === "high" ? "élevée" : result.match_confidence === "medium" ? "moyenne" : "faible"}</small>}
+                {result.match_confidence && <small className="ac-help-text"> · correspondance estimée : {result.match_confidence === "high" ? "élevée" : result.match_confidence === "medium" ? "moyenne" : "faible"}</small>}
                 <small className="ac-help-text" style={{ display: "block" }}>
                   {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}
                   {result.match_reason ? ` · ${result.match_reason}` : ""}
