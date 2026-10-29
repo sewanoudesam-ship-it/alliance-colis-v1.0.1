@@ -150,7 +150,7 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCur
   return <div className="ac-card ac-card--pad ac-mt-8">
     <h2 className="ac-section-title">{label}</h2>
     <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false })} placeholder="Commune, quartier, repère…" proximity={searchProximity} />
-    <small className="ac-help-text">HERE utilise ces coordonnées comme centre de recherche. Si elles sont vides, le centre est Abidjan (5.36, -4.00).</small>
+    <small className="ac-help-text">Les coordonnées saisies servent de point de référence pour la recherche. Si elles sont vides, le point de référence par défaut est Abidjan.</small>
     {!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}
     <div className="ac-form-grid ac-mt-8">
       <label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label>

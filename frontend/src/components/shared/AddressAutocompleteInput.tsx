@@ -82,12 +82,12 @@ export default function AddressAutocompleteInput({
         setResults(response.success ? response.results : []);
         setError(response.success ? null : response.error ?? "La recherche de lieu est indisponible.");
         setWarning(response.success && response.noConfidentMatch && response.results.length > 0
-          ? "HERE n’a pas fourni de score de correspondance. Vérifiez les coordonnées avant confirmation."
+          ? "Le lieu n’a pas pu être confirmé automatiquement. Vérifiez les coordonnées avant de continuer."
           : null);
       }).catch(() => {
         if (requestSequence.current !== sequence) return;
         setResults([]);
-        setError("La recherche HERE n’a pas répondu dans le délai imparti. Réessayez.");
+        setError("La recherche d’adresse prend trop de temps. Vérifiez votre connexion et réessayez.");
         setWarning(null);
       }).finally(() => {
         if (requestSequence.current === sequence) setLoading(false);
@@ -144,14 +144,14 @@ export default function AddressAutocompleteInput({
         disabled={disabled}
       />
       {query.length > 0 && query.length < MIN_QUERY_LENGTH && (
-        <span className="ac-help-text">Saisissez au moins {MIN_QUERY_LENGTH} caractères pour lancer une recherche HERE.</span>
+        <span className="ac-help-text">Saisissez au moins {MIN_QUERY_LENGTH} caractères pour rechercher une adresse.</span>
       )}
-      {loading && <span className="ac-help-text" role="status">Recherche HERE en cours…</span>}
+      {loading && <span className="ac-help-text" role="status">Recherche d’adresse en cours…</span>}
       {error && <div className="ac-text-sm" role="alert">{error}</div>}
       {warning && <div className="ac-text-sm" role="status">{warning}</div>}
-      {showNoResults && <div className="ac-text-sm" role="status">HERE n’a renvoyé aucun résultat pour cette requête.</div>}
+      {showNoResults && <div className="ac-text-sm" role="status">Aucun lieu trouvé pour cette recherche.</div>}
       {results.length > 0 && (
-        <ul id={listId} className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Résultats HERE pour la recherche d’adresse">
+        <ul id={listId} className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Résultats de recherche d’adresse">
           {results.map((result) => (
             <li key={`${result.id ?? result.place_name}-${result.latitude}`} role="option" aria-selected="false">
               <button
@@ -165,7 +165,7 @@ export default function AddressAutocompleteInput({
         {result.provider_title && result.provider_title !== result.place_name && <small className="ac-help-text" style={{ display: "block" }}>{result.place_name}</small>}
         <small className="ac-help-text" style={{ display: "block" }}>
           {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}
-          {result.distance_meters != null ? ` · ${result.distance_meters >= 1000 ? `${(result.distance_meters / 1000).toFixed(1)} km` : `${Math.round(result.distance_meters)} m`} du centre HERE` : ""}
+          {result.distance_meters != null ? ` · ${result.distance_meters >= 1000 ? `${(result.distance_meters / 1000).toFixed(1)} km` : `${Math.round(result.distance_meters)} m`} du point de référence` : ""}
                 </small>
               </button>
             </li>

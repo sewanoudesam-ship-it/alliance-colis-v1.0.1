@@ -81,13 +81,13 @@ async function readGeocodeError(error: unknown): Promise<GeocodeErrorBody> {
 function geocodeErrorMessage(code: unknown, fallback: string): string {
   const messages: Record<string, string> = {
     unauthorized: "Votre session a expiré. Reconnectez-vous avant de rechercher une adresse.",
-    here_not_configured: "Le service de recherche HERE n’est pas configuré. Contactez le support.",
+    here_not_configured: "Le service de recherche d’adresse est temporairement indisponible. Contactez le support.",
     here_search_unavailable: "La recherche d’adresse est temporairement indisponible. Vérifiez votre connexion puis réessayez.",
     service_not_configured: "Le service de recherche d’adresse n’est pas configuré.",
     gemini_timeout: "La recherche prend trop de temps. Réessayez dans quelques secondes.",
-    gemini_search_unavailable: "Le service d’interprétation est momentanément indisponible. Réessayez.",
+    gemini_search_unavailable: "La recherche d’adresse est momentanément indisponible. Réessayez.",
     gemini_not_configured: "Le service de recherche d’adresse n’est pas configuré.",
-    geocoding_not_configured: "Le service cartographique est momentanément indisponible.",
+    geocoding_not_configured: "La recherche d’adresse est momentanément indisponible.",
     address_query_invalid: "Saisissez au moins 3 caractères pour rechercher un lieu.",
   };
   return typeof code === "string" && messages[code] ? messages[code] : fallback;
@@ -116,7 +116,7 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
       results: [],
       retryable: details.retryable === true,
       error: details.error === "here_search_unavailable" && typeof details.provider_status === "number"
-        ? `HERE a répondu HTTP ${details.provider_status}. Vérifiez les paramètres et la clé HERE côté serveur.`
+        ? "La recherche d’adresse est momentanément indisponible. Réessayez."
         : geocodeErrorMessage(details.error, status === 401
         ? "Votre session a expiré. Reconnectez-vous avant de rechercher une adresse."
         : status === 502 || status === 503 || status === 504
@@ -125,7 +125,7 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
     };
   }
   if (!data?.success) {
-    return { success: false, results: [], error: geocodeErrorMessage(data?.error, "Adresse introuvable ou non suffisamment fiable.") };
+    return { success: false, results: [], error: geocodeErrorMessage(data?.error, "Aucun lieu trouvé pour cette recherche.") };
   }
 		return {
     success: true,
