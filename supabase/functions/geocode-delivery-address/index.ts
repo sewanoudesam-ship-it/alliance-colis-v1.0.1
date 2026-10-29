@@ -68,6 +68,7 @@ Deno.serve(async (req: Request) => {
     apiKey: key,
   });
 
+  const requestStartedAt = Date.now();
   let response: Response;
   try {
     response = await fetch(`https://discover.search.hereapi.com/v1/discover?${params}`, {
@@ -124,6 +125,12 @@ Deno.serve(async (req: Request) => {
       feature_type: typeof item.resultType === "string" ? item.resultType : null,
       matched_query: query,
     }];
+  });
+  console.log("here_discover_completed", {
+    status: response.status,
+    resultCount: results.length,
+    proximityProvided: hasValidProximity,
+    durationMs: Date.now() - requestStartedAt,
   });
 
   return reply({

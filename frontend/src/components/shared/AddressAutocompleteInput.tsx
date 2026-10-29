@@ -13,6 +13,7 @@ type Props = {
 
 const MIN_QUERY_LENGTH = 3;
 const DEBOUNCE_MS = 400;
+const REQUEST_TIMEOUT_MS = 12000;
 type Proximity = { latitude: number; longitude: number };
 
 function isValidProximity(value: Proximity | undefined): value is Proximity {
@@ -20,6 +21,16 @@ function isValidProximity(value: Proximity | undefined): value is Proximity {
     && Number.isFinite(value.latitude) && value.latitude >= -90 && value.latitude <= 90
     && Number.isFinite(value.longitude) && value.longitude >= -180 && value.longitude <= 180
     && !(value.latitude === 0 && value.longitude === 0);
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: number | undefined;
+  const timeout = new Promise<T>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error("geocode_timeout")), timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== undefined) window.clearTimeout(timer);
+  });
 }
 
 export default function AddressAutocompleteInput({
@@ -66,7 +77,7 @@ export default function AddressAutocompleteInput({
       setError(null);
       setWarning(null);
       setSearchedQuery(query);
-      void geocodeDeliveryAddress(query, lastProximity.current).then((response) => {
+      void withTimeout(geocodeDeliveryAddress(query, lastProximity.current), REQUEST_TIMEOUT_MS).then((response) => {
         if (requestSequence.current !== sequence) return;
         setResults(response.success ? response.results : []);
         setError(response.success ? null : response.error ?? "La recherche de lieu est indisponible.");
@@ -76,7 +87,7 @@ export default function AddressAutocompleteInput({
       }).catch(() => {
         if (requestSequence.current !== sequence) return;
         setResults([]);
-        setError("La recherche de lieu est momentanément indisponible. Réessayez.");
+        setError("La recherche HERE n’a pas répondu dans le délai imparti. Réessayez.");
         setWarning(null);
       }).finally(() => {
         if (requestSequence.current === sequence) setLoading(false);
