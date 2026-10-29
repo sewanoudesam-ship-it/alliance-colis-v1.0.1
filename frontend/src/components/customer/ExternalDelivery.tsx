@@ -146,9 +146,10 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCur
   const coordinatesValid = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
     && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
     && !(latitude === 0 && longitude === 0);
+  const searchProximity = coordinatesValid ? { latitude, longitude } : undefined;
   return <div className="ac-card ac-card--pad ac-mt-8">
     <h2 className="ac-section-title">{label}</h2>
-    <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false })} placeholder="Commune, quartier, repère…" />
+    <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false })} placeholder="Commune, quartier, repère…" proximity={searchProximity} />
     {!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}
     <div className="ac-form-grid ac-mt-8">
       <label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label>

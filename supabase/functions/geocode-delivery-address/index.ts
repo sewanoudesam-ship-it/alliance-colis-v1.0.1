@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
-const DEFAULT_SEARCH_CENTER = { latitude: 5.3599517, longitude: -4.0082563 };
+const DEFAULT_SEARCH_CENTER = { latitude: 5.36, longitude: -4.0 };
 const cors = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
@@ -8,6 +8,16 @@ const cors = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+
+type HereItem = {
+  id?: unknown;
+  title?: unknown;
+  address?: { label?: unknown };
+  position?: { lat?: unknown; lng?: unknown };
+  distance?: unknown;
+  resultType?: unknown;
+  scoring?: { queryScore?: unknown } | null;
+};
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return reply({ ok: true });
@@ -49,80 +59,72 @@ Deno.serve(async (req: Request) => {
     ? { latitude, longitude }
     : DEFAULT_SEARCH_CENTER;
 
-  // Preserve the user's exact input; do not synthesize fallback queries.
-  const queries = [query];
-  const found = new Map<string, Record<string, unknown>>();
-  const attempted: string[] = [];
-  let failures = 0;
+  // Same HERE Discover contract as the verified Termux calls: exact q, at, limit, lang, apiKey.
+  const params = new URLSearchParams({
+    q: query,
+    at: `${searchCenter.latitude},${searchCenter.longitude}`,
+    limit: "10",
+    lang: "fr-FR",
+    apiKey: key,
+  });
 
-  for (const searchQuery of queries) {
-    attempted.push(searchQuery);
-    const params = new URLSearchParams({
-      q: searchQuery,
-      in: "countryCode:CIV",
-      at: `${searchCenter.latitude},${searchCenter.longitude}`,
-      limit: "10",
-      lang: "fr-FR",
-      apiKey: key,
+  let response: Response;
+  try {
+    response = await fetch(`https://discover.search.hereapi.com/v1/discover?${params}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
     });
-
-    try {
-      const response = await fetch(`https://discover.search.hereapi.com/v1/discover?${params}`, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(8000),
-      });
-      if (!response.ok) {
-        failures++;
-        console.error("here_discover_failed", { status: response.status });
-        continue;
-      }
-
-      const data = await response.json();
-      for (const item of Array.isArray(data.items) ? data.items : []) {
-        const position = item.position ?? {};
-        const itemLatitude = Number(position.lat);
-        const itemLongitude = Number(position.lng);
-        const title = typeof item.title === "string" ? item.title : "";
-        const label = typeof item.address?.label === "string" ? item.address.label : title;
-        if (!title || !Number.isFinite(itemLatitude) || !Number.isFinite(itemLongitude)
-          || itemLatitude < -90 || itemLatitude > 90
-          || itemLongitude < -180 || itemLongitude > 180
-          || (itemLatitude === 0 && itemLongitude === 0)) continue;
-
-        const id = `${itemLatitude.toFixed(6)},${itemLongitude.toFixed(6)}`;
-        if (!found.has(id)) {
-          found.set(id, {
-            id: typeof item.id === "string" ? item.id : null,
-            place_name: label,
-            latitude: itemLatitude,
-            longitude: itemLongitude,
-            relevance: typeof item.scoring?.queryScore === "number" ? item.scoring.queryScore : null,
-            feature_type: typeof item.resultType === "string" ? item.resultType : null,
-            matched_query: searchQuery,
-            match_confidence: typeof item.scoring?.queryScore === "number" && item.scoring.queryScore >= 0.8
-              ? "high"
-              : "medium",
-            match_reason: "Résultat HERE Discover ; vérifiez le repère et le quartier avant confirmation.",
-          });
-        }
-      }
-    } catch (error) {
-      failures++;
-      console.error("here_discover_unavailable", { reason: error instanceof Error ? error.name : "unknown" });
-    }
-    if (found.size >= 15) break;
+  } catch (error) {
+    console.error("here_discover_unavailable", { reason: error instanceof Error ? error.name : "unknown" });
+    return reply({ error: "here_search_unavailable", retryable: true }, 502);
   }
 
-  const results = [...found.values()]
-    .sort((a, b) => Number(b.relevance ?? 0) - Number(a.relevance ?? 0))
-    .slice(0, 5);
-  if (!results.length && failures === queries.length) {
+  if (!response.ok) {
+    let providerError: string | null = null;
+    try {
+      const body = await response.json();
+      providerError = typeof body?.error === "string" ? body.error.slice(0, 80) : null;
+    } catch { /* never log the request URL or API key */ }
+    console.error("here_discover_failed", { status: response.status, providerError });
     return reply({
       error: "here_search_unavailable",
-      message: "La recherche HERE est temporairement indisponible.",
       retryable: true,
+      provider_status: response.status,
     }, 502);
   }
+
+  let providerBody: { items?: HereItem[] } = {};
+  try {
+    providerBody = await response.json();
+  } catch {
+    console.error("here_discover_invalid_json");
+    return reply({ error: "here_search_unavailable", retryable: true }, 502);
+  }
+
+  const results = (Array.isArray(providerBody.items) ? providerBody.items : []).flatMap((item) => {
+    const title = typeof item.title === "string" ? item.title : "";
+    const itemLatitude = item.position?.lat;
+    const itemLongitude = item.position?.lng;
+    if (!title || typeof itemLatitude !== "number" || !Number.isFinite(itemLatitude)
+      || typeof itemLongitude !== "number" || !Number.isFinite(itemLongitude)
+      || itemLatitude < -90 || itemLatitude > 90
+      || itemLongitude < -180 || itemLongitude > 180
+      || (itemLatitude === 0 && itemLongitude === 0)) return [];
+
+    return [{
+      id: typeof item.id === "string" ? item.id : null,
+      provider_title: title,
+      place_name: typeof item.address?.label === "string" ? item.address.label : title,
+      latitude: itemLatitude,
+      longitude: itemLongitude,
+      distance_meters: typeof item.distance === "number" && Number.isFinite(item.distance) ? item.distance : null,
+      relevance: typeof item.scoring?.queryScore === "number" && Number.isFinite(item.scoring.queryScore)
+        ? item.scoring.queryScore
+        : null,
+      feature_type: typeof item.resultType === "string" ? item.resultType : null,
+      matched_query: query,
+    }];
+  });
 
   return reply({
     success: true,
@@ -139,8 +141,8 @@ Deno.serve(async (req: Request) => {
     gemini_interpretation_used: false,
     google_maps_grounding_used: false,
     gemini_ranking_used: false,
-    candidates_count: found.size,
-    attempted_queries: attempted,
-    no_confident_match: results.length === 0 || !results.some((result) => result.match_confidence === "high"),
+    candidates_count: results.length,
+    attempted_queries: [query],
+    no_confident_match: results.length === 0,
   });
 });

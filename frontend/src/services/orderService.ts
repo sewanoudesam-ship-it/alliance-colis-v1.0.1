@@ -11,9 +11,11 @@ export type CheckoutResult = {
 
 export type GeocodedAddress = {
   id: string | null;
+  provider_title?: string;
   place_name: string;
   latitude: number;
   longitude: number;
+  distance_meters?: number | null;
   relevance: number | null;
   feature_type: string | null;
   matched_query?: string;
@@ -23,12 +25,14 @@ export type GeocodedAddress = {
 
 export type GeocodeSearchMethod = "here_discover" | "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
 
-type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown };
+type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown; provider_status?: unknown };
 type GeocodeCandidatePayload = {
   id?: unknown;
+  provider_title?: unknown;
   place_name?: unknown;
   latitude?: unknown;
   longitude?: unknown;
+  distance_meters?: unknown;
   relevance?: unknown;
   feature_type?: unknown;
   matched_query?: unknown;
@@ -49,9 +53,11 @@ function parseGeocodeResults(value: unknown): GeocodedAddress[] {
       || !isValidGeocodeCoordinate(candidate.latitude, candidate.longitude)) return [];
     return [{
       id: typeof candidate.id === "string" ? candidate.id : null,
+      provider_title: typeof candidate.provider_title === "string" ? candidate.provider_title : undefined,
       place_name: candidate.place_name,
       latitude: candidate.latitude,
       longitude: candidate.longitude as number,
+      distance_meters: typeof candidate.distance_meters === "number" && Number.isFinite(candidate.distance_meters) ? candidate.distance_meters : null,
       relevance: typeof candidate.relevance === "number" && Number.isFinite(candidate.relevance) ? candidate.relevance : null,
       feature_type: typeof candidate.feature_type === "string" ? candidate.feature_type : null,
       matched_query: typeof candidate.matched_query === "string" ? candidate.matched_query : undefined,
@@ -109,7 +115,9 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
       success: false,
       results: [],
       retryable: details.retryable === true,
-      error: geocodeErrorMessage(details.error, status === 401
+      error: details.error === "here_search_unavailable" && typeof details.provider_status === "number"
+        ? `HERE a répondu HTTP ${details.provider_status}. Vérifiez les paramètres et la clé HERE côté serveur.`
+        : geocodeErrorMessage(details.error, status === 401
         ? "Votre session a expiré. Reconnectez-vous avant de rechercher une adresse."
         : status === 502 || status === 503 || status === 504
           ? "La recherche d’adresse est temporairement indisponible. Vérifiez votre connexion puis réessayez."

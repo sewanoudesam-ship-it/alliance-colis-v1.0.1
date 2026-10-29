@@ -13,6 +13,14 @@ type Props = {
 
 const MIN_QUERY_LENGTH = 3;
 const DEBOUNCE_MS = 400;
+type Proximity = { latitude: number; longitude: number };
+
+function isValidProximity(value: Proximity | undefined): value is Proximity {
+  return value !== undefined
+    && Number.isFinite(value.latitude) && value.latitude >= -90 && value.latitude <= 90
+    && Number.isFinite(value.longitude) && value.longitude >= -180 && value.longitude <= 180
+    && !(value.latitude === 0 && value.longitude === 0);
+}
 
 export default function AddressAutocompleteInput({
   label,
@@ -27,6 +35,7 @@ export default function AddressAutocompleteInput({
   const listId = `${inputId}-suggestions`;
   const requestSequence = useRef(0);
   const selectedValue = useRef<string | null>(null);
+  const lastProximity = useRef<Proximity | undefined>(undefined);
   const [results, setResults] = useState<GeocodedAddress[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +45,13 @@ export default function AddressAutocompleteInput({
   const query = value.trim();
   const proximityLatitude = proximity?.latitude;
   const proximityLongitude = proximity?.longitude;
+
+  useEffect(() => {
+    const nextProximity = proximityLatitude !== undefined && proximityLongitude !== undefined
+      ? { latitude: proximityLatitude, longitude: proximityLongitude }
+      : undefined;
+    if (isValidProximity(nextProximity)) lastProximity.current = nextProximity;
+  }, [proximityLatitude, proximityLongitude]);
 
   useEffect(() => {
     if (selectedValue.current === query) {
@@ -50,17 +66,12 @@ export default function AddressAutocompleteInput({
       setError(null);
       setWarning(null);
       setSearchedQuery(query);
-      void geocodeDeliveryAddress(
-        query,
-        Number.isFinite(proximityLatitude) && Number.isFinite(proximityLongitude)
-          ? { latitude: proximityLatitude!, longitude: proximityLongitude! }
-          : undefined,
-      ).then((response) => {
+      void geocodeDeliveryAddress(query, lastProximity.current).then((response) => {
         if (requestSequence.current !== sequence) return;
         setResults(response.success ? response.results : []);
         setError(response.success ? null : response.error ?? "La recherche de lieu est indisponible.");
-        setWarning(response.success && response.noConfidentMatch
-          ? "Aucun candidat n’est suffisamment fiable. Vérifiez le lieu avant de confirmer le point GPS."
+        setWarning(response.success && response.noConfidentMatch && response.results.length > 0
+          ? "HERE n’a pas fourni de score de correspondance. Vérifiez les coordonnées avant confirmation."
           : null);
       }).catch(() => {
         if (requestSequence.current !== sequence) return;
@@ -81,6 +92,8 @@ export default function AddressAutocompleteInput({
   function handleChange(nextValue: string) {
     requestSequence.current += 1;
     selectedValue.current = null;
+    if (isValidProximity(proximity)) lastProximity.current = proximity;
+    if (!nextValue.trim() && !isValidProximity(proximity)) lastProximity.current = undefined;
     setResults([]);
     setError(null);
     setWarning(null);
@@ -92,6 +105,7 @@ export default function AddressAutocompleteInput({
   function handleSelect(result: GeocodedAddress) {
     requestSequence.current += 1;
     selectedValue.current = result.place_name.trim();
+    lastProximity.current = { latitude: result.latitude, longitude: result.longitude };
     setResults([]);
     setError(null);
     setWarning(null);
@@ -119,14 +133,14 @@ export default function AddressAutocompleteInput({
         disabled={disabled}
       />
       {query.length > 0 && query.length < MIN_QUERY_LENGTH && (
-        <span className="ac-help-text">Saisissez au moins {MIN_QUERY_LENGTH} caractères pour voir les suggestions en Côte d’Ivoire.</span>
+        <span className="ac-help-text">Saisissez au moins {MIN_QUERY_LENGTH} caractères pour lancer une recherche HERE.</span>
       )}
-      {loading && <span className="ac-help-text" role="status">Recherche de lieux en Côte d’Ivoire…</span>}
+      {loading && <span className="ac-help-text" role="status">Recherche HERE en cours…</span>}
       {error && <div className="ac-text-sm" role="alert">{error}</div>}
       {warning && <div className="ac-text-sm" role="status">{warning}</div>}
-      {showNoResults && <div className="ac-text-sm" role="status">Aucune suggestion trouvée. Précisez le quartier ou le repère.</div>}
+      {showNoResults && <div className="ac-text-sm" role="status">HERE n’a renvoyé aucun résultat pour cette requête.</div>}
       {results.length > 0 && (
-        <ul id={listId} className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Suggestions d’adresse en Côte d’Ivoire">
+        <ul id={listId} className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Résultats HERE pour la recherche d’adresse">
           {results.map((result) => (
             <li key={`${result.id ?? result.place_name}-${result.latitude}`} role="option" aria-selected="false">
               <button
@@ -136,11 +150,11 @@ export default function AddressAutocompleteInput({
                 onClick={() => handleSelect(result)}
                 disabled={disabled}
               >
-                <span>{result.place_name}</span>
-                {result.match_confidence && <small className="ac-help-text"> · correspondance estimée : {result.match_confidence === "high" ? "élevée" : result.match_confidence === "medium" ? "moyenne" : "faible"}</small>}
-                <small className="ac-help-text" style={{ display: "block" }}>
-                  {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}
-                  {result.match_reason ? ` · ${result.match_reason}` : ""}
+        <span>{result.provider_title ?? result.place_name}</span>
+        {result.provider_title && result.provider_title !== result.place_name && <small className="ac-help-text" style={{ display: "block" }}>{result.place_name}</small>}
+        <small className="ac-help-text" style={{ display: "block" }}>
+          {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}
+          {result.distance_meters != null ? ` · ${result.distance_meters >= 1000 ? `${(result.distance_meters / 1000).toFixed(1)} km` : `${Math.round(result.distance_meters)} m`} du centre HERE` : ""}
                 </small>
               </button>
             </li>
