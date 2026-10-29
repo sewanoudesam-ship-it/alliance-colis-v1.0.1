@@ -21,7 +21,7 @@ export type GeocodedAddress = {
   match_reason?: string;
 };
 
-export type GeocodeSearchMethod = "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
+export type GeocodeSearchMethod = "here_discover" | "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
 
 type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown };
 type GeocodeCandidatePayload = {
@@ -127,7 +127,7 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
     locality: typeof data.locality === "string" ? data.locality : null,
     neighborhood: typeof data.neighborhood === "string" ? data.neighborhood : null,
     landmark: typeof data.landmark === "string" ? data.landmark : null,
-    searchMethod: data.search_method === "here_discover_multi_query" || data.search_method === "gemini_first_multi_query"
+    searchMethod: data.search_method === "here_discover" || data.search_method === "here_discover_multi_query" || data.search_method === "gemini_first_multi_query"
       || data.search_method === "mapbox" || data.search_method === "gemini_query_expansion_mapbox"
       || data.search_method === "mapbox_no_match" || data.search_method === "mapbox_fallback_after_gemini_error"
       ? data.search_method
