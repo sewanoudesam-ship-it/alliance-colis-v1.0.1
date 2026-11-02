@@ -5,6 +5,11 @@ import { launchFeexPayPayout, listAdminWithdrawals, reviewAdminWithdrawal, type 
 const NETWORK_LABELS: Record<string, string> = { moov: "Moov Money", mtn: "MTN Mobile Money", orange: "Orange Money", wave: "Wave" };
 const STATUS_LABELS: Record<AdminWithdrawal["status"], string> = { pending: "À traiter", processing: "En traitement", paid: "Payé", rejected: "Rejeté", failed: "Échec — clôturé" };
 
+function formatDateTime(value?: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+}
+
 type AdminAction = "payout" | "rejected" | null;
 
 function errorLabel(error?: string) {
@@ -147,7 +152,7 @@ export default function AdminWithdrawals() {
 
       {notice && <div className={`ac-alert ac-alert--${notice.type} ac-mb-8`} role="status">{notice.text}</div>}
       {error && <div className="ac-alert ac-alert--danger ac-mb-8">{error}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => void refresh()}>Réessayer</button></div>}
-      <div className="ac-alert ac-alert--info ac-mb-8" role="note">Le RPC de liste live ne fournit pas les détails des tentatives. Le bouton ci-dessous relit l’état côté serveur; l’Edge Function n’accepte pas de référence Payout saisie dans le navigateur.</div>
+      <div className="ac-alert ac-alert--info ac-mb-8" role="note">Chaque retrait affiche son bénéficiaire, sa référence FeexPay, son état de traitement et son journal d’audit. Les payloads sensibles et les PIN ne sont jamais exposés.</div>
       {loading ? <div className="ac-skeleton" style={{ height: 180 }} /> : items.length === 0 ? <div className="ac-empty"><div className="ac-empty__icon">✓</div><div className="ac-empty__title">Aucune demande dans cette file</div></div> : (
       <div className="ac-admin-withdrawals__list">
         {items.map((item) => {
@@ -168,6 +173,19 @@ export default function AdminWithdrawals() {
             </div>
             {item.provider_reference && <p className="ac-text-sm ac-mt-8">Référence FeexPay : <code>{item.provider_reference}</code></p>}
             {item.rejection_reason && <div className="ac-alert ac-alert--warning ac-mt-8"><strong>Motif :</strong> {item.rejection_reason}</div>}
+            <details className="ac-card ac-card--muted ac-card--pad ac-mt-8">
+              <summary style={{ cursor: "pointer", fontWeight: 700 }}>Voir les détails de traçabilité</summary>
+              <div className="ac-text-sm ac-mt-8" style={{ display: "grid", gap: 6 }}>
+                <span><strong>Numéro bénéficiaire :</strong> {item.phone}</span>
+                <span><strong>Créée le :</strong> {formatDateTime(item.created_at)}</span>
+                <span><strong>Mise à jour :</strong> {formatDateTime(item.updated_at)}</span>
+                {item.processed_at && <span><strong>Traitée le :</strong> {formatDateTime(item.processed_at)}</span>}
+                {item.payout_attempt_id && <span><strong>Tentative payout :</strong> #{item.payout_attempt_id.slice(0, 8).toUpperCase()} · {item.payout_status ?? "—"}</span>}
+                {item.payout_reference && <span><strong>Référence payout :</strong> {item.payout_reference}</span>}
+                {item.payout_last_error && <span><strong>Dernière erreur fournisseur :</strong> {item.payout_last_error}</span>}
+                {item.audit_events && item.audit_events.length > 0 && <div><strong>Journal d’audit :</strong><ul className="ac-text-sm" style={{ margin: "6px 0 0 18px" }}>{item.audit_events.map((event, index) => <li key={`${item.id}-audit-${index}`}>{event.from_status ? `${event.from_status} → ` : ""}{event.to_status} · {formatDateTime(event.created_at)}{event.actor_type ? ` · ${event.actor_type}` : ""}{event.reason ? ` · ${event.reason}` : ""}</li>)}</ul></div>}
+              </div>
+            </details>
             {editing ? <div className="ac-admin-withdrawal-card__form">
               <strong>{action === "payout" ? "Traiter / vérifier via FeexPay" : "Rejeter la demande avant tout envoi"}</strong>
               {action === "rejected" && <textarea className="ac-input" rows={3} placeholder="Motif obligatoire" value={reason} onChange={(event) => setReason(event.target.value)} />}

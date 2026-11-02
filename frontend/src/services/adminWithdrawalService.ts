@@ -2,6 +2,7 @@ import { supabase } from "../lib/supabase";
 
 export type AdminWithdrawal = {
   id: string;
+  request_id?: string;
   wallet_id: string;
   amount: number;
   status: "pending" | "processing" | "paid" | "rejected" | "failed";
@@ -15,12 +16,30 @@ export type AdminWithdrawal = {
   processed_at: string | null;
   provider_reference: string | null;
   rejection_reason: string | null;
+  payout_attempt_id?: string | null;
+  payout_status?: string | null;
+  payout_reference?: string | null;
+  payout_last_error?: string | null;
+  payout_created_at?: string | null;
+  audit_events?: Array<{
+    from_status?: string | null;
+    to_status: string;
+    actor_type?: string | null;
+    reason?: string | null;
+    provider_reference?: string | null;
+    created_at: string;
+  }>;
 };
 
 export async function listAdminWithdrawals(status = "all"): Promise<AdminWithdrawal[]> {
-  const { data, error } = await supabase.rpc("list_admin_wallet_withdrawals", { p_status: status });
+  const { data, error } = await supabase.rpc("list_admin_wallet_withdrawal_history", { p_status: status });
   if (error) throw new Error(error.message);
-  return (data ?? []).map((row) => ({ ...row, amount: Number(row.amount ?? 0) })) as AdminWithdrawal[];
+  return (data ?? []).map((row) => ({
+    ...row,
+    id: row.request_id,
+    amount: Number(row.amount ?? 0),
+    audit_events: Array.isArray(row.audit_events) ? row.audit_events : [],
+  })) as AdminWithdrawal[];
 }
 
 export async function reviewAdminWithdrawal(
