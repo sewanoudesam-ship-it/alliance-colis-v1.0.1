@@ -10,7 +10,37 @@ export type WalletTransaction = {
   commission_rate?: number | null;
   transaction_type?: string | null;
   reason?: string | null;
+  reference_type?: string | null;
+  reference_id?: string | null;
   created_at: string;
+};
+
+export type WithdrawalAuditEvent = {
+  from_status?: string | null;
+  to_status: string;
+  actor_type?: string | null;
+  reason?: string | null;
+  provider_reference?: string | null;
+  created_at: string;
+};
+
+export type WalletWithdrawalHistory = {
+  request_id: string;
+  amount: number;
+  status: string;
+  network: string;
+  phone: string;
+  provider_reference?: string | null;
+  rejection_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+  processed_at?: string | null;
+  payout_attempt_id?: string | null;
+  payout_status?: string | null;
+  payout_reference?: string | null;
+  payout_last_error?: string | null;
+  payout_created_at?: string | null;
+  audit_events: WithdrawalAuditEvent[];
 };
 
 export type WalletSummary = {
@@ -87,8 +117,36 @@ export async function listWalletTransactions(walletId: string): Promise<WalletTr
     amount: Number(row.amount ?? 0),
     transaction_type: row.type ?? null,
     reason: row.description ?? null,
+    reference_type: row.reference_type ?? null,
+    reference_id: row.reference_id ?? null,
     created_at: row.created_at,
   })) as WalletTransaction[];
+}
+
+export async function listWalletWithdrawalHistory(): Promise<WalletWithdrawalHistory[]> {
+  const { data, error } = await supabase.rpc("list_my_wallet_withdrawal_history");
+  if (error) {
+    console.error("listWalletWithdrawalHistory:", error.message);
+    return [];
+  }
+  return (data ?? []).map((row) => ({
+    request_id: row.request_id,
+    amount: Number(row.amount ?? 0),
+    status: row.status,
+    network: row.network,
+    phone: row.phone,
+    provider_reference: row.provider_reference ?? null,
+    rejection_reason: row.rejection_reason ?? null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    processed_at: row.processed_at ?? null,
+    payout_attempt_id: row.payout_attempt_id ?? null,
+    payout_status: row.payout_status ?? null,
+    payout_reference: row.payout_reference ?? null,
+    payout_last_error: row.payout_last_error ?? null,
+    payout_created_at: row.payout_created_at ?? null,
+    audit_events: Array.isArray(row.audit_events) ? row.audit_events : [],
+  })) as WalletWithdrawalHistory[];
 }
 
 export async function getWalletSummary(): Promise<WalletSummary | null> {

@@ -4,11 +4,13 @@ import {
   getWalletSummary,
   getWalletPinStatus,
   listWithdrawalAccounts,
+  listWalletWithdrawalHistory,
   requestWalletWithdrawal,
   saveWithdrawalAccount,
   setWalletPin,
   type WalletTransaction,
   type WithdrawalAccount,
+  type WalletWithdrawalHistory,
 } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
 import { supabase } from "../../lib/supabase";
@@ -24,6 +26,26 @@ function transactionLabel(transaction: WalletTransaction) {
   if (transaction.transaction_type === "debit") return "Retrait réservé";
   if (transaction.transaction_type === "credit") return "Gain crédité";
   return transaction.reason || "Mouvement financier";
+}
+
+const NETWORK_SHORT_LABELS: Record<string, string> = {
+  moov: "Moov Money",
+  mtn: "MTN Mobile Money",
+  orange: "Orange Money",
+  wave: "Wave",
+};
+
+const WITHDRAWAL_STATUS_LABELS: Record<string, string> = {
+  pending: "Retrait réservé",
+  processing: "Traitement en cours",
+  paid: "Retrait payé",
+  rejected: "Retrait rejeté",
+  failed: "Retrait échoué",
+};
+
+function formatDateTime(value?: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 }
 
 function friendlyError(error?: string) {
@@ -52,6 +74,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const [pendingBalance, setPendingBalance] = useState(0);
   const [deliverySplit, setDeliverySplit] = useState<DeliverySplit | null>(null);
   const [accounts, setAccounts] = useState<WithdrawalAccount[]>([]);
+  const [withdrawalHistory, setWithdrawalHistory] = useState<WalletWithdrawalHistory[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
   const [panel, setPanel] = useState<"overview" | "withdraw">("overview");
   const [pin, setPin] = useState("");
@@ -69,11 +92,12 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const onRetryRef = useRef(onRetry);
 
   const loadFinancialData = useCallback(async () => {
-    const [summary, savedAccounts, pinStatus, commissionSetting] = await Promise.all([
+    const [summary, savedAccounts, pinStatus, commissionSetting, history] = await Promise.all([
       getWalletSummary(),
       listWithdrawalAccounts(),
       getWalletPinStatus(),
       supabase.from("system_settings").select("value").eq("key", "courier_commission").maybeSingle(),
+      listWalletWithdrawalHistory(),
     ]);
     if (summary) {
       setPendingBalance(summary.pending_balance);
@@ -88,6 +112,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
         : null,
     );
     setAccounts(savedAccounts);
+    setWithdrawalHistory(history);
   }, []);
 
   useEffect(() => {
@@ -214,6 +239,28 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
 
     <div className="ac-wallet__accounts ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-items-center"><div><div className="ac-section-title">Comptes de réception</div><p className="ac-text-sm">Jusqu’à 4 comptes Mobile Money autorisés.</p></div><span className="ac-badge ac-badge--info">{accounts.length}/4</span></div><div className="ac-wallet__account-list">{[1, 2, 3, 4].map((accountSlot) => { const account = accounts.find((item) => item.slot === accountSlot); return <div className="ac-wallet-account" key={accountSlot}><span className="ac-wallet-account__slot">{accountSlot}</span>{account ? <div className="ac-wallet-account__main"><strong>{NETWORK_LABELS[account.network]}</strong><span>{account.phone}{account.label ? ` · ${account.label}` : ""}</span></div> : <span className="ac-text-sm">Compte non configuré</span>}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { setSlot(accountSlot); if (account) { setNetwork(account.network); setPhone(account.phone); setLabel(account.label ?? ""); } }}>Configurer</button></div>; })}</div><div className="ac-wallet__account-form"><div className="ac-form-grid"><select className="ac-select" value={network} onChange={(event) => setNetwork(event.target.value as Network)}><option value="moov">Moov Money</option><option value="mtn">MTN Mobile Money</option><option value="orange">Orange Money</option><option value="wave">Wave</option></select><input className="ac-input" inputMode="tel" placeholder="Numéro de réception" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><p className="ac-text-sm">{NETWORK_HINTS[network]}</p><div className="ac-form-grid"><input className="ac-input" placeholder="Nom du compte (facultatif)" value={label} onChange={(event) => setLabel(event.target.value)} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--dark" onClick={() => void handleSaveAccount()} disabled={busy || !phone}>Enregistrer le compte {slot}</button><p className="ac-text-xs">La compatibilité opérateur/numéro est contrôlée côté serveur. Le PIN ne quitte jamais cette opération sécurisée.</p></div></div>
 
-    {panel === "overview" && <><div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><p className="ac-section-title">Activité récente</p><span className="ac-text-xs">Actualisation auto chaque minute et au retour sur l’écran</span></div><div className="ac-list">{transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}{transactions.map((transaction) => { const positive = transaction.transaction_type !== "debit"; return <div key={transaction.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{transactionLabel(transaction)}</span><span className="ac-row__meta">{transaction.reason || ""} · {formatDateShort(transaction.created_at)}</span></div><strong style={{ color: positive ? "var(--success)" : "var(--danger)" }}>{positive ? "+" : "−"}{formatFCFA(Math.abs(transaction.amount))}</strong></div>; })}</div></>}
+    {panel === "overview" && <>
+      <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><p className="ac-section-title">Activité récente</p><span className="ac-text-xs">Actualisation auto chaque minute et au retour sur l’écran</span></div>
+      <div className="ac-list">{transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}{transactions.map((transaction) => { const positive = transaction.transaction_type !== "debit"; return <div key={transaction.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{transactionLabel(transaction)}</span><span className="ac-row__meta">{transaction.reason || ""} · {formatDateShort(transaction.created_at)}</span></div><strong style={{ color: positive ? "var(--success)" : "var(--danger)" }}>{positive ? "+" : "−"}{formatFCFA(Math.abs(transaction.amount))}</strong></div>; })}</div>
+      <div className="ac-card ac-card--pad ac-mt-8">
+        <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><p className="ac-section-title">Historique des retraits</p><p className="ac-text-sm">Traçabilité des demandes et du compte qui a reçu les fonds.</p></div><span className="ac-badge ac-badge--info">{withdrawalHistory.length}</span></div>
+        {withdrawalHistory.length === 0 && <p className="ac-text-sm">Aucun retrait enregistré.</p>}
+        <div className="ac-list">{withdrawalHistory.map((withdrawal) => <details className="ac-row" key={withdrawal.request_id}>
+          <summary className="ac-flex ac-justify-between ac-items-center" style={{ cursor: "pointer", listStyle: "none", gap: 12 }}>
+            <span className="ac-row__main"><span className="ac-row__title">{WITHDRAWAL_STATUS_LABELS[withdrawal.status] ?? withdrawal.status}</span><span className="ac-row__meta">{NETWORK_SHORT_LABELS[withdrawal.network] ?? withdrawal.network} · {withdrawal.phone} · {formatDateTime(withdrawal.created_at)}</span></span>
+            <strong style={{ color: withdrawal.status === "paid" ? "var(--success)" : withdrawal.status === "rejected" || withdrawal.status === "failed" ? "var(--danger)" : "var(--text)" }}>{formatFCFA(withdrawal.amount)}</strong>
+          </summary>
+          <div className="ac-text-sm ac-mt-8" style={{ display: "grid", gap: 6 }}>
+            <span><strong>Numéro bénéficiaire :</strong> {withdrawal.phone}</span>
+            <span><strong>Demande :</strong> #{withdrawal.request_id.slice(0, 8).toUpperCase()}</span>
+            <span><strong>Dernière mise à jour :</strong> {formatDateTime(withdrawal.updated_at)}</span>
+            {withdrawal.processed_at && <span><strong>Traitée le :</strong> {formatDateTime(withdrawal.processed_at)}</span>}
+            {withdrawal.provider_reference && <span><strong>Référence FeexPay :</strong> {withdrawal.provider_reference}</span>}
+            {withdrawal.rejection_reason && <span><strong>Motif :</strong> {withdrawal.rejection_reason}</span>}
+            {withdrawal.audit_events.length > 0 && <div><strong>Journal des changements :</strong><ul className="ac-text-sm" style={{ margin: "6px 0 0 18px" }}>{withdrawal.audit_events.map((event, index) => <li key={`${withdrawal.request_id}-${index}`}>{event.from_status ? `${event.from_status} → ` : ""}{event.to_status} · {formatDateTime(event.created_at)}{event.reason ? ` · ${event.reason}` : ""}</li>)}</ul></div>}
+          </div>
+        </details>)}</div>
+      </div>
+    </>}
   </div>;
 }
