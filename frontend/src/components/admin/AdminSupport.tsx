@@ -44,13 +44,13 @@ export default function AdminSupport() {
         listAdminClaimFinancialCases("under_review"),
       ]);
       setTickets(nextTickets); setClaims(nextClaims);
-      if (selected) {
-        const refreshed = nextTickets.find((ticket) => ticket.id === selected.id);
-        if (refreshed) setSelected(refreshed);
-      }
+      setSelected((current) => {
+        if (!current) return current;
+        return nextTickets.find((ticket) => ticket.id === current.id) ?? current;
+      });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Impossible de charger la file Support."); }
     finally { setLoading(false); }
-  }, [selected, status]);
+  }, [status]);
 
   useEffect(() => { const timer = window.setTimeout(() => { void load(); }, 0); return () => window.clearTimeout(timer); }, [load]);
 
