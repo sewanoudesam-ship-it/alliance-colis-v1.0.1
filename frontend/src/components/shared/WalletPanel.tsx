@@ -37,10 +37,10 @@ const NETWORK_SHORT_LABELS: Record<string, string> = {
 
 const WITHDRAWAL_STATUS_LABELS: Record<string, string> = {
   pending: "Retrait réservé",
-  processing: "Traitement en cours",
-  paid: "Retrait payé",
+  processing: "Versement en cours",
+  paid: "Crédit confirmé",
   rejected: "Retrait rejeté",
-  failed: "Retrait échoué",
+  failed: "Échec — fonds recrédités",
 };
 
 function formatDateTime(value?: string | null) {
@@ -58,8 +58,9 @@ function friendlyError(error?: string) {
   if (error.includes("invalid_wallet_pin")) return "PIN incorrect. Vérifiez votre code à 5 chiffres.";
   if (error.includes("invalid_withdrawal_phone_prefix")) return "Le préfixe ne correspond pas au réseau choisi.";
   if (error.includes("invalid_wave_phone")) return "Le numéro Wave doit contenir 10 chiffres.";
-  if (error.includes("payout_network_not_supported")) return "Le retrait automatique est actuellement disponible uniquement vers un compte Moov CI.";
-  if (error.includes("invalid_payout_amount")) return "Le retrait FeexPay doit être d’au moins 100 FCFA et d’un montant entier.";
+  if (error.includes("payout_network_not_supported")) return "Les retraits automatiques sont disponibles via MTN, Moov ou Wave.";
+  if (error.includes("payout_launch_unconfirmed")) return "La demande est enregistrée et les fonds restent réservés. Le versement n’est pas encore confirmé; ne créez pas une seconde demande. Consultez l’historique avant toute nouvelle action.";
+  if (error.includes("invalid_payout_amount")) return "Le retrait doit être d’au moins 100 FCFA et d’un montant entier.";
   if (error.includes("withdrawal_idempotency_key_conflict")) return "Une demande existe déjà pour cette session avec un autre montant ou compte. Aucun nouveau débit n’a été effectué; vérifiez la demande avant d’en créer une autre.";
   if (error.includes("withdrawal_idempotency_key_required")) return "Identifiant sécurisé manquant. Fermez puis rouvrez le formulaire avant de réessayer.";
   if (error.includes("withdrawal_backend_idempotency_contract_missing")) return "Le backend live ne fournit pas l’API idempotente attendue pour créer un retrait. Aucun retrait n’a été envoyé; le parcours reste bloqué pour éviter un doublon. Une correction serveur est nécessaire.";
@@ -87,7 +88,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [conflictingRequestId, setConflictingRequestId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: "success" | "danger" | "info"; text: string } | null>(null);
   const refreshInProgress = useRef(false);
   const onRetryRef = useRef(onRetry);
 
@@ -145,7 +146,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     };
   }, [wallet?.id, refreshWallet]);
 
-  const payoutAccounts = useMemo(() => accounts.filter((account) => account.network === "moov"), [accounts]);
+  const payoutAccounts = useMemo(() => accounts.filter((account) => account.network === "mtn" || account.network === "moov" || account.network === "wave"), [accounts]);
   const selectedAccount = useMemo(() => payoutAccounts.find((account) => account.id === selectedAccountId) ?? payoutAccounts[0], [payoutAccounts, selectedAccountId]);
   const available = wallet?.balance ?? 0;
   const availabilityHint = wallet?.wallet_type === "courier"
@@ -194,6 +195,11 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     setBusy(true);
     try {
       const result = await requestWalletWithdrawal(selectedAccount.id, value, pin, idempotencyKey);
+      if (result.error === "payout_launch_unconfirmed" && result.data) {
+        await refreshWallet();
+        setNotice({ type: "info", text: `La demande #${result.data.request_id.slice(0, 8).toUpperCase()} est enregistrée et les fonds restent réservés. Le versement n’est pas encore confirmé; ne créez pas une seconde demande. Vérifiez son statut dans l’historique.` });
+        return;
+      }
       if (result.error === "withdrawal_idempotency_key_conflict" && result.data) {
         await refreshWallet();
         setConflictingRequestId(result.data.request_id);
@@ -205,9 +211,17 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
       setConflictingRequestId(null);
       setAmount(""); setPin("");
       await refreshWallet();
-      setNotice({ type: "success", text: result.data.existing
-        ? "Cette demande avait déjà été enregistrée. Aucun nouveau débit n’a été effectué."
-        : "Demande enregistrée. Vos fonds sont réservés et seront traités par l’administration." });
+      const payoutStatus = result.data.payout_status?.toLowerCase();
+      setNotice({
+        type: payoutStatus === "paid" || payoutStatus === "successful" ? "success" : payoutStatus === "failed" ? "danger" : "info",
+        text: payoutStatus === "paid" || payoutStatus === "successful"
+          ? "Le versement est confirmé. Consultez l’historique pour le détail."
+          : payoutStatus === "failed"
+          ? "Le versement a échoué; les fonds ont été recrédités sur votre portefeuille."
+          : result.data.existing
+          ? "Cette demande existe déjà. Aucun nouveau débit ni second versement n’a été lancé; son statut apparaît dans l’historique."
+          : "Demande enregistrée. Les fonds sont réservés et le versement est lancé automatiquement. Son statut apparaîtra dans l’historique.",
+      });
     } finally {
       setBusy(false);
     }
@@ -228,16 +242,16 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     </div>
     {financialPolicy && <div className="ac-alert ac-alert--info ac-mt-8" role="note"><strong>Règles de rémunération</strong><p className="ac-text-sm ac-mt-8">{financialPolicy}</p></div>}
     <div className="ac-wallet__actions"><button type="button" className={`ac-btn ${panel === "overview" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("overview")}>Vue d’ensemble</button><button type="button" className={`ac-btn ${panel === "withdraw" ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => setPanel("withdraw")}>Retirer mes gains</button></div>
-    {notice && <div className={`ac-alert ac-alert--${notice.type === "success" ? "success" : "danger"}`} role="status">{notice.text}{conflictingRequestId && <button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => { try { window.sessionStorage.removeItem(`alliance-colis:withdrawal-idempotency:${wallet.id}`); setConflictingRequestId(null); setNotice({ type: "success", text: "Vous avez confirmé avoir vérifié la demande existante. Une nouvelle demande nécessitera une nouvelle confirmation." }); } catch { setNotice({ type: "danger", text: "Impossible de réinitialiser la clé de session; aucune nouvelle demande ne sera autorisée." }); } }}>J’ai vérifié la demande; permettre une nouvelle demande</button>}</div>}
+    {notice && <div className={`ac-alert ac-alert--${notice.type}`} role="status">{notice.text}{conflictingRequestId && <button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => { try { window.sessionStorage.removeItem(`alliance-colis:withdrawal-idempotency:${wallet.id}`); setConflictingRequestId(null); setNotice({ type: "success", text: "Vous avez confirmé avoir vérifié la demande existante. Une nouvelle demande nécessitera une nouvelle confirmation." }); } catch { setNotice({ type: "danger", text: "Impossible de réinitialiser la clé de session; aucune nouvelle demande ne sera autorisée." }); } }}>J’ai vérifié la demande; permettre une nouvelle demande</button>}</div>}
 
     {panel === "withdraw" && <div className="ac-wallet__withdraw ac-card ac-card--pad">
       <div className="ac-section-title">Retirer mes gains</div>
-      <p className="ac-text-sm">Choisissez l’un de vos comptes vérifiés. Une demande de retrait est réservée immédiatement puis traitée de façon sécurisée.</p>
+      <p className="ac-text-sm">Choisissez un compte vérifié MTN, Moov ou Wave. À la confirmation, les fonds sont réservés et le versement démarre automatiquement; son statut reste consultable dans l’historique.</p>
       {!pinConfigured && <div className="ac-wallet__security"><strong>Activez votre PIN wallet</strong><p className="ac-text-sm">Ce code à 5 chiffres protège l’ajout de comptes et chaque retrait.</p><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Nouveau PIN (5 chiffres)" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Confirmer le PIN" value={pinConfirm} onChange={(event) => setPinConfirm(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-mt-8" onClick={() => void handleSetPin()} disabled={busy}>Activer le PIN</button></div>}
-      {payoutAccounts.length > 0 ? <><label className="ac-field"><span className="ac-field__label">Compte Moov de réception</span><select className="ac-select" value={selectedAccount?.id ?? ""} onChange={(event) => { setSelectedAccountId(event.target.value); if (!conflictingRequestId) setNotice(null); }}><option value="">Sélectionner un compte Moov</option>{payoutAccounts.map((account) => <option key={account.id} value={account.id}>{NETWORK_LABELS[account.network]} · {account.phone}</option>)}</select></label><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" placeholder="Montant entier (FCFA)" value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" onClick={() => void handleWithdraw()} disabled={busy || available <= 0 || Boolean(conflictingRequestId)}>Confirmer le retrait</button></> : <div className="ac-alert ac-alert--warning">Le retrait automatique FeexPay est actuellement disponible uniquement vers un numéro Moov CI commençant par 01. Ajoutez un compte Moov ci-dessous.</div>}
+      {payoutAccounts.length > 0 ? <><label className="ac-field"><span className="ac-field__label">Compte de réception</span><select className="ac-select" value={selectedAccount?.id ?? ""} onChange={(event) => { setSelectedAccountId(event.target.value); if (!conflictingRequestId) setNotice(null); }}><option value="">Sélectionner un compte pris en charge</option>{payoutAccounts.map((account) => <option key={account.id} value={account.id}>{NETWORK_LABELS[account.network]} · {account.phone}</option>)}</select></label><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" placeholder="Montant entier (FCFA)" value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" onClick={() => void handleWithdraw()} disabled={busy || available <= 0 || Boolean(conflictingRequestId)}>Confirmer le retrait</button></> : <div className="ac-alert ac-alert--warning">Les retraits automatiques sont disponibles via MTN, Moov ou Wave. Ajoutez un compte pris en charge ci-dessous.</div>}
     </div>}
 
-    <div className="ac-wallet__accounts ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-items-center"><div><div className="ac-section-title">Comptes de réception</div><p className="ac-text-sm">Jusqu’à 4 comptes Mobile Money autorisés.</p></div><span className="ac-badge ac-badge--info">{accounts.length}/4</span></div><div className="ac-wallet__account-list">{[1, 2, 3, 4].map((accountSlot) => { const account = accounts.find((item) => item.slot === accountSlot); return <div className="ac-wallet-account" key={accountSlot}><span className="ac-wallet-account__slot">{accountSlot}</span>{account ? <div className="ac-wallet-account__main"><strong>{NETWORK_LABELS[account.network]}</strong><span>{account.phone}{account.label ? ` · ${account.label}` : ""}</span></div> : <span className="ac-text-sm">Compte non configuré</span>}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { setSlot(accountSlot); if (account) { setNetwork(account.network); setPhone(account.phone); setLabel(account.label ?? ""); } }}>Configurer</button></div>; })}</div><div className="ac-wallet__account-form"><div className="ac-form-grid"><select className="ac-select" value={network} onChange={(event) => setNetwork(event.target.value as Network)}><option value="moov">Moov Money</option><option value="mtn">MTN Mobile Money</option><option value="orange">Orange Money</option><option value="wave">Wave</option></select><input className="ac-input" inputMode="tel" placeholder="Numéro de réception" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><p className="ac-text-sm">{NETWORK_HINTS[network]}</p><div className="ac-form-grid"><input className="ac-input" placeholder="Nom du compte (facultatif)" value={label} onChange={(event) => setLabel(event.target.value)} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--dark" onClick={() => void handleSaveAccount()} disabled={busy || !phone}>Enregistrer le compte {slot}</button><p className="ac-text-xs">La compatibilité opérateur/numéro est contrôlée côté serveur. Le PIN ne quitte jamais cette opération sécurisée.</p></div></div>
+    <div className="ac-wallet__accounts ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-items-center"><div><div className="ac-section-title">Comptes de réception</div><p className="ac-text-sm">Jusqu’à 4 comptes Mobile Money autorisés.</p></div><span className="ac-badge ac-badge--info">{accounts.length}/4</span></div><div className="ac-wallet__account-list">{[1, 2, 3, 4].map((accountSlot) => { const account = accounts.find((item) => item.slot === accountSlot); return <div className="ac-wallet-account" key={accountSlot}><span className="ac-wallet-account__slot">{accountSlot}</span>{account ? <div className="ac-wallet-account__main"><strong>{NETWORK_LABELS[account.network]}</strong><span>{account.phone}{account.label ? ` · ${account.label}` : ""}</span></div> : <span className="ac-text-sm">Compte non configuré</span>}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { setSlot(accountSlot); if (account) { setNetwork(account.network === "orange" ? "moov" : account.network); setPhone(account.phone); setLabel(account.label ?? ""); } }}>Configurer</button></div>; })}</div><div className="ac-wallet__account-form"><div className="ac-form-grid"><select className="ac-select" value={network} onChange={(event) => setNetwork(event.target.value as Network)}><option value="moov">Moov Money</option><option value="mtn">MTN Mobile Money</option><option value="orange" disabled>Orange Money — indisponible pour retrait</option><option value="wave">Wave</option></select><input className="ac-input" inputMode="tel" placeholder="Numéro de réception" value={phone} onChange={(event) => setPhone(event.target.value)} /></div><p className="ac-text-sm">{NETWORK_HINTS[network]}</p><div className="ac-form-grid"><input className="ac-input" placeholder="Nom du compte (facultatif)" value={label} onChange={(event) => setLabel(event.target.value)} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--dark" onClick={() => void handleSaveAccount()} disabled={busy || !phone}>Enregistrer le compte {slot}</button><p className="ac-text-xs">La compatibilité opérateur/numéro est contrôlée côté serveur. Le PIN ne quitte jamais cette opération sécurisée.</p></div></div>
 
     {panel === "overview" && <>
       <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><p className="ac-section-title">Activité récente</p><span className="ac-text-xs">Actualisation auto chaque minute et au retour sur l’écran</span></div>

@@ -42,20 +42,6 @@ export async function listAdminWithdrawals(status = "all"): Promise<AdminWithdra
   })) as AdminWithdrawal[];
 }
 
-export async function reviewAdminWithdrawal(
-  id: string,
-  status: "processing" | "rejected",
-  reason?: string,
-): Promise<{ ok: boolean; error?: string }> {
-  const { error } = await supabase.rpc("review_wallet_withdrawal", {
-    p_request_id: id,
-    p_to_status: status,
-    p_reason: reason || null,
-    p_provider_reference: null,
-  });
-  return error ? { ok: false, error: error.message } : { ok: true };
-}
-
 async function edgeErrorMessage(error: unknown): Promise<string> {
   const context = (error as { context?: unknown } | null)?.context;
   if (context instanceof Response) {
@@ -82,7 +68,7 @@ export async function launchFeexPayPayout(
   }
 
   const { data, error } = await supabase.functions.invoke("feexpay-create-payout", {
-    body: { request_id: requestId },
+    body: { request_id: requestId, mode: "reconcile" },
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (error) return { ok: false, error: await edgeErrorMessage(error) };

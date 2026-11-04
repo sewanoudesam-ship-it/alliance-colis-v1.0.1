@@ -68,6 +68,7 @@ export type WithdrawalRequest = {
   network: string;
   phone: string;
   existing?: boolean;
+  payout_status?: string;
 };
 
 type WalletRpcResult = {
@@ -176,6 +177,27 @@ export async function getWalletPinStatus(): Promise<boolean | null> {
   return row ? Boolean(row.configured) : false;
 }
 
+export async function launchWalletWithdrawalPayout(
+  requestId: string,
+): Promise<{ ok: boolean; status?: string; error?: string }> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (sessionError || !accessToken) {
+    return { ok: false, error: "authentication_required" };
+  }
+  const { data, error } = await supabase.functions.invoke("feexpay-create-payout", {
+    body: { request_id: requestId, mode: "automatic" },
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (error || data?.success !== true) {
+    return { ok: false, error: "payout_launch_unconfirmed" };
+  }
+  return {
+    ok: true,
+    status: typeof data.status === "string" ? data.status : "processing",
+  };
+}
+
 export async function saveWithdrawalAccount(slot: number, network: string, phone: string, label: string, pin: string): Promise<{ ok: boolean; error?: string }> {
   const { data, error } = await supabase.rpc("upsert_wallet_withdrawal_account", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
   if (error) return { ok: false, error: error.message };
@@ -204,5 +226,13 @@ export async function requestWalletWithdrawal(accountId: string, amount: number,
     existing: Boolean(row.existing),
   } : null;
   if (row.ok !== true) return { data: result, error: row.error_code ?? "withdrawal_request_failed" };
-  return { data: result, error: result ? undefined : "withdrawal_response_unconfirmed" };
+  if (!result) return { data: null, error: "withdrawal_response_unconfirmed" };
+  if (result.status !== "pending" && result.status !== "processing") {
+    return { data: result };
+  }
+  const payout = await launchWalletWithdrawalPayout(result.request_id);
+  if (!payout.ok) {
+    return { data: result, error: payout.error ?? "payout_launch_unconfirmed" };
+  }
+  return { data: { ...result, payout_status: payout.status } };
 }
