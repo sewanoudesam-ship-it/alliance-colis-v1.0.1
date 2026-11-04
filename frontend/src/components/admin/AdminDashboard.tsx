@@ -21,6 +21,7 @@ import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, Deliv
 import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
+import { listAdminConfirmedOrderPayments, type AdminConfirmedOrderPayment } from "../../services/adminControlService";
 
 export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
@@ -33,6 +34,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [products, setProducts] = useState<Product[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [confirmedOrderPayments, setConfirmedOrderPayments] = useState<AdminConfirmedOrderPayment[] | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [couriers, setCouriers] = useState<AdminCourierAssignmentOption[]>([]);
   const [logisticsQueue, setLogisticsQueue] = useState<LogisticsQueueItem[]>([]);
@@ -66,11 +68,14 @@ export default function AdminDashboard({ tab }: Props) {
   async function refresh() {
     setLoading(true);
     setError(null);
+    if (tab === "overview") setConfirmedOrderPayments(null);
     try {
       const request = (async () => {
         if (tab === "overview") {
           const [o, s, p, users, queue] = await Promise.all([listAllOrders(), listShops(), listPendingProducts(), listProfiles(), listLogisticsQueue()]);
+          const confirmedPayments = await listAdminConfirmedOrderPayments(o.map((order) => order.id));
           setOrders(o); setShops(s); setProducts(p); setProfiles(users);
+          setConfirmedOrderPayments(confirmedPayments);
           setLogisticsQueue(queue);
         }
         if (tab === "kyc") setKyc(await listKycCases("under_review"));
@@ -95,6 +100,7 @@ export default function AdminDashboard({ tab }: Props) {
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Impossible de charger les données administratives.";
       console.error("AdminDashboard.refresh:", message);
+      if (tab === "overview") setConfirmedOrderPayments(null);
       setError(message);
     } finally {
       setLoading(false);
@@ -259,12 +265,12 @@ export default function AdminDashboard({ tab }: Props) {
 
       {!loading && tab === "overview" && (
         <>
-        <AdminAnalytics orders={orders} logisticsQueue={logisticsQueue} updatedAt={updatedAt} />
+        <AdminAnalytics orders={orders} logisticsQueue={logisticsQueue} confirmedPayments={confirmedOrderPayments} updatedAt={updatedAt} />
         <div className="ac-stat-grid ac-mb-8">
           <div className="ac-stat-card"><div className="ac-stat-card__value">{profiles.length}</div><div className="ac-stat-card__label">Utilisateurs</div></div>
           <div className="ac-stat-card"><div className="ac-stat-card__value">{shops.filter((s) => s.status === "approved").length}</div><div className="ac-stat-card__label">Boutiques approuvées</div></div>
           <div className="ac-stat-card"><div className="ac-stat-card__value">{orders.length}</div><div className="ac-stat-card__label">Commandes</div></div>
-          <div className="ac-stat-card"><div className="ac-stat-card__value">{formatFCFA(orders.reduce((sum, order) => sum + order.total_amount, 0))}</div><div className="ac-stat-card__label">Volume affiché</div></div>
+          <div className="ac-stat-card"><div className="ac-stat-card__value">{confirmedOrderPayments === null ? "—" : formatFCFA(confirmedOrderPayments.reduce((sum, payment) => sum + payment.paid_amount, 0))}</div><div className="ac-stat-card__label">Ventes encaissées · commandes affichées</div></div>
         </div>
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><h2 className="ac-section-title">File opérationnelle</h2><p className="ac-text-sm">Étape réelle de chaque commande active.</p></div><span className="ac-badge ac-badge--warning">{logisticsQueue.filter((item) => item.blocker_code).length} blocage(s)</span></div>

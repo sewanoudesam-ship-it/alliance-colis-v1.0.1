@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import type { AdminConfirmedOrderPayment } from "../../services/adminControlService";
 import type { LogisticsQueueItem, Order } from "../../types";
 import { formatFCFA } from "../../utils/format";
 
@@ -64,10 +65,11 @@ function linePath(values: number[], width: number, height: number, padding: numb
 type Props = {
   orders: Order[];
   logisticsQueue: LogisticsQueueItem[];
+  confirmedPayments: AdminConfirmedOrderPayment[] | null;
   updatedAt: Date | null;
 };
 
-export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Props) {
+export default function AdminAnalytics({ orders, logisticsQueue, confirmedPayments, updatedAt }: Props) {
   const [range, setRange] = useState<TimeRange>("month");
   const now = useMemo(() => updatedAt ?? new Date(), [updatedAt]);
   const periodStart = useMemo(() => getPeriodStart(now, range), [now, range]);
@@ -80,12 +82,13 @@ export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Pr
   const statuses = countByStatus(filteredOrders);
   const periodEnd = new Date(now);
   const activity = buildActivity(filteredOrders, periodStart, periodEnd);
-  const paidOrders = filteredOrders.filter((order) => ["paid", "preparing", "in_delivery", "delivered", "completed"].includes(order.status)).length;
+  const confirmedPeriodPayments = confirmedPayments?.filter((payment) => filteredOrderIds.has(payment.order_id)) ?? null;
+  const paidOrders = confirmedPeriodPayments?.length ?? null;
   const deliveredOrders = filteredOrders.filter((order) => ["delivered", "completed"].includes(order.status)).length;
   const blockers = filteredQueue.filter((item) => item.blocker_code).length;
   const total = filteredOrders.length;
-  const volume = filteredOrders.reduce((sum, order) => sum + Number(order.total_amount || 0), 0);
-  const conversion = total > 0 ? Math.round((paidOrders / total) * 100) : 0;
+  const volume = confirmedPeriodPayments?.reduce((sum, payment) => sum + payment.paid_amount, 0) ?? null;
+  const conversion = total > 0 && paidOrders !== null ? Math.round((paidOrders / total) * 100) : null;
   const deliveryRate = total > 0 ? Math.round((deliveredOrders / total) * 100) : 0;
   const maxStatusCount = Math.max(1, ...Object.values(statuses));
   const stageCounts = filteredQueue.reduce<Record<string, number>>((result, item) => {
@@ -112,8 +115,8 @@ export default function AdminAnalytics({ orders, logisticsQueue, updatedAt }: Pr
       </div>
 
       <div className="ac-admin-kpi-grid">
-        <div className="ac-admin-kpi"><span>Volume commandes</span><strong>{formatFCFA(volume)}</strong><small>{total} commande(s) chargée(s)</small></div>
-        <div className="ac-admin-kpi"><span>Conversion paiement</span><strong>{conversion}%</strong><small>{paidOrders} commande(s) payée(s) ou engagée(s)</small></div>
+        <div className="ac-admin-kpi"><span>Ventes encaissées</span><strong>{volume === null ? "—" : formatFCFA(volume)}</strong><small>{paidOrders === null ? "État comptable indisponible" : `${paidOrders} paiement(s) confirmé(s) sur ${total} commande(s) chargée(s)`}</small></div>
+        <div className="ac-admin-kpi"><span>Conversion paiement</span><strong>{conversion === null ? "—" : `${conversion}%`}</strong><small>{paidOrders === null ? "État comptable indisponible" : `${paidOrders} paiement(s) confirmé(s)`}</small></div>
         <div className="ac-admin-kpi"><span>Taux livré</span><strong>{deliveryRate}%</strong><small>{deliveredOrders} commande(s) terminée(s)</small></div>
         <div className={`ac-admin-kpi ${blockers > 0 ? "is-warning" : "is-positive"}`}><span>Blocages opérationnels</span><strong>{blockers}</strong><small>{blockers > 0 ? "Action administrateur requise" : "Aucun blocage signalé"}</small></div>
       </div>

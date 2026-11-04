@@ -83,6 +83,18 @@ export type ShopAccountingAnalytics = {
   daily: Array<{ day: string; gross_sales: number; paid_orders: number; commissions: number }>;
 };
 
+export type AdminConfirmedOrderPayment = { order_id: string; paid_amount: number };
+
+export async function listAdminConfirmedOrderPayments(orderIds: string[]): Promise<AdminConfirmedOrderPayment[]> {
+  if (orderIds.length === 0) return [];
+  const { data, error } = await supabase.rpc("admin_confirmed_order_payments", { p_order_ids: orderIds });
+  if (error) throw error;
+  return (data ?? []).map((row: { order_id: string; paid_amount: number | string }) => ({
+    order_id: row.order_id,
+    paid_amount: Number(row.paid_amount),
+  }));
+}
+
 export async function getAdminFinancialOverview(): Promise<FinancialOverview> {
   const { data, error } = await supabase.rpc("admin_financial_overview", { p_from: null, p_to: null });
   if (error) throw error;
