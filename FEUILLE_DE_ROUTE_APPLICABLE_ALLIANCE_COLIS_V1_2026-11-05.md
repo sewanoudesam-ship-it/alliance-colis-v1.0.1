@@ -61,6 +61,8 @@ Ils ne doivent pas recevoir de nouvelles écritures tant que leur rôle historiq
 **Priorité : P0 — immédiate**  
 **Objectif : empêcher une divergence supplémentaire.**
 
+**État au 5 novembre 2026 : CLÔTURÉE pour le périmètre documentaire.** L’inventaire Git/Supabase est réalisé, le dépôt est propre et aucune suppression ni écriture financière supplémentaire n’a été appliquée. Le détail des preuves figure dans `PHASE_0_1_ETAT_EXECUTION_2026-11-05.md`.
+
 ### Actions
 
 - geler toute suppression de table ou de fonction ;
@@ -88,6 +90,8 @@ Aucune migration ou suppression ne peut être proposée sans connaître la versi
 **Priorité : P0 — bloque tout nouveau payout**  
 **Objet :** tentative `c86786d4-c61d-4ae2-b53c-d03820184206`.
 
+**État au 5 novembre 2026 : BLOQUÉE EN SÉCURITÉ.** La demande et la tentative sont présentes en statut `processing`, mais aucune référence fournisseur ni réponse FeexPay n’est persistée. Aucun appel fournisseur, changement de statut ou recrédit n’a été exécuté. Il faut d’abord obtenir la référence FeexPay dans le tableau Sandbox ou l’historique fournisseur.
+
 ### Actions
 
 1. Rechercher la tentative dans FeexPay Sandbox avec le callback interne et la description fournisseur.
@@ -107,6 +111,8 @@ Aucune migration ou suppression ne peut être proposée sans connaître la versi
 ### Critère de sortie
 
 La tentative possède un état fournisseur prouvé et un état local cohérent, ou une décision de réconciliation formellement documentée.
+
+**Preuve actuelle :** non clôturée ; référence fournisseur absente. Ne pas utiliser le mode `launch` et ne pas relancer le retrait.
 
 ---
 
