@@ -2,7 +2,7 @@
 
 **Date de référence :** 5 novembre 2026  
 **Branche :** `master`  
-**Dernier commit audité :** `546cf46543558bac2430f524090dfc4806f9e871`  
+**Dernier commit audité :** `aace456a224c9a00e060bd71c556c2b94ba4aa37`
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -242,6 +242,18 @@ wallet_transactions        = ledger wallet
 
 Aucun nouveau retrait ne peut être créé dans le modèle legacy et aucune tentative ambiguë ne peut être relancée automatiquement.
 
+### Mise à jour du 5 novembre 2026 — lancement automatique sécurisé
+
+- Le titulaire authentifié déclenche automatiquement son propre payout via `start_feexpay_payout_automatic`.
+- La RPC vérifie la propriété du wallet, l’état `pending`, le réseau, le numéro et l’unicité de la tentative.
+- Les réponses FeexPay clairement `SUCCESSFUL` ou `FAILED` sont finalisées automatiquement.
+- Les timeouts, réponses ambiguës, références absentes et statuts `PENDING` restent `reconciliation_pending` pour rapprochement administrateur.
+- Aucun retry automatique ni second envoi n’est autorisé pour une tentative existante.
+- Migration appliquée dans Supabase : `20261105230000_enable_automatic_payout_launch.sql`.
+- Commit applicatif : `deb67a0`; correction de pipeline et publication : `aace456`.
+
+**État :** contrat automatique implémenté et vérifié localement. La CI et le déploiement Edge Functions du commit `aace456` doivent être confirmés avant de clore la porte de publication.
+
 ---
 
 ## 8. Phase 5 — Clarifier le cycle commande/livraison
@@ -406,7 +418,7 @@ Nécessite en plus le support opérationnel, les politiques légales, le monitor
 
 ## 14. Prochaine action immédiate
 
-La prochaine action opérationnelle est le **rapprochement manuel de Phase 1** :
+Pour la demande historique `838889b5...`, la prochaine action reste le **rapprochement manuel de Phase 1** :
 
 1. retrouver la référence ou le statut FeexPay dans Sandbox ;
 2. vérifier montant, réseau, bénéficiaire et date ;
@@ -414,4 +426,6 @@ La prochaine action opérationnelle est le **rapprochement manuel de Phase 1** :
 4. contrôler l’état local final et l’absence de double recrédit ;
 5. conserver la preuve avant d’ouvrir la matrice payout Sandbox.
 
-La correction technique étant publiée et vérifiée, aucune nouvelle modification financière ne doit être appliquée avant la réponse fournisseur. Le NO-GO Live est maintenu.
+Pour les nouvelles demandes normales, la prochaine action est la **recette E2E contrôlée** du payout automatique : créer une demande avec un compte réel de test, vérifier la tentative unique, observer la réponse FeexPay et contrôler le ledger sans intervention admin en cas de succès clair.
+
+La réponse fournisseur du payout historique et la recette E2E restent obligatoires avant toute ouverture Live. Le NO-GO Live est maintenu.
