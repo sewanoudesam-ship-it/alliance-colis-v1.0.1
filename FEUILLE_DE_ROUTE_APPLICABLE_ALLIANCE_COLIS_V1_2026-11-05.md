@@ -1,0 +1,374 @@
+# Alliance Colis V1 — Feuille de route applicable
+
+**Date de référence :** 5 novembre 2026  
+**Branche :** `master`  
+**Dernier commit audité :** `52bf0c5`  
+**Décision actuelle :** **NO-GO Live financier**  
+**Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
+
+Cette feuille de route transforme les audits récents en actions directement exécutables. Elle ne prévoit aucune suppression immédiate de table, fonction, trigger ou historique. La priorité est de faire converger le code, le schéma Supabase, les Edge Functions et le site public vers les mêmes contrats.
+
+---
+
+## 1. Règles d’exécution obligatoires
+
+1. Une seule source de vérité par fonction métier.
+2. Aucun dual-write vers un modèle legacy.
+3. Aucune suppression avant inventaire des lecteurs, écrivains, triggers, RPC, RLS, jobs et consommateurs externes.
+4. Toute modification Supabase passe par une migration horodatée.
+5. Aucune migration financière destructive en période de payout ambigu.
+6. Toute modification frontend doit passer par build, lint et vérification du bundle public.
+7. Tout paiement ou payout incertain doit être rapproché avant nouvelle tentative.
+8. Les données historiques sont conservées ; les anciennes tables sont d’abord gelées, puis archivées seulement après preuve.
+9. Un échec d’une porte P0 maintient automatiquement le NO-GO.
+
+---
+
+## 2. État de départ confirmé
+
+Les modèles canoniques actuellement retenus sont :
+
+- **KYC :** `kyc_cases`, `kyc_case_documents`, `kyc_case_reviews` ;
+- **Paiements :** `payments` ;
+- **Webhooks :** `payment_webhooks` ;
+- **Historique paiement :** `payment_event_history` ;
+- **Wallet :** `wallets`, `wallet_transactions` ;
+- **Retraits :** `wallet_withdrawal_accounts`, `wallet_withdrawal_requests`, `wallet_withdrawal_audit`, `feexpay_payout_attempts` ;
+- **Panier :** `carts`, `cart_items` ;
+- **Commandes :** `orders`, `order_items`, `order_item_fulfillment` ;
+- **Livraison :** `delivery_requests` puis `deliveries` ;
+- **Notifications :** `notifications`, `notification_logs`, préférences et files spécialisées.
+
+Les objets legacy à protéger et examiner sont :
+
+```text
+kyc_documents
+kyc_reviews
+payment_transactions
+payment_status_history
+withdrawal_accounts
+withdrawals
+financial_transactions
+product_media
+```
+
+Ils ne doivent pas recevoir de nouvelles écritures tant que leur rôle historique n’est pas justifié.
+
+---
+
+## 3. Phase 0 — Stabiliser et figer la base
+
+**Priorité : P0 — immédiate**  
+**Objectif : empêcher une divergence supplémentaire.**
+
+### Actions
+
+- geler toute suppression de table ou de fonction ;
+- geler toute nouvelle tentative de payout non rapprochée ;
+- sauvegarder l’état Git et la liste des migrations appliquées ;
+- comparer les migrations Supabase live aux migrations locales ;
+- documenter les migrations payout appliquées après le 4 novembre ;
+- vérifier que `master` reste propre et synchronisé.
+
+### Livrables
+
+- inventaire migrations Git/Supabase ;
+- liste des écarts de version ;
+- copie du cahier des charges V1.1 ;
+- journal de décision approuvé.
+
+### Critère de sortie
+
+Aucune migration ou suppression ne peut être proposée sans connaître la version réelle de Supabase et les fonctions actives.
+
+---
+
+## 4. Phase 1 — Rapprocher le payout existant
+
+**Priorité : P0 — bloque tout nouveau payout**  
+**Objet :** tentative `c86786d4-c61d-4ae2-b53c-d03820184206`.
+
+### Actions
+
+1. Rechercher la tentative dans FeexPay Sandbox avec le callback interne et la description fournisseur.
+2. Comparer montant, réseau, bénéficiaire, date et référence externe.
+3. Si le fournisseur répond `SUCCESSFUL`, enregistrer la référence et finaliser de façon idempotente.
+4. Si le fournisseur répond `FAILED`, finaliser l’échec et vérifier le recrédit unique.
+5. Si le fournisseur répond `PENDING`, conserver le rapprochement et interdire tout renvoi.
+6. Si aucune correspondance n’est trouvée, ne pas conclure à un échec avant vérification de l’environnement, du compte et de l’allowlist IP.
+
+### Interdictions
+
+- ne pas cliquer une deuxième fois sur « envoyer » ;
+- ne pas recréer une demande de retrait ;
+- ne pas marquer manuellement le retrait comme payé ;
+- ne pas supprimer la tentative existante.
+
+### Critère de sortie
+
+La tentative possède un état fournisseur prouvé et un état local cohérent, ou une décision de réconciliation formellement documentée.
+
+---
+
+## 5. Phase 2 — Basculer le KYC vers le modèle canonique
+
+**Priorité : P0/P1**  
+**Modèle cible :** `kyc_cases`, `kyc_case_documents`, `kyc_case_reviews`.
+
+### Actions frontend
+
+- supprimer les lectures `kyc_documents` de `profileService.ts` ;
+- supprimer les lectures legacy de la file KYC admin ;
+- afficher les statuts depuis `kyc_cases` uniquement ;
+- afficher les motifs depuis `kyc_cases.decision_reason` et `kyc_case_reviews.reason` ;
+- conserver la correction et la resoumission sur le même rôle ;
+- vérifier qu’un KYC approuvé ne propose plus de resoumission ;
+- vérifier que vendeur et coursier restent mutuellement exclusifs.
+
+### Actions backend
+
+- faire pointer les notifications KYC vers `kyc_cases` ;
+- ajouter, si nécessaire, un mapping contrôlé des anciennes décisions ;
+- empêcher les nouvelles insertions legacy après validation ;
+- conserver temporairement les anciennes tables en lecture seule ;
+- vérifier les triggers d’activation de rôle avant désactivation.
+
+### Tests de sortie
+
+- aucun dossier moderne absent de la file admin ;
+- aucune décision moderne perdue ;
+- aucun rôle activé deux fois ;
+- email de rejet reçu avec le motif ;
+- email d’approbation reçu sans demande de resoumission ;
+- ancien modèle non utilisé pour une nouvelle soumission.
+
+---
+
+## 6. Phase 3 — Unifier paiements et historiques
+
+**Priorité : P0/P1**  
+**Source de statut :** `payments`.
+
+### Contrat cible
+
+```text
+payments              = état financier courant
+payment_webhooks      = événements bruts fournisseur
+payment_event_history = transitions canoniques idempotentes
+```
+
+### Actions
+
+- confirmer que toutes les Edge Functions FeexPay écrivent dans `payments` ;
+- confirmer l’idempotence de la clé webhook ;
+- rechercher les consommateurs de `payment_transactions` ;
+- révoquer les nouvelles écritures vers `payment_transactions` ;
+- conserver `payment_status_history` uniquement comme archive si aucune dépendance ne subsiste ;
+- vérifier que le revenu admin utilise uniquement les paiements confirmés ;
+- tester un webhook répété, un paiement expiré et une réponse fournisseur ambiguë.
+
+### Critère de sortie
+
+Une commande ne peut avoir qu’une confirmation financière effective et un seul fulfillment déclenché par cette confirmation.
+
+---
+
+## 7. Phase 4 — Unifier les retraits et le payout
+
+**Priorité : P0/P1**  
+**Modèle cible :** wallet withdrawal V1.
+
+### Contrat cible
+
+```text
+wallet_withdrawal_accounts = bénéficiaires
+wallet_withdrawal_requests = demandes métier
+feexpay_payout_attempts    = tentatives fournisseur
+wallet_withdrawal_audit    = journal des transitions
+wallet_transactions        = ledger wallet
+```
+
+### Actions
+
+- confirmer que le frontend utilise uniquement `create_wallet_withdrawal_v2` ;
+- confirmer que chaque demande possède une clé d’idempotence ;
+- révoquer les RPC legacy après inventaire des grants ;
+- conserver les tables `withdrawals` et `withdrawal_accounts` sans écriture ;
+- vérifier l’affichage admin du bénéficiaire, statut, référence et transitions ;
+- contrôler le recrédit unique en cas d’échec confirmé.
+
+### Critère de sortie
+
+Aucun nouveau retrait ne peut être créé dans le modèle legacy et aucune tentative ambiguë ne peut être relancée automatiquement.
+
+---
+
+## 8. Phase 5 — Clarifier le cycle commande/livraison
+
+**Priorité : P1**
+
+Ne pas supprimer `delivery_requests` ni `deliveries` : ils représentent deux étapes différentes.
+
+### Cycle cible
+
+```text
+delivery_requests : demande → devis → paiement → admissibilité
+          ↓
+deliveries        : création → attribution → prise en charge → livraison → confirmation
+```
+
+### Actions
+
+- documenter chaque transition autorisée ;
+- empêcher deux `deliveries` pour la même demande ;
+- empêcher une livraison sans demande admissible ;
+- conserver `orders` comme source de commande Marketplace ;
+- vérifier les liens `order_id`, `delivery_request_id` et `delivery_id` ;
+- tester L1, L2 et L3 avec leurs origines respectives ;
+- tester le dispatch, le GPS, la confirmation client et la clôture financière.
+
+### Critère de sortie
+
+Chaque opération de livraison possède une demande ou une commande source, une livraison d’exécution au maximum et une clôture financière unique.
+
+---
+
+## 9. Phase 6 — Sécurité et contrats RPC
+
+**Priorité : P0/P1**
+
+### Actions
+
+- produire la matrice RPC : appelant, rôle, tables touchées, effet financier ;
+- vérifier les fonctions `SECURITY DEFINER` ;
+- révoquer les grants publics inutiles ;
+- vérifier RLS sur tables canoniques et legacy ;
+- supprimer les surcharges RPC inutilisées uniquement après vérification frontend/Edge Functions ;
+- contrôler les triggers qui écrivent dans les modèles legacy ;
+- activer la protection contre les mots de passe compromis si elle est encore désactivée ;
+- qualifier l’alerte Dependabot modérée.
+
+### Critère de sortie
+
+Chaque RPC exposée possède une justification, un contrôle d’autorisation et un test de privilège négatif.
+
+---
+
+## 10. Phase 7 — Publication frontend vérifiable
+
+**Priorité : P0**
+
+### Actions
+
+- générer `deployment-marker.txt` depuis le commit réel ;
+- publier SHA, branche, date, projet et asset principal ;
+- vérifier que l’HTML public pointe vers le build testé ;
+- télécharger les chunks Admin, Wallet, Courier et Tracking ;
+- rechercher les marqueurs fonctionnels ;
+- vérifier le service worker et son cache ;
+- documenter le rollback vers le build précédent.
+
+### Critère de sortie
+
+Le site public sert exactement le commit testé, sans dépendre d’un ancien marqueur ou d’un cache non identifié.
+
+---
+
+## 11. Phase 8 — Recette E2E contrôlée
+
+La recette doit être exécutée avec des comptes de test séparés et des montants Sandbox maîtrisés.
+
+### Parcours à valider
+
+1. Inscription client.
+2. Panier et commande multi-boutiques.
+3. Paiement Sandbox confirmé.
+4. Webhook répété sans double effet.
+5. Préparation vendeur.
+6. Dispatch coursier.
+7. Position GPS sur Android.
+8. Confirmation client.
+9. Crédit wallet différé.
+10. Retrait idempotent.
+11. Rapprochement payout.
+12. Support public et note interne.
+13. Rejet KYC avec email.
+14. Rejet produit avec email.
+15. Reprise après erreur réseau.
+
+### Preuve attendue pour chaque scénario
+
+```text
+identifiant du scénario
+heure UTC
+compte utilisé
+référence commande ou demande
+référence paiement ou payout
+état fournisseur
+état local avant/après
+effet wallet
+notification reçue
+résultat PASS/FAIL
+```
+
+---
+
+## 12. Ordre exact d’exécution
+
+```text
+J1 — Geler les suppressions et inventorier le drift migrations.
+J1 — Rapprocher la tentative payout existante.
+J2 — Fermer le contrat de publication frontend.
+J2 — Remplacer les lectures KYC legacy du frontend.
+J3 — Tester KYC moderne, emails et rôles.
+J3 — Verrouiller les écritures payment legacy.
+J4 — Verrouiller les écritures withdrawal legacy.
+J4 — Vérifier RPC, RLS, grants et triggers.
+J5 — Tester L1/L2/L3, GPS et dispatch.
+J5 — Exécuter la matrice pay-in Sandbox.
+J6 — Exécuter la matrice payout Sandbox après rapprochement.
+J7 — Qualifier Dependabot et produire le rapport de sécurité.
+J8 — Rejouer build, lint, CI, bundle et rollback.
+J9 — Décider GO pilote limité ou maintien NO-GO.
+```
+
+Les jours sont des séquences de travail et non une promesse de durée. Une porte bloquée arrête la séquence suivante.
+
+---
+
+## 13. Décision de mise en production
+
+### NO-GO automatique
+
+Le Live reste interdit si :
+
+- le payout existant n’est pas rapproché ;
+- une table legacy reçoit encore des écritures non justifiées ;
+- le frontend public ne correspond pas au commit testé ;
+- une confirmation de paiement peut produire deux effets ;
+- un retrait ambigu peut être renvoyé ;
+- le GPS/dispatch n’est pas testé sur Android réel ;
+- les emails de rejet ne sont pas distribués ;
+- les grants ou RLS ne sont pas vérifiés ;
+- la vulnérabilité Dependabot n’est pas qualifiée ;
+- le rollback ou la restauration n’ont pas été testés.
+
+### GO pilote limité
+
+Autorisé uniquement après fermeture de toutes les portes P0, avec comptes approuvés, plafonds de montant, surveillance manuelle, rapprochement quotidien et arrêt financier immédiat documenté.
+
+### GO grand public
+
+Nécessite en plus le support opérationnel, les politiques légales, le monitoring actif, le remboursement documenté, la restauration testée et la validation de performance mobile.
+
+---
+
+## 14. Prochaine action immédiate
+
+La prochaine action technique est **Phase 0 + Phase 1** :
+
+1. synchroniser et documenter le drift des migrations Supabase ;
+2. rapprocher la tentative payout existante sans la relancer ;
+3. ne modifier aucune table métier avant la conclusion de ces deux contrôles.
+
+Après cela seulement, commencer Phase 2 sur le KYC frontend, dans une modification séparée, testée et réversible.
