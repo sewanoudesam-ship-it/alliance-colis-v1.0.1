@@ -182,7 +182,13 @@ Il ne constitue pas à lui seul une preuve de publication du frontend sur le dom
 
 > Le pipeline de release doit publier le frontend ou produire une preuve externe explicite de publication, puis vérifier que l’HTML public référence l’asset du commit testé.
 
-### 4.3 Compatibilité des migrations
+### 4.3 Signal de dépendance à traiter
+
+Lors de la publication du commit `2a02afe`, GitHub a signalé une vulnérabilité Dependabot de niveau modéré sur la branche par défaut. Le paquet et la version concernés doivent être lus dans le rapport Dependabot avant de décider d’une mise à jour. Cette alerte ne doit pas être ignorée, mais aucune correction de dépendance ne doit être appliquée automatiquement sans vérifier la compatibilité du build, de la PWA et des Edge Functions.
+
+**Exigence V1.1 :** le signal Dependabot doit être qualifié, corrigé ou accepté formellement avec une justification et une date d’expiration avant le GO grand public.
+
+### 4.4 Compatibilité des migrations
 
 La base Supabase contient des migrations plus récentes que la copie locale visible dans Git, notamment :
 
@@ -489,6 +495,10 @@ Produire une matrice des rôles et des RPC. Vérifier RLS, fonctions `SECURITY D
 
 Mesurer chargement initial, navigation entre chunks, cache, service worker, consommation réseau et comportement Android. Vérifier qu’aucune page ne recharge les données en boucle.
 
+### Porte P1.7 — Dépendances et vulnérabilités
+
+Ouvrir le rapport Dependabot signalé sur la branche par défaut, identifier le paquet vulnérable, vérifier si la vulnérabilité concerne le frontend, la chaîne de build ou une fonction serveur, puis appliquer une mise à jour contrôlée. Rejouer build, lint, tests FeexPay, vérification PWA et déploiement de préproduction. Si la correction est différée, enregistrer le risque, le périmètre exposé, la mesure compensatoire et une date de réexamen.
+
 ### Porte P2.1 — Exploitation
 
 Mettre en place :
@@ -520,6 +530,7 @@ Mettre en place :
 - rollback non testé ;
 - restauration non testée ;
 - email de décision non distribué ou motif perdu.
+- vulnérabilité de dépendance modérée non qualifiée ou non traitée sans décision formelle.
 
 ### GO pilote limité
 
