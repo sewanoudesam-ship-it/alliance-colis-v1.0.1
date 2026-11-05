@@ -121,7 +121,7 @@ La tentative possède un état fournisseur prouvé et un état local cohérent, 
 **Priorité : P0/P1**  
 **Modèle cible :** `kyc_cases`, `kyc_case_documents`, `kyc_case_reviews`.
 
-**État au 5 novembre 2026 : FRONTEND ACTIF BASCULÉ.** `profileService.ts`, `kycService.ts` et la file KYC admin ne lisent plus `kyc_documents` ni `kyc_reviews`. Le build et le lint frontend sont passés. Les tables et triggers legacy restent conservés, car la migration backend et la réconciliation des trois historiques legacy ne sont pas encore exécutées.
+**État au 5 novembre 2026 : FRONTEND ET WORKER EMAIL BASCULÉS.** `profileService.ts`, `kycService.ts`, la file KYC admin et `send-kyc-status-email` utilisent désormais uniquement `kyc_cases`. Le build et le lint frontend sont passés. Le worker Edge a été redéployé en version 33 avec JWT conservé. Les tables et triggers legacy restent conservés, car la migration SQL de gel et la réconciliation des trois historiques legacy ne sont pas encore exécutées.
 
 ### Actions frontend
 
@@ -154,6 +154,8 @@ La tentative possède un état fournisseur prouvé et un état local cohérent, 
 
 - les lectures frontend legacy ont été retirées ;
 - les types frontend legacy inutilisés ont été retirés ;
+- le fallback `kyc_documents` a été retiré du worker email ;
+- le worker `send-kyc-status-email` est actif en version 33 ;
 - `pnpm --dir frontend run build` : PASS ;
 - `pnpm --dir frontend run lint` : PASS ;
 - `git diff --check` : PASS ;

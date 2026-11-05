@@ -109,9 +109,6 @@ Deno.serve(async (request) => {
     const { data: kycCase } = notification?.reference_id
       ? await adminClient.from("kyc_cases").select("requested_role, status").eq("id", notification.reference_id).maybeSingle() as { data: KycCase | null }
       : { data: null as KycCase | null };
-    const { data: legacyKyc } = notification?.reference_id && !kycCase
-      ? await adminClient.from("kyc_documents").select("requested_role, status").eq("id", notification.reference_id).maybeSingle() as { data: KycCase | null }
-      : { data: null as KycCase | null };
     const email = recipient?.email?.trim();
     if (!email) {
       await adminClient.from("notification_logs").update({ status: "failed", error_message: "recipient_email_missing", locked_at: null }).eq("id", item.id);
@@ -121,8 +118,8 @@ Deno.serve(async (request) => {
 
     const content = buildEmailContent(
       recipient?.full_name?.trim() || "Bonjour",
-      kycCase?.requested_role ?? legacyKyc?.requested_role ?? "courier",
-      kycCase?.status ?? (legacyKyc?.status === "pending" ? "under_review" : legacyKyc?.status),
+      kycCase?.requested_role ?? "courier",
+      kycCase?.status,
       notification?.message?.trim() ?? "",
     );
     const response = await fetch("https://api.resend.com/emails", {
