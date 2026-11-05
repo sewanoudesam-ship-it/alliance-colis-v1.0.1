@@ -139,7 +139,9 @@ Deno.serve(async (request) => {
     : null;
   if (!mode) return json({ error: "payout_mode_invalid" }, 400);
   const authenticatedUser = await getAuthenticatedUser(request, service);
-  if (!authenticatedUser) return json({ error: "authentication_required" }, 401);
+  if (!authenticatedUser) {
+    return json({ error: "authentication_required" }, 401);
+  }
   const actor = mode === "reconcile"
     ? await getAdminUser(request, service)
     : null;
