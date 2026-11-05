@@ -46,25 +46,26 @@ export async function requestRoleUpgrade(userId: string, target: KycTarget): Pro
     return { success: false, target, error: "Les rôles vendeur et coursier sont incompatibles pour la V1." };
   }
 
-  const [modernResult, legacyResult] = await Promise.all([
-    supabase.from("kyc_cases").select("status").eq("user_id", userId).eq("requested_role", target).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-    supabase.from("kyc_documents").select("status").eq("user_id", userId).eq("requested_role", target).order("created_at", { ascending: false }).limit(1).maybeSingle(),
-  ]);
-  if (modernResult.error || legacyResult.error) {
-    const message = modernResult.error?.message ?? legacyResult.error?.message;
-    return { success: false, error: `Impossible de vérifier votre demande KYC : ${message}` };
+  const { data: modernCase, error: modernError } = await supabase
+    .from("kyc_cases")
+    .select("status")
+    .eq("user_id", userId)
+    .eq("requested_role", target)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (modernError) {
+    return { success: false, error: `Impossible de vérifier votre demande KYC : ${modernError.message}` };
   }
 
-  const modernStatus = modernResult.data?.status as string | undefined;
-  const legacyStatus = legacyResult.data?.status as string | undefined;
-  if (legacyStatus === "pending") return { success: false, target, status: "pending", error: "Un dossier historique est déjà en cours d’examen. N’envoyez pas de nouvelle demande." };
-  if (modernStatus === "approved" || legacyStatus === "approved") {
+  const modernStatus = modernCase?.status as string | undefined;
+  if (modernStatus === "approved") {
     return { success: false, target, status: "approved", error: "Un dossier KYC est marqué approuvé, mais le rôle correspondant n’est pas actif. Contactez l’administration pour réconciliation." };
   }
-  if (modernStatus === "submitted" || modernStatus === "under_review" || modernStatus === "needs_correction" || legacyStatus === "pending") {
+  if (modernStatus === "submitted" || modernStatus === "under_review" || modernStatus === "needs_correction") {
     return { success: true, target, status: "pending" };
   }
-  if (modernStatus === "rejected" || legacyStatus === "rejected") return { success: true, target, status: "rejected" };
+  if (modernStatus === "rejected") return { success: true, target, status: "rejected" };
   // Un statut moderne inconnu n’autorise pas l’ouverture d’une seconde demande.
   if (modernStatus && modernStatus !== "draft") return { success: true, target, status: "pending" };
   return { success: true, target, status: "none" };

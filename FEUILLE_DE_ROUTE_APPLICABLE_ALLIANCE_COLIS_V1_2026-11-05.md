@@ -121,6 +121,8 @@ La tentative possède un état fournisseur prouvé et un état local cohérent, 
 **Priorité : P0/P1**  
 **Modèle cible :** `kyc_cases`, `kyc_case_documents`, `kyc_case_reviews`.
 
+**État au 5 novembre 2026 : FRONTEND ACTIF BASCULÉ.** `profileService.ts`, `kycService.ts` et la file KYC admin ne lisent plus `kyc_documents` ni `kyc_reviews`. Le build et le lint frontend sont passés. Les tables et triggers legacy restent conservés, car la migration backend et la réconciliation des trois historiques legacy ne sont pas encore exécutées.
+
 ### Actions frontend
 
 - supprimer les lectures `kyc_documents` de `profileService.ts` ;
@@ -147,6 +149,23 @@ La tentative possède un état fournisseur prouvé et un état local cohérent, 
 - email de rejet reçu avec le motif ;
 - email d’approbation reçu sans demande de resoumission ;
 - ancien modèle non utilisé pour une nouvelle soumission.
+
+### Preuve de l’étape exécutée
+
+- les lectures frontend legacy ont été retirées ;
+- les types frontend legacy inutilisés ont été retirés ;
+- `pnpm --dir frontend run build` : PASS ;
+- `pnpm --dir frontend run lint` : PASS ;
+- `git diff --check` : PASS ;
+- aucune migration Supabase n’a été appliquée dans cette étape.
+
+### Reste à faire avant clôture complète de la Phase 2
+
+- vérifier les emails KYC modernes sur un compte de test ;
+- confirmer le mapping des 3 lignes historiques legacy ;
+- empêcher les nouvelles insertions legacy ;
+- désactiver les triggers legacy uniquement après cette preuve ;
+- publier le build frontend et vérifier le chunk public réellement servi.
 
 ---
 

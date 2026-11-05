@@ -27,7 +27,6 @@ export type Profile = {
 export type TabType = "home" | "market" | "cart" | "tracking" | "delivery";
 
 export type KycTarget = "seller" | "courier";
-export type KycStatus = "not_submitted" | "pending" | "approved" | "rejected";
 export type KycCaseStatus = "draft" | "submitted" | "under_review" | "needs_correction" | "approved" | "rejected";
 export type KycDocumentStatus = "submitted" | "under_review" | "approved" | "needs_correction" | "rejected";
 
@@ -68,21 +67,6 @@ export type KycCase = {
   created_at: string;
   updated_at: string;
   documents?: KycCaseDocument[];
-};
-
-/** Contrat réel de public.kyc_documents en production. */
-export type KycDocument = {
-  id: string;
-  user_id: string;
-  requested_role: KycTarget;
-  document_type: string;
-  document_url: string;
-  status: KycStatus;
-  rejection_reason?: string | null;
-  reviewed_by?: string | null;
-  reviewed_at?: string | null;
-  created_at: string;
-  updated_at: string;
 };
 
 export type ShopStatus = "pending" | "approved" | "rejected" | "suspended";

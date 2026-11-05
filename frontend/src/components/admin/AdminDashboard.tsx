@@ -148,15 +148,12 @@ export default function AdminDashboard({ tab }: Props) {
       return;
     }
     setBusyId(doc.id);
-    const decision = doc.source === "legacy" ? "rejected" : "needs_correction";
-    const result = await reviewAdminKyc(doc, decision, rejectComment);
+    const result = await reviewAdminKyc(doc, "needs_correction", rejectComment);
     setBusyId(null);
     setRejectingId(null);
     setRejectComment("");
     if (!result.success) { flashError(result.error ?? "Échec du refus."); return; }
-    flashSuccess(doc.source === "legacy"
-      ? `Dossier historique ${doc.requested_role === "seller" ? "vendeur" : "coursier"} refusé. La notification email est mise en file.`
-      : `Correction demandée pour le dossier ${doc.requested_role === "seller" ? "vendeur" : "coursier"}. La notification email est mise en file.`);
+    flashSuccess(`Correction demandée pour le dossier ${doc.requested_role === "seller" ? "vendeur" : "coursier"}. La notification email est mise en file.`);
     refresh();
   }
 
@@ -287,14 +284,14 @@ export default function AdminDashboard({ tab }: Props) {
         <div className="ac-list">
           {kyc.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🪪</div><div className="ac-empty__title">Aucune demande en attente</div></div>}
           {kyc.map((doc) => (
-              <div key={`${doc.source}-${doc.id}`} className="ac-card ac-card--pad">
-              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span>{doc.source === "legacy" && <span className="ac-badge ac-badge--neutral">Dossier historique</span>}</div></div>
-              <p className="ac-text-sm ac-mb-8">{doc.source === "legacy" ? "1 pièce" : `${doc.documents?.length ?? 0} pièce(s)`} · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
-              <div className="ac-flex ac-gap-8 ac-flex-wrap">{doc.source === "legacy" ? <a className="ac-badge ac-badge--neutral" href={doc.legacyDocument.document_url} target="_blank" rel="noreferrer">Voir {doc.legacyDocument.document_type} ↗</a> : (doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
+              <div key={`case-${doc.id}`} className="ac-card ac-card--pad">
+              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span></div></div>
+              <p className="ac-text-sm ac-mb-8">{`${doc.documents?.length ?? 0} pièce(s)`} · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
+              <div className="ac-flex ac-gap-8 ac-flex-wrap">{(doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
               {rejectingId === doc.id ? (
                 <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : la notification email sera mise en file" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Enregistrer le refus</button></div></div>
               ) : (
-                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>{doc.source === "legacy" ? "Refuser" : "Demander une correction"}</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
+                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Demander une correction</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
               )}
             </div>
           ))}

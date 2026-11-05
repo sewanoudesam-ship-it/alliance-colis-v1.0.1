@@ -1,10 +1,8 @@
 import { supabase } from "../lib/supabase";
-import type { KycCase, KycCaseDocument, KycCaseStatus, KycDocument, KycStatus, KycTarget } from "../types";
+import type { KycCase, KycCaseDocument, KycCaseStatus, KycTarget } from "../types";
 
 export type KycOverview = Record<KycTarget, KycCase | null>;
-export type AdminKycItem =
-  | (KycCase & { source: "case" })
-  | (KycCase & { source: "legacy"; legacyDocument: KycDocument });
+export type AdminKycItem = KycCase & { source: "case" };
 
 export async function getKycOverview(userId: string): Promise<KycOverview> {
   const { data, error } = await supabase.from("kyc_cases").select("*, documents:kyc_case_documents(*)").eq("user_id", userId).in("requested_role", ["seller", "courier"]).order("created_at", { ascending: false }).limit(20);
@@ -46,33 +44,16 @@ export async function submitKycCase(caseId: string): Promise<{ success: boolean;
 
 export async function listKycCases(status: KycCaseStatus = "under_review"): Promise<AdminKycItem[]> {
   const statuses = status === "under_review" ? ["under_review", "submitted"] : [status];
-  const [{ data: cases, error: casesError }, { data: legacy, error: legacyError }] = await Promise.all([
-    supabase.from("kyc_cases").select("*, documents:kyc_case_documents(*)").in("status", statuses).order("created_at", { ascending: true }).limit(100),
-    status === "under_review"
-      ? supabase.from("kyc_documents").select("*").eq("status", "pending").order("created_at", { ascending: true }).limit(100)
-      : Promise.resolve({ data: [], error: null }),
-  ]);
+  const { data: cases, error: casesError } = await supabase
+    .from("kyc_cases")
+    .select("*, documents:kyc_case_documents(*)")
+    .in("status", statuses)
+    .order("created_at", { ascending: true })
+    .limit(100);
   if (casesError) throw new Error(casesError.message);
-  if (legacyError) throw new Error(legacyError.message);
-
-  const modernItems = ((cases ?? []) as KycCase[]).map((item) => ({ ...item, source: "case" as const }));
-  const legacyItems = ((legacy ?? []) as KycDocument[]).map((document) => ({
-    id: document.id,
-    user_id: document.user_id,
-    requested_role: document.requested_role,
-    status: "under_review" as const,
-    revision: 1,
-    submitted_at: document.created_at,
-    reviewed_by: document.reviewed_by,
-    reviewed_at: document.reviewed_at,
-    decision_reason: document.rejection_reason,
-    created_at: document.created_at,
-    updated_at: document.updated_at,
-    documents: [],
-    source: "legacy" as const,
-    legacyDocument: document,
-  }));
-  return [...modernItems, ...legacyItems].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return ((cases ?? []) as KycCase[])
+    .map((item) => ({ ...item, source: "case" as const }))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
 export async function reviewKycCase(caseId: string, decision: "approved" | "needs_correction" | "rejected", reason?: string): Promise<{ success: boolean; error?: string }> {
@@ -90,39 +71,7 @@ async function dispatchKycStatusEmail() {
 }
 
 export async function reviewAdminKyc(item: AdminKycItem, decision: "approved" | "needs_correction" | "rejected", reason?: string): Promise<{ success: boolean; error?: string }> {
-  if (item.source === "case") return reviewKycCase(item.id, decision, reason);
-  if (decision === "approved") return approveKyc(item.legacyDocument);
-  if (decision === "rejected") return rejectKyc(item.legacyDocument, reason ?? "Document non conforme.");
-  return { success: false, error: "KYC_LEGACY_CORRECTION_NOT_SUPPORTED" };
-}
-
-// Compatibilité avec les anciens composants administratifs pendant la migration.
-export async function getLatestKyc(userId: string, target: KycTarget): Promise<KycDocument | null> {
-  const { data, error } = await supabase.from("kyc_documents").select("*").eq("user_id", userId).eq("requested_role", target).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (error) return null;
-  return (data as KycDocument | null) ?? null;
-}
-
-export async function listKyc(status: KycStatus = "pending"): Promise<KycDocument[]> {
-  const { data, error } = await supabase.from("kyc_documents").select("*").eq("status", status).order("created_at", { ascending: true }).limit(100);
-  if (error) throw new Error(error.message);
-  return (data ?? []) as KycDocument[];
-}
-
-export async function approveKyc(doc: KycDocument): Promise<{ success: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("review_legacy_kyc_document", { p_document_id: doc.id, p_decision: "approved", p_reason: null });
-  if (error) return { success: false, error: error.message };
-  if (!data?.id) return { success: false, error: "KYC_DECISION_NOT_CONFIRMED" };
-  await dispatchKycStatusEmail();
-  return { success: true };
-}
-
-export async function rejectKyc(doc: KycDocument, comment: string): Promise<{ success: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("review_legacy_kyc_document", { p_document_id: doc.id, p_decision: "rejected", p_reason: comment.trim() });
-  if (error) return { success: false, error: error.message };
-  if (!data?.id) return { success: false, error: "KYC_DECISION_NOT_CONFIRMED" };
-  await dispatchKycStatusEmail();
-  return { success: true };
+  return reviewKycCase(item.id, decision, reason);
 }
 
 export function latestDocuments(caseData: KycCase | null): KycCaseDocument[] {
