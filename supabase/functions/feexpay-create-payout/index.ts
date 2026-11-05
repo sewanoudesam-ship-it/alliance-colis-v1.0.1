@@ -54,6 +54,9 @@ function providerEvidence(value: object): ProviderBody {
 function knownDatabaseError(message: string | undefined): string {
   const known = [
     "admin_required",
+    "authentication_required",
+    "automatic_payout_identity_required",
+    "automatic_payout_owner_required",
     "withdrawal_not_found",
     "withdrawal_not_pending",
     "payout_network_not_supported",
@@ -88,6 +91,19 @@ async function getAdminUser(
   return data.user;
 }
 
+async function getAuthenticatedUser(
+  request: Request,
+  service: ReturnType<typeof createClient<any>>,
+) {
+  const token = request.headers.get("Authorization")?.replace(
+    /^Bearer\s+/i,
+    "",
+  );
+  if (!token) return null;
+  const { data } = await service.auth.getUser(token);
+  return data.user ?? null;
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return json({ ok: true });
   if (request.method !== "POST") {
@@ -102,8 +118,6 @@ Deno.serve(async (request) => {
   const service = createClient(supabaseUrl, serviceRole, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const actor = await getAdminUser(request, service);
-  if (!actor) return json({ error: "admin_required" }, 403);
   let body: {
     request_id?: unknown;
     mode?: unknown;
@@ -117,12 +131,21 @@ Deno.serve(async (request) => {
   if (typeof body.request_id !== "string" || !UUID.test(body.request_id)) {
     return json({ error: "request_id_required" }, 400);
   }
-  const mode = body.mode === undefined || body.mode === "launch"
-    ? "launch"
+  const mode = body.mode === undefined || body.mode === "launch" ||
+      body.mode === "automatic"
+    ? "automatic"
     : body.mode === "reconcile"
     ? "reconcile"
     : null;
   if (!mode) return json({ error: "payout_mode_invalid" }, 400);
+  const authenticatedUser = await getAuthenticatedUser(request, service);
+  if (!authenticatedUser) return json({ error: "authentication_required" }, 401);
+  const actor = mode === "reconcile"
+    ? await getAdminUser(request, service)
+    : null;
+  if (mode === "reconcile" && !actor) {
+    return json({ error: "admin_required" }, 403);
+  }
   if (
     body.provider_reference !== undefined &&
     typeof body.provider_reference !== "string"
@@ -134,7 +157,7 @@ Deno.serve(async (request) => {
     manualReference.length > 256 ||
     hasControlCharacters(manualReference)
   ) return json({ error: "provider_reference_invalid" }, 400);
-  if (mode === "launch" && manualReference) {
+  if (mode === "automatic" && manualReference) {
     return json({ error: "provider_reference_not_allowed_for_launch" }, 400);
   }
 
@@ -169,13 +192,15 @@ Deno.serve(async (request) => {
     return json({ error: "payout_reconciliation_attempt_required" }, 409);
   }
 
-  const { data: start, error: startError } = await service.rpc(
-    "start_feexpay_payout",
-    {
+  const { data: start, error: startError } = mode === "reconcile"
+    ? await service.rpc("start_feexpay_payout", {
       p_request_id: body.request_id,
-      p_actor_id: actor.id,
-    },
-  );
+      p_actor_id: actor?.id,
+    })
+    : await service.rpc("start_feexpay_payout_automatic", {
+      p_request_id: body.request_id,
+      p_user_id: authenticatedUser.id,
+    });
   const attempt = Array.isArray(start) ? start[0] : start;
   if (startError || !attempt) {
     const code = knownDatabaseError(startError?.message);
@@ -219,7 +244,7 @@ Deno.serve(async (request) => {
           verification_error: "provider_reference_missing",
         },
         p_reason: "provider_reference_missing",
-        p_actor_id: actor.id,
+        p_actor_id: actor?.id ?? null,
       });
       if (error) return json({ error: "payout_finalize_failed" }, 500);
       return json({
@@ -254,7 +279,7 @@ Deno.serve(async (request) => {
           p_reason: isProviderFailure(checked.status)
             ? "feexpay_payout_failed"
             : null,
-          p_actor_id: actor.id,
+          p_actor_id: actor?.id ?? null,
         },
       );
       if (error) return json({ error: "payout_finalize_failed" }, 500);
@@ -280,7 +305,7 @@ Deno.serve(async (request) => {
         verification_error: checked.valid ? null : checked.reason,
       },
       p_reason: reason,
-      p_actor_id: actor.id,
+      p_actor_id: actor?.id ?? null,
     });
     if (error) return json({ error: "payout_finalize_failed" }, 500);
     return json({
@@ -301,7 +326,7 @@ Deno.serve(async (request) => {
         verification_error: "payout_network_or_phone_not_supported",
       },
       p_reason: "payout_network_or_phone_not_supported",
-      p_actor_id: actor.id,
+      p_actor_id: actor?.id ?? null,
     });
     if (error) return json({ error: "payout_finalize_failed" }, 500);
     return json({ error: "payout_network_or_phone_not_supported" }, 409);
@@ -334,7 +359,7 @@ Deno.serve(async (request) => {
       p_provider_reference: null,
       p_provider_response: { state: "provider_response_unknown" },
       p_reason: "provider_response_unknown",
-      p_actor_id: actor.id,
+      p_actor_id: actor?.id ?? null,
     });
     if (error) return json({ error: "payout_finalize_failed" }, 500);
     return json({
@@ -373,7 +398,7 @@ Deno.serve(async (request) => {
       p_reason: reference
         ? "provider_reference_invalid"
         : "provider_reference_missing",
-      p_actor_id: actor.id,
+      p_actor_id: actor?.id ?? null,
     });
     if (error) return json({ error: "payout_finalize_failed" }, 500);
     return json({
@@ -411,7 +436,7 @@ Deno.serve(async (request) => {
         p_reason: isProviderFailure(checked.status)
           ? "feexpay_payout_failed"
           : null,
-        p_actor_id: actor.id,
+        p_actor_id: actor?.id ?? null,
       },
     );
     if (error) {
@@ -436,7 +461,7 @@ Deno.serve(async (request) => {
       immediate_status: immediateStatus,
     },
     p_reason: reason,
-    p_actor_id: actor.id,
+    p_actor_id: actor?.id ?? null,
   });
   if (error) {
     return json({
