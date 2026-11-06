@@ -533,3 +533,14 @@ Pour la demande historique `838889b5...`, la prochaine action reste le **rapproc
 Pour les nouvelles demandes normales, la prochaine action est la **recette E2E contrôlée** du payout automatique : créer une demande avec un compte réel de test, vérifier la tentative unique, observer la réponse FeexPay et contrôler le ledger sans intervention admin en cas de succès clair.
 
 La réponse fournisseur du payout historique et la recette E2E restent obligatoires avant toute ouverture Live. Le NO-GO Live est maintenu.
+
+
+## Mise à jour opérationnelle — 6 novembre 2026
+
+- Le secret `FEEXPAY_PAYOUT_WEBHOOK_AUTHORIZATION` est présent dans Supabase Edge Function Secrets. Sa valeur n’est pas lisible après enregistrement, conformément au fonctionnement sécurisé de Supabase.
+- Le webhook payout a été renforcé pour refuser tout événement dont le champ `env` est absent ou différent de `FEEXPAY_ENVIRONMENT`.
+- La fonction `feexpay-payout-webhook` est active en version 14 dans Supabase.
+- Le payout historique `838889b5-c548-462c-853d-288a8adde71d` reste `processing` avec une seule tentative et sans référence fournisseur ; aucun renvoi n’a été effectué.
+- Commit de correction : `60e002d4343b5cfed39895c454125e807519af55`.
+
+**Conclusion :** la protection Supabase contre le mélange Sandbox/Live est corrigée. La confirmation fournisseur du payout historique et un test payout Sandbox authentifié restent nécessaires pour clôturer la recette financière.
