@@ -199,10 +199,10 @@ export async function launchWalletWithdrawalPayout(
 }
 
 export async function saveWithdrawalAccount(slot: number, network: string, phone: string, label: string, pin: string): Promise<{ ok: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("upsert_wallet_withdrawal_account", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
+  const { data, error } = await supabase.rpc("upsert_wallet_withdrawal_account_v2", { p_slot: slot, p_network: network, p_phone: phone, p_label: label || null, p_pin: pin });
   if (error) return { ok: false, error: error.message };
-  const row = (Array.isArray(data) ? data[0] : data) as { id?: string } | null;
-  if (typeof row?.id !== "string") return { ok: false, error: "wallet_account_save_unconfirmed" };
+  const row = data as WalletRpcResult | null;
+  if (row?.ok !== true || typeof row.id !== "string") return { ok: false, error: row?.error_code ?? "wallet_account_save_unconfirmed" };
   return { ok: true };
 }
 
