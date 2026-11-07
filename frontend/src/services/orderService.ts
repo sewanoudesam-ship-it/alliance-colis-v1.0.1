@@ -23,6 +23,16 @@ export type GeocodedAddress = {
   match_reason?: string;
 };
 
+export type GeocodeMetadata = {
+  provider: "here" | "mapbox";
+  result_id?: string | null;
+  feature_type?: string | null;
+  relevance?: number | null;
+  query?: string | null;
+  match_confidence?: "high" | "medium" | "low" | null;
+  match_reason?: string | null;
+};
+
 export type GeocodeSearchMethod = "here_autocomplete" | "here_discover" | "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
 
 type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown; provider_status?: unknown };
@@ -171,7 +181,7 @@ export async function reverseGeocodeDeliveryLocation(latitude: number, longitude
 	return { success: true, address: data.address };
 }
 
-export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongitude: number): Promise<{
+export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongitude: number, deliveryLocationSource: "gps" | "manual_confirmation" | "geocoded_address" = "manual_confirmation", deliveryGeocode?: GeocodeMetadata | null, deliveryAccuracyM?: number | null): Promise<{
   success: boolean;
   quoteId?: string;
   distanceKm?: number;
@@ -180,7 +190,7 @@ export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongi
   error?: string;
 }> {
   const { data, error } = await supabase.functions.invoke("quote-delivery", {
-    body: { delivery_latitude: deliveryLatitude, delivery_longitude: deliveryLongitude },
+    body: { delivery_latitude: deliveryLatitude, delivery_longitude: deliveryLongitude, delivery_location_source: deliveryLocationSource, delivery_accuracy_m: Number.isFinite(deliveryAccuracyM) ? deliveryAccuracyM : null, delivery_geocode: deliveryGeocode ?? null },
   });
   if (error) {
     console.error("quoteDeliveryRoute:", error.message);

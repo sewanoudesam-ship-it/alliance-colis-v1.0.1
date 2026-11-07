@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import type { GeocodeMetadata } from "./orderService";
 
 export type DeliveryRequestMode = "L2" | "L3";
 
@@ -45,8 +46,16 @@ export async function setDeliveryRequestPayerPhone(requestId: string, payerPhone
   return { success: true };
 }
 
-export async function quoteDeliveryRequest(requestId: string): Promise<{ success: boolean; distanceKm?: number; durationSeconds?: number; deliveryFee?: number; error?: string }> {
-  const { data, error } = await supabase.functions.invoke("quote-delivery-request", { body: { delivery_request_id: requestId } });
+export async function quoteDeliveryRequest(requestId: string, metadata?: { pickupLocationSource?: "gps" | "manual_confirmation" | "geocoded_address"; pickupAccuracyM?: number | null; pickupGeocode?: GeocodeMetadata | null; deliveryLocationSource?: "gps" | "manual_confirmation" | "geocoded_address"; deliveryAccuracyM?: number | null; deliveryGeocode?: GeocodeMetadata | null }): Promise<{ success: boolean; distanceKm?: number; durationSeconds?: number; deliveryFee?: number; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("quote-delivery-request", { body: {
+    delivery_request_id: requestId,
+    pickup_location_source: metadata?.pickupLocationSource,
+    pickup_accuracy_m: Number.isFinite(metadata?.pickupAccuracyM) ? metadata?.pickupAccuracyM : null,
+    pickup_geocode: metadata?.pickupGeocode ?? null,
+    delivery_location_source: metadata?.deliveryLocationSource,
+    delivery_accuracy_m: Number.isFinite(metadata?.deliveryAccuracyM) ? metadata?.deliveryAccuracyM : null,
+    delivery_geocode: metadata?.deliveryGeocode ?? null,
+  } });
   if (error) return { success: false, error: error.message };
   if (!data?.success) return { success: false, error: data?.error ?? "Le devis de course est indisponible." };
   return {

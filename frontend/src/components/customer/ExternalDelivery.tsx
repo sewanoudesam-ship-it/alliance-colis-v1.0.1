@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { reverseGeocodeDeliveryLocation } from "../../services/orderService";
+import { reverseGeocodeDeliveryLocation, type GeocodeMetadata, type GeocodedAddress } from "../../services/orderService";
 import { createDeliveryRequestDraft, quoteDeliveryRequest, setDeliveryRequestPayerPhone, type DeliveryRequestMode } from "../../services/deliveryRequestService";
 import { listDeliveryOriginShops } from "../../services/shopService";
 import { formatFCFA } from "../../utils/format";
@@ -9,8 +9,8 @@ import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 
-type Point = { address: string; latitude: string; longitude: string; confirmed: boolean };
-function emptyPoint(): Point { return { address: "", latitude: "", longitude: "", confirmed: false }; }
+type Point = { address: string; latitude: string; longitude: string; confirmed: boolean; source: "gps" | "manual_confirmation" | "geocoded_address"; accuracyM: number | null; geocode: GeocodeMetadata | null };
+function emptyPoint(): Point { return { address: "", latitude: "", longitude: "", confirmed: false, source: "manual_confirmation", accuracyM: null, geocode: null }; }
 function validPoint(point: Point): boolean {
   const latitude = Number(point.latitude); const longitude = Number(point.longitude);
   return Boolean(point.address.trim()) && Number.isFinite(latitude) && Number.isFinite(longitude) && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180 && !(latitude === 0 && longitude === 0) && point.confirmed;
@@ -42,7 +42,7 @@ export default function ExternalDelivery() {
     setError(null);
     navigator.geolocation.getCurrentPosition(async ({ coords }) => {
       const reverse = await reverseGeocodeDeliveryLocation(coords.latitude, coords.longitude);
-      const next = { address: reverse.address ?? "Position GPS actuelle", latitude: coords.latitude.toFixed(7), longitude: coords.longitude.toFixed(7), confirmed: false };
+      const next = { address: reverse.address ?? "Position GPS actuelle", latitude: coords.latitude.toFixed(7), longitude: coords.longitude.toFixed(7), confirmed: false, source: "gps" as const, accuracyM: Number.isFinite(coords.accuracy) ? Math.round(coords.accuracy) : null, geocode: null };
       updatePoint(kind, next);
       setNotice("Position GPS récupérée. Vérifiez le lieu puis confirmez-le.");
     }, () => setError("Position GPS indisponible. Autorisez la localisation ou saisissez les coordonnées manuellement."), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
@@ -59,7 +59,14 @@ export default function ExternalDelivery() {
     if (!draft.success || !draft.requestId) { setBusy(false); setError(draft.error ?? "La demande n’a pas pu être créée."); return; }
     const payer = await setDeliveryRequestPayerPhone(draft.requestId, payerPhone);
     if (!payer.success) { setBusy(false); setError(payer.error ?? "Le numéro Mobile Money du payeur n’a pas pu être enregistré."); return; }
-    const priced = await quoteDeliveryRequest(draft.requestId);
+    const priced = await quoteDeliveryRequest(draft.requestId, {
+      pickupLocationSource: pickup.source,
+      pickupAccuracyM: pickup.accuracyM,
+      pickupGeocode: pickup.geocode,
+      deliveryLocationSource: destination.source,
+      deliveryAccuracyM: destination.accuracyM,
+      deliveryGeocode: destination.geocode,
+    });
     setBusy(false);
     if (!priced.success) { setRequestId(draft.requestId); setError(priced.error ?? "Le devis serveur est indisponible."); return; }
     setRequestId(draft.requestId); setQuote(priced); setNotice("Devis serveur obtenu. Aucun dispatch n’est déclenché à cette étape.");
@@ -88,7 +95,7 @@ export default function ExternalDelivery() {
     const nextPoint = (current: Point): Point => ({
       ...current,
       ...patch,
-      ...(addressEdited ? { latitude: "", longitude: "" } : {}),
+      ...(addressEdited ? { latitude: "", longitude: "", geocode: null, accuracyM: null, source: "manual_confirmation" as const } : {}),
       confirmed: Object.prototype.hasOwnProperty.call(patch, "confirmed") ? Boolean(patch.confirmed) : false,
     });
     if (kind === "pickup") setPickup(nextPoint); else setDestination(nextPoint);
@@ -106,7 +113,7 @@ export default function ExternalDelivery() {
       return;
     }
     if (shop?.shop_lat != null && shop.shop_lng != null) {
-      updatePoint("pickup", { address: shop.address ?? shop.name, latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true });
+      updatePoint("pickup", { address: shop.address ?? shop.name, latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true, source: "manual_confirmation", accuracyM: null, geocode: null });
     } else {
       updatePoint("pickup", emptyPoint());
       setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
@@ -149,14 +156,14 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCur
   const searchProximity = coordinatesValid ? { latitude, longitude } : undefined;
   return <div className="ac-card ac-card--pad ac-mt-8">
     <h2 className="ac-section-title">{label}</h2>
-    <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false })} placeholder="Commune, quartier, repère…" proximity={searchProximity} />
+    <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} onChange={(address) => onChange({ address })} onSelect={(result: GeocodedAddress) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false, source: "geocoded_address", accuracyM: null, geocode: { provider: "here", result_id: result.id, feature_type: result.feature_type, relevance: result.relevance, query: result.matched_query, match_confidence: result.match_confidence, match_reason: result.match_reason } })} placeholder="Commune, quartier, repère…" proximity={searchProximity} />
     <small className="ac-help-text">Les coordonnées saisies servent de point de référence pour la recherche. Si elles sont vides, le point de référence par défaut est Abidjan.</small>
     {!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}
     <div className="ac-form-grid ac-mt-8">
       <label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label>
       <label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked || busy} onChange={(event) => onChange({ longitude: event.target.value })} /></label>
     </div>
-    {coordinatesValid && <DeliveryLocationMap latitude={latitude} longitude={longitude} disabled={locked || busy} onChange={(nextLatitude, nextLongitude) => onChange({ latitude: nextLatitude.toFixed(7), longitude: nextLongitude.toFixed(7) })} />}
-    <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onChange({ confirmed: event.target.checked })} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
+    {coordinatesValid && <DeliveryLocationMap latitude={latitude} longitude={longitude} disabled={locked || busy} onChange={(nextLatitude, nextLongitude) => onChange({ latitude: nextLatitude.toFixed(7), longitude: nextLongitude.toFixed(7), source: "manual_confirmation", accuracyM: null })} />}
+    <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onChange({ confirmed: event.target.checked, ...(event.target.checked && point.source === "geocoded_address" ? { source: "manual_confirmation" as const } : {}) })} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
   </div>;
 }

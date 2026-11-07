@@ -18,6 +18,26 @@ function validCoordinate(value: unknown, min: number, max: number): value is num
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
 
+function validSource(value: unknown): value is "gps" | "manual_confirmation" | "geocoded_address" {
+  return value === "gps" || value === "manual_confirmation" || value === "geocoded_address";
+}
+
+function safeGeocode(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const input = value as Record<string, unknown>;
+  const confidence = input.match_confidence;
+  if (confidence !== undefined && confidence !== "high" && confidence !== "medium" && confidence !== "low") return null;
+  return {
+    provider: typeof input.provider === "string" ? input.provider.slice(0, 40) : null,
+    result_id: typeof input.result_id === "string" ? input.result_id.slice(0, 240) : null,
+    feature_type: typeof input.feature_type === "string" ? input.feature_type.slice(0, 80) : null,
+    relevance: typeof input.relevance === "number" && Number.isFinite(input.relevance) ? input.relevance : null,
+    query: typeof input.query === "string" ? input.query.trim().slice(0, 180) : null,
+    match_confidence: confidence ?? null,
+    match_reason: typeof input.match_reason === "string" ? input.match_reason.slice(0, 240) : null,
+  };
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return json({ ok: true });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -32,7 +52,7 @@ Deno.serve(async (request) => {
   const roles = Array.isArray(profile?.roles) ? profile.roles : [];
   const isAdmin = profile?.is_active === true && roles.includes("admin");
 
-  let body: { delivery_request_id?: unknown };
+  let body: { delivery_request_id?: unknown; pickup_location_source?: unknown; pickup_accuracy_m?: unknown; pickup_geocode?: unknown; delivery_location_source?: unknown; delivery_accuracy_m?: unknown; delivery_geocode?: unknown };
   try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
   if (!isUuid(body.delivery_request_id)) return json({ error: "delivery_request_id_required" }, 400);
 
@@ -46,6 +66,17 @@ Deno.serve(async (request) => {
   if (!isAdmin && deliveryRequest.customer_id !== auth.user.id) return json({ error: "delivery_request_not_accessible" }, 403);
   if (!['L2', 'L3'].includes(deliveryRequest.delivery_mode)) return json({ error: "invalid_delivery_mode" }, 422);
   if (!["draft", "quoted"].includes(deliveryRequest.status)) return json({ error: "delivery_request_not_quoteable" }, 409);
+
+  const pickupSource = body.pickup_location_source ?? "manual_confirmation";
+  const deliverySource = body.delivery_location_source ?? "manual_confirmation";
+  const pickupAccuracy = body.pickup_accuracy_m === null || body.pickup_accuracy_m === undefined ? null : Number(body.pickup_accuracy_m);
+  const deliveryAccuracy = body.delivery_accuracy_m === null || body.delivery_accuracy_m === undefined ? null : Number(body.delivery_accuracy_m);
+  const pickupGeocode = safeGeocode(body.pickup_geocode);
+  const deliveryGeocode = safeGeocode(body.delivery_geocode);
+  if (!validSource(pickupSource) || !validSource(deliverySource)) return json({ error: "invalid_delivery_location_source" }, 422);
+  if ((pickupAccuracy !== null && (!Number.isFinite(pickupAccuracy) || pickupAccuracy < 0 || pickupAccuracy > 10000)) || (deliveryAccuracy !== null && (!Number.isFinite(deliveryAccuracy) || deliveryAccuracy < 0 || deliveryAccuracy > 10000))) return json({ error: "invalid_delivery_accuracy" }, 422);
+  if ((pickupSource === "gps" && (pickupAccuracy === null || pickupAccuracy > 1000)) || (deliverySource === "gps" && (deliveryAccuracy === null || deliveryAccuracy > 1000))) return json({ error: "delivery_gps_accuracy_insufficient" }, 422);
+  if ((pickupSource === "geocoded_address" && pickupGeocode && ["low", "medium"].includes(String(pickupGeocode.match_confidence))) || (deliverySource === "geocoded_address" && deliveryGeocode && ["low", "medium"].includes(String(deliveryGeocode.match_confidence)))) return json({ error: "delivery_location_manual_confirmation_required" }, 422);
 
   const originLat = Number(deliveryRequest.pickup_latitude);
   const originLng = Number(deliveryRequest.pickup_longitude);
@@ -76,6 +107,12 @@ Deno.serve(async (request) => {
 
   const quotedAt = new Date().toISOString();
   const { error: updateError } = await service.from("delivery_requests").update({
+    pickup_location_source: pickupSource,
+    pickup_accuracy_m: pickupAccuracy,
+    pickup_geocode_metadata: pickupGeocode,
+    delivery_location_source: deliverySource,
+    delivery_accuracy_m: deliveryAccuracy,
+    delivery_geocode_metadata: deliveryGeocode,
     route_distance_km: distanceKm,
     route_duration_seconds: seconds,
     route_geometry: geometry,

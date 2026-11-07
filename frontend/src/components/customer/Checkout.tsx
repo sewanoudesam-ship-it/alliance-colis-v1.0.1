@@ -28,6 +28,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [longitude, setLongitude] = useState("");
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [locationSource, setLocationSource] = useState<"gps" | "manual_confirmation" | "geocoded_address">("gps");
+  const [geocodeMetadata, setGeocodeMetadata] = useState<GeocodedAddress | null>(null);
   const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [locating, setLocating] = useState(false);
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
@@ -53,9 +54,10 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 			const nextLongitude = position.coords.longitude;
 			setLatitude(nextLatitude.toFixed(7));
 			setLongitude(nextLongitude.toFixed(7));
-			setAccuracyM(Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null);
-			setLocationSource("gps");
-			setLocationConfirmed(false);
+				setAccuracyM(Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null);
+				setLocationSource("gps");
+				setGeocodeMetadata(null);
+				setLocationConfirmed(false);
 			setNotice("Position GPS récupérée. Identification du lieu en cours…");
 			const reverseGeocode = await reverseGeocodeDeliveryLocation(nextLatitude, nextLongitude);
 			if (reverseGeocode.success && reverseGeocode.address) {
@@ -80,6 +82,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setLongitude("");
     setAccuracyM(null);
     setLocationSource("manual_confirmation");
+    setGeocodeMetadata(null);
     setLocationConfirmed(false);
     setNotice(null);
   }
@@ -90,6 +93,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setLongitude(result.longitude.toFixed(7));
     setAccuracyM(null);
     setLocationSource("geocoded_address");
+    setGeocodeMetadata(result);
     setLocationConfirmed(false);
     setNotice("Repère sélectionné. Vérifiez le lieu indiqué, puis confirmez-le.");
   }
@@ -130,7 +134,15 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setError(null);
     setNotice(null);
     try {
-      const routeQuote = await quoteDeliveryRoute(Number(latitude), Number(longitude));
+      const routeQuote = await quoteDeliveryRoute(Number(latitude), Number(longitude), locationSource, geocodeMetadata ? {
+        provider: "here",
+        result_id: geocodeMetadata.id,
+        feature_type: geocodeMetadata.feature_type,
+        relevance: geocodeMetadata.relevance,
+        query: geocodeMetadata.matched_query,
+        match_confidence: geocodeMetadata.match_confidence,
+        match_reason: geocodeMetadata.match_reason,
+      } : null, accuracyM);
       if (!routeQuote.success || !routeQuote.quoteId) {
         setError(routeQuote.error ?? "Impossible de calculer le trajet et le prix de livraison.");
         return;
@@ -273,28 +285,28 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
           <div className="ac-grid-2">
             <div className="ac-field">
               <label className="ac-label" htmlFor="checkout-latitude">Latitude</label>
-              <input id="checkout-latitude" className="ac-input" inputMode="decimal" value={latitude} onChange={(e) => { setLatitude(e.target.value); setLocationSource("manual_confirmation"); setLocationConfirmed(false); }} placeholder="Ex : 5.359951" disabled={processing} />
+              <input id="checkout-latitude" className="ac-input" inputMode="decimal" value={latitude} onChange={(e) => { setLatitude(e.target.value); setLocationSource("manual_confirmation"); setGeocodeMetadata(null); setLocationConfirmed(false); }} placeholder="Ex : 5.359951" disabled={processing} />
             </div>
             <div className="ac-field">
               <label className="ac-label" htmlFor="checkout-longitude">Longitude</label>
-              <input id="checkout-longitude" className="ac-input" inputMode="decimal" value={longitude} onChange={(e) => { setLongitude(e.target.value); setLocationSource("manual_confirmation"); setLocationConfirmed(false); }} placeholder="Ex : -4.008256" disabled={processing} />
+              <input id="checkout-longitude" className="ac-input" inputMode="decimal" value={longitude} onChange={(e) => { setLongitude(e.target.value); setLocationSource("manual_confirmation"); setGeocodeMetadata(null); setLocationConfirmed(false); }} placeholder="Ex : -4.008256" disabled={processing} />
             </div>
           </div>
           {addressProximity && <DeliveryLocationMap
             latitude={addressProximity.latitude}
             longitude={addressProximity.longitude}
             disabled={processing}
-            onChange={(nextLatitude, nextLongitude) => {
+              onChange={(nextLatitude, nextLongitude) => {
               setLatitude(nextLatitude.toFixed(7));
               setLongitude(nextLongitude.toFixed(7));
               setAccuracyM(null);
               setLocationSource("manual_confirmation");
               setLocationConfirmed(false);
               setNotice("Point GPS déplacé. Vérifiez les coordonnées puis confirmez explicitement le lieu.");
-            }}
+              }}
           />}
           <label className="ac-check ac-mb-8">
-            <input type="checkbox" checked={locationConfirmed} onChange={(e) => setLocationConfirmed(e.target.checked)} disabled={processing} />
+            <input type="checkbox" checked={locationConfirmed} onChange={(e) => { setLocationConfirmed(e.target.checked); if (e.target.checked && locationSource === "geocoded_address") setLocationSource("manual_confirmation"); }} disabled={processing} />
             <span>Je confirme que ce point GPS correspond au lieu exact de livraison{accuracyM != null ? ` (précision estimée : ${accuracyM} m)` : ""}.</span>
           </label>
           <div className="ac-alert ac-alert--info">Les frais de livraison et le montant total vous seront présentés avant le paiement.</div>
