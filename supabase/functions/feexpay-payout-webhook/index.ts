@@ -90,7 +90,9 @@ async function findAttemptById(
   attemptId: string,
 ) {
   const { data, error } = await service.from("feexpay_payout_attempts")
-    .select("id,withdrawal_request_id,amount,network,phone,provider_reference,status")
+    .select(
+      "id,withdrawal_request_id,amount,network,phone,provider_reference,status",
+    )
     .eq("id", attemptId)
     .maybeSingle();
   return { data: data as PayoutAttempt | null, error };
