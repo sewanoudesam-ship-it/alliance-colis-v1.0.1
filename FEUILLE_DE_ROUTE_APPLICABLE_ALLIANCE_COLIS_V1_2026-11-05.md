@@ -92,6 +92,8 @@ Aucune migration ou suppression ne peut être proposée sans connaître la versi
 
 **État au 5 novembre 2026 : BLOQUÉE EN SÉCURITÉ.** La demande et la tentative sont présentes en statut `processing`, mais aucune référence fournisseur ni réponse FeexPay n’est persistée. Aucun appel fournisseur, changement de statut ou recrédit n’a été exécuté. Il faut d’abord obtenir la référence FeexPay dans le tableau Sandbox ou l’historique fournisseur.
 
+**Mise à jour vérifiée le 7 novembre 2026 :** le défaut de formatage Wave CI a été corrigé et déployé. Un nouveau retrait Sandbox contrôlé de 180 XOF avec le numéro `0700000000` a été accepté par FeexPay, puis confirmé `SUCCESSFUL` dans le dashboard FeexPay avec la référence `4OIJfy7pzOAr`, la référence opérateur `sbx_tx_4OIJfy7pzAr` et le numéro fournisseur `2250700000000`. Le chemin sortant, le réseau Wave et le solde du canal sont donc validés. La finalisation locale reste toutefois bloquée car l’unique webhook `payout.successful` reçu par Supabase a obtenu `HTTP 401 unauthorized`. FeexPay affiche le webhook Payout correct, le type d’en-tête `Bearer` et les événements `payout.failed` / `payout.successful` activés ; la valeur effective du secret d’autorisation ne correspond donc pas encore à `FEEXPAY_PAYOUT_WEBHOOK_AUTHORIZATION` dans Supabase, ou son format `Bearer` est incohérent.
+
 ### Actions
 
 1. Rechercher la tentative dans FeexPay Sandbox avec le callback interne et la description fournisseur.
@@ -100,6 +102,7 @@ Aucune migration ou suppression ne peut être proposée sans connaître la versi
 4. Si le fournisseur répond `FAILED`, finaliser l’échec et vérifier le recrédit unique.
 5. Si le fournisseur répond `PENDING`, conserver le rapprochement et interdire tout renvoi.
 6. Si aucune correspondance n’est trouvée, ne pas conclure à un échec avant vérification de l’environnement, du compte et de l’allowlist IP.
+7. Pour la nouvelle tentative `4OIJfy7pzOAr`, synchroniser le secret du webhook Payout et son format `Bearer`, puis rapprocher la référence existante sans recréer ni renvoyer le payout.
 
 ### Interdictions
 
@@ -112,7 +115,15 @@ Aucune migration ou suppression ne peut être proposée sans connaître la versi
 
 La tentative possède un état fournisseur prouvé et un état local cohérent, ou une décision de réconciliation formellement documentée.
 
-**Preuve actuelle :** non clôturée ; référence fournisseur absente. Ne pas utiliser le mode `launch` et ne pas relancer le retrait.
+**Preuve actuelle :** la tentative historique `c86786d4-c61d-4ae2-b53c-d03820184206` reste non clôturée et sans référence fournisseur. La nouvelle tentative `fdb47cfc-b3e4-48f7-bdc6-b312f8004c98` possède une preuve fournisseur `SUCCESSFUL`, mais reste `processing` / `reconciliation_pending` dans Supabase à cause du webhook `401`. Ne pas utiliser le mode `launch` et ne relancer aucun payout existant.
+
+### Porte de sortie mise à jour
+
+- synchroniser exactement le secret d’autorisation du webhook entre FeexPay Sandbox et Supabase ;
+- vérifier qu’un nouvel événement `payout.successful` n’obtient plus `401` ;
+- rapprocher idempotemment `4OIJfy7pzOAr` et vérifier le crédit wallet unique ;
+- conserver le NO-GO Live tant que le webhook et le ledger local ne sont pas cohérents ;
+- qualifier séparément l’allowlist IP et l’architecture d’egress fixe avant la production.
 
 ---
 
