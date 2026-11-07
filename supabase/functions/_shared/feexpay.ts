@@ -133,6 +133,28 @@ export function toFeexPayCIPayoutPhone(value: unknown): string | null {
   return normalizeCIPayoutPhone(value);
 }
 
+export function toFeexPayPayoutPhone(
+  network: string,
+  value: unknown,
+): string | null {
+  if (!["mtn", "moov", "wave"].includes(network)) return null;
+  if (network === "wave") {
+    if (typeof value !== "string" && typeof value !== "number") return null;
+    const digits = String(value).replace(/\D/g, "");
+    return /^[0-9]{10}$/.test(digits) ? digits : null;
+  }
+  return normalizeCIPayoutPhone(value);
+}
+
+export function feexPayPayoutPath(network: string): string | null {
+  const paths: Record<string, string> = {
+    mtn: "/api/payouts/public/mtn_ci",
+    moov: "/api/payouts/public/moov_ci",
+    wave: "/api/payouts/public/wave_ci",
+  };
+  return paths[network] ?? null;
+}
+
 export async function fetchVerifiedPayoutStatus(
   apiKey: string,
   baseUrl: string,

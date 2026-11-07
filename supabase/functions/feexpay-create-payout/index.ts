@@ -5,7 +5,8 @@ import {
   isProviderSuccess,
   normalizeProviderStatus,
   providerBaseUrl,
-  toFeexPayCIPayoutPhone,
+  feexPayPayoutPath,
+  toFeexPayPayoutPhone,
   validateFeexPayApiKey,
 } from "./_shared/feexpay.ts";
 
@@ -191,10 +192,11 @@ Deno.serve(async (request) => {
   if (!Number.isSafeInteger(amount) || amount <= 0) {
     return json({ error: "invalid_payout_amount" }, 500);
   }
-  const phoneNumber = toFeexPayCIPayoutPhone(attempt.phone);
+  const phoneNumber = toFeexPayPayoutPhone(attempt.network, attempt.phone);
+  const payoutPath = feexPayPayoutPath(attempt.network);
   if (
     attempt.should_call_provider &&
-    (!phoneNumber || attempt.network !== "moov")
+    (!phoneNumber || !payoutPath)
   ) {
     return json({ error: "payout_network_or_phone_not_supported" }, 409);
   }
@@ -292,7 +294,7 @@ Deno.serve(async (request) => {
     }, 202);
   }
 
-  if (!phoneNumber || attempt.network !== "moov") {
+  if (!phoneNumber || !payoutPath) {
     const { error } = await service.rpc("finalize_feexpay_payout", {
       p_attempt_id: attempt.attempt_id,
       p_status: "RECONCILIATION_PENDING",
@@ -318,7 +320,7 @@ Deno.serve(async (request) => {
 
   let providerResponse: Response;
   try {
-    providerResponse = await fetch(`${baseUrl}/api/payouts/public/moov_ci`, {
+    providerResponse = await fetch(`${baseUrl}${payoutPath}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
