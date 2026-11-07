@@ -163,8 +163,8 @@ export async function listWithdrawalAccounts(): Promise<WithdrawalAccount[]> {
   return (data ?? []) as WithdrawalAccount[];
 }
 
-export async function setWalletPin(pin: string): Promise<{ ok: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("set_wallet_pin", { p_pin: pin });
+export async function setWalletPin(pin: string, currentPin?: string): Promise<{ ok: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("set_wallet_pin", { p_pin: pin, p_current_pin: currentPin || null });
   if (error) return { ok: false, error: error.message };
   const row = Array.isArray(data) ? data[0] : data;
   return row?.configured === true ? { ok: true } : { ok: false, error: "pin_configuration_unconfirmed" };
