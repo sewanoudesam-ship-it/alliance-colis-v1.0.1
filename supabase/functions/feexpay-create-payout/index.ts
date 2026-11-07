@@ -6,7 +6,6 @@ import {
   isProviderSuccess,
   normalizeProviderStatus,
   providerBaseUrl,
-  feexPayPayoutPath,
   toFeexPayPayoutPhone,
   validateFeexPayApiKey,
 } from "./_shared/feexpay.ts";
