@@ -18,7 +18,7 @@ export const FEEXPAY_NETWORKS = [
 ] as const;
 export type FeexPayNetwork = typeof FEEXPAY_NETWORKS[number]["value"];
 
-type ErrorDetails = { error?: unknown; payment_id?: unknown; reference?: unknown; status?: unknown; provider_status?: unknown };
+type ErrorDetails = { error?: unknown; payment_id?: unknown; reference?: unknown; status?: unknown; provider_status?: unknown; fulfillment_status?: unknown };
 
 const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: "Votre session a expiré. Reconnectez-vous avant de reprendre le paiement.",
@@ -40,6 +40,7 @@ const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   payment_update_unconfirmed: "Le statut de votre paiement reste à vérifier. Ne lancez pas un autre paiement.",
   feexpay_payment_not_completed: "FeexPay a confirmé que cette tentative n’a pas abouti. Vous pouvez réessayer depuis cette même commande ou course.",
   invalid_delivery_amount: "Le montant du devis n’est pas valide. Contactez le support avant de payer.",
+  paid_delivery_fulfillment_pending: "Paiement confirmé, mais la création de la course est en reprise technique. Ne payez pas à nouveau.",
 };
 
 function errorMessage(code: unknown, fallback: string): string | undefined {
@@ -115,7 +116,7 @@ export async function getPaymentForDeliveryRequest(deliveryRequestId: string): P
   return data as Payment | null;
 }
 
-export async function createFeexPayDeliveryPayment(deliveryRequestId: string, network: FeexPayNetwork): Promise<FeexPayPaymentResult & { deliveryId?: string }> {
+export async function createFeexPayDeliveryPayment(deliveryRequestId: string, network: FeexPayNetwork): Promise<FeexPayPaymentResult & { deliveryId?: string; fulfillmentPending?: boolean }> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-delivery-payment", { body: { delivery_request_id: deliveryRequestId, network } });
   if (error) {
     console.error("createFeexPayDeliveryPayment:", error.message);
@@ -138,6 +139,7 @@ export async function createFeexPayDeliveryPayment(deliveryRequestId: string, ne
     reference: stringField(data?.reference),
     status: stringField(data?.status),
     deliveryId: stringField(data?.delivery_id),
+    fulfillmentPending: stringField(data?.fulfillment_status) === "pending",
     error: errorMessage(code, "Le paiement de la course n’a pas abouti."),
     providerStatus: numberField(data?.provider_status),
   };

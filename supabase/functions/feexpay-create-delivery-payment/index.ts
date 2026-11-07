@@ -9,6 +9,8 @@ import {
   providerBaseUrl,
   validateFeexPayApiKey,
 } from "./_shared/feexpay.ts";
+import { ensurePaidDeliveryFulfillment } from "../_shared/paidDeliveryFulfillment.ts";
+import { validateL3Origin } from "../_shared/deliveryRequestGuards.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -85,6 +87,51 @@ Deno.serve(async (request) => {
   const { data: auth } = await service.auth.getUser(token);
   if (!auth.user) return json({ error: "unauthorized" }, 401);
 
+  let body: { delivery_request_id?: unknown; network?: unknown };
+  try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  if (!uuid(body.delivery_request_id)) return json({ error: "delivery_request_id_required" }, 400);
+  const deliveryRequestId = body.delivery_request_id;
+
+  const { data: deliveryRequest, error: requestError } = await service.from("delivery_requests")
+    .select("id,customer_id,delivery_fee,payer_phone,status,delivery_mode,origin_shop_id,pickup_address,pickup_latitude,pickup_longitude")
+    .eq("id", deliveryRequestId)
+    .maybeSingle();
+  if (requestError) return json({ error: "delivery_request_lookup_failed" }, 500);
+  if (!deliveryRequest || deliveryRequest.customer_id !== auth.user.id) return json({ error: "delivery_request_not_found" }, 404);
+
+  // Une reprise d'un paiement confirmé ne dépend pas de FeexPay et ne débite rien.
+  const { data: paidPayment, error: paidPaymentError } = await service.from("payments")
+    .select("id,transaction_reference")
+    .eq("provider", "feexpay")
+    .eq("delivery_request_id", deliveryRequestId)
+    .eq("user_id", auth.user.id)
+    .eq("status", "paid")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (paidPaymentError) return json({ error: "paid_payment_lookup_failed" }, 500);
+  if (paidPayment) {
+    const fulfillment = await ensurePaidDeliveryFulfillment(() => service.rpc("fulfill_paid_delivery_request", {
+      p_request_id: deliveryRequestId,
+      p_payment_id: paidPayment.id,
+    }));
+    if (!fulfillment.ok) {
+      return json({ success: true, status: "paid", fulfillment_status: "pending", error: "paid_delivery_fulfillment_pending", payment_id: paidPayment.id, reference: paidPayment.transaction_reference }, 202);
+    }
+    return json({ success: true, status: "paid", payment_id: paidPayment.id, reference: paidPayment.transaction_reference, delivery_id: fulfillment.deliveryId });
+  }
+
+  if (deliveryRequest.delivery_mode === "L3") {
+    if (!uuid(deliveryRequest.origin_shop_id)) return json({ error: "l3_origin_shop_unavailable" }, 409);
+    const { data: originShop, error: shopError } = await service.from("shops")
+      .select("status,name,address,shop_lat,shop_lng")
+      .eq("id", deliveryRequest.origin_shop_id)
+      .maybeSingle();
+    if (shopError) return json({ error: "l3_origin_shop_lookup_failed" }, 500);
+    const originCheck = validateL3Origin(originShop, deliveryRequest);
+    if (!originCheck.ok) return json({ error: originCheck.reason }, 409);
+  }
+
   let apiKey: string;
   let baseUrl: string;
   let enabledNetworks: Set<string>;
@@ -97,20 +144,9 @@ Deno.serve(async (request) => {
   }
   const shopId = Deno.env.get("FEEXPAY_SHOP_ID")?.trim();
   if (!shopId) return json({ error: "feexpay_not_configured" }, 503);
-
-  let body: { delivery_request_id?: unknown; network?: unknown };
-  try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
-  if (!uuid(body.delivery_request_id)) return json({ error: "delivery_request_id_required" }, 400);
   if (typeof body.network !== "string" || !enabledNetworks.has(body.network)) return json({ error: "unsupported_network" }, 400);
-  const deliveryRequestId = body.delivery_request_id;
   const network = body.network;
 
-  const { data: deliveryRequest, error: requestError } = await service.from("delivery_requests")
-    .select("id,customer_id,delivery_fee,payer_phone,status")
-    .eq("id", deliveryRequestId)
-    .maybeSingle();
-  if (requestError) return json({ error: "delivery_request_lookup_failed" }, 500);
-  if (!deliveryRequest || deliveryRequest.customer_id !== auth.user.id) return json({ error: "delivery_request_not_found" }, 404);
   const phoneNumber = normalizePhone(deliveryRequest.payer_phone);
   if (deliveryRequest.status === "quoted" && !phoneNumber) return json({ error: "valid_payer_phone_required" }, 400);
 
@@ -122,7 +158,16 @@ Deno.serve(async (request) => {
     return json({ error: "payment_attempt_claim_failed" }, 500);
   }
   let claim = claimResult.row;
-  if (claim.payment_status === "paid") return json({ success: true, status: "paid", payment_id: claim.payment_id, reference: claim.transaction_reference });
+  if (claim.payment_status === "paid") {
+    const fulfillment = await ensurePaidDeliveryFulfillment(() => service.rpc("fulfill_paid_delivery_request", {
+      p_request_id: deliveryRequestId,
+      p_payment_id: claim.payment_id,
+    }));
+    if (!fulfillment.ok) {
+      return json({ success: true, status: "paid", fulfillment_status: "pending", error: "paid_delivery_fulfillment_pending", payment_id: claim.payment_id, reference: claim.transaction_reference }, 202);
+    }
+    return json({ success: true, status: "paid", payment_id: claim.payment_id, reference: claim.transaction_reference, delivery_id: fulfillment.deliveryId });
+  }
   if (claim.should_create && deliveryRequest.status !== "quoted") {
     return json({ error: "delivery_request_not_payable", status: deliveryRequest.status }, 409);
   }

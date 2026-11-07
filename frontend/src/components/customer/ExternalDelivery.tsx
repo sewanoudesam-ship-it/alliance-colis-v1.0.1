@@ -34,6 +34,7 @@ export default function ExternalDelivery() {
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | null>(null);
+  const [fulfillmentPending, setFulfillmentPending] = useState(false);
 
   useEffect(() => { if (mode === "L3") void listDeliveryOriginShops().then(setShops); }, [mode]);
 
@@ -77,12 +78,15 @@ export default function ExternalDelivery() {
     setBusy(true); setError(null); setNotice(null);
     const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
     setBusy(false);
+    setFulfillmentPending(Boolean(result.fulfillmentPending));
     if (result.status) setPaymentStatus(result.status);
     setPaymentReference(result.reference ?? null);
     if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
     setPaymentStatus(result.status ?? "pending");
     setNotice(result.status === "paid"
-      ? "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé."
+      ? result.fulfillmentPending
+        ? "Paiement confirmé, mais la création de la course est en reprise technique. Ne payez pas à nouveau; réessayez le suivi ou contactez le support."
+        : "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé."
       : result.status === "reconciliation_pending"
         ? result.error ?? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement et consultez le suivi."
         : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
@@ -113,7 +117,7 @@ export default function ExternalDelivery() {
       return;
     }
     if (shop?.shop_lat != null && shop.shop_lng != null) {
-      updatePoint("pickup", { address: shop.address ?? shop.name, latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true, source: "manual_confirmation", accuracyM: null, geocode: null });
+      updatePoint("pickup", { address: shop.address?.trim() || shop.name.trim(), latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true, source: "manual_confirmation", accuracyM: null, geocode: null });
     } else {
       updatePoint("pickup", emptyPoint());
       setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
@@ -141,7 +145,8 @@ export default function ExternalDelivery() {
       {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
       {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
       <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || Boolean(requestId) || (mode === "L3" && !originShopId)} onClick={() => void submit()}>{busy ? "Calcul du devis…" : "Obtenir le devis serveur"}</button>
-      {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><label className="ac-field ac-mt-8"><span className="ac-label">Opérateur Mobile Money</span><select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></label>{!paymentStatus && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}{paymentStatus && requestId && <PaymentStatusAnimation deliveryRequestId={requestId} amount={quote.deliveryFee ?? 0} initialStatus={paymentStatus} initialReference={paymentReference} onContinue={() => setNotice("Le statut du paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.")} onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setNotice(null); window.setTimeout(() => void pay(), 0); }} continueLabel="Continuer" />}</div>}
+      {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><label className="ac-field ac-mt-8"><span className="ac-label">Opérateur Mobile Money</span><select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></label>{!paymentStatus && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}{paymentStatus && requestId && <PaymentStatusAnimation deliveryRequestId={requestId} amount={quote.deliveryFee ?? 0} initialStatus={paymentStatus} initialReference={paymentReference} onContinue={() => setNotice(fulfillmentPending ? "Paiement confirmé; la livraison reste en reprise technique. Ne payez pas à nouveau. Le dispatch demeure exclusivement administrateur." : "Le statut du paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.")} onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setFulfillmentPending(false); setNotice(null); window.setTimeout(() => void pay(), 0); }} continueLabel="Continuer" />}</div>}
+      {fulfillmentPending && paymentStatus === "paid" && <button type="button" className="ac-btn ac-btn--outline ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Reprise en cours…" : "Réessayer la création de la course (sans nouveau paiement)"}</button>}
     </div>
   </div>;
 }
