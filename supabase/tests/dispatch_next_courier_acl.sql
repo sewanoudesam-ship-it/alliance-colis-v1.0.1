@@ -22,7 +22,11 @@ BEGIN
     RAISE EXCEPTION 'dispatch ACL test failed: admin wrapper is not callable by authenticated';
   END IF;
 
-  SELECT pg_get_functiondef(v_admin_dispatch) INTO v_admin_definition;
+  SELECT pg_get_functiondef(v_admin_dispatch)
+    INTO v_admin_definition
+  FROM pg_proc AS p
+  WHERE p.oid = v_admin_dispatch
+  LIMIT 1;
   IF v_admin_definition NOT ILIKE '%is_admin_user%' THEN
     RAISE EXCEPTION 'dispatch ACL test failed: admin wrapper guard is missing';
   END IF;
@@ -40,6 +44,7 @@ BEGIN
     GROUP BY p.proowner
     HAVING count(*) = 3
       AND pg_get_userbyid(p.proowner) = 'postgres'
+    LIMIT 1
   ) THEN
     RAISE EXCEPTION 'dispatch ACL test failed: trusted wrappers are not owned SECURITY DEFINER routines';
   END IF;
@@ -56,6 +61,7 @@ BEGIN
     WHERE t.tgfoid = v_trigger_dispatch
       AND NOT t.tgisinternal
       AND t.tgenabled <> 'D'
+    LIMIT 1
   ) THEN
     RAISE EXCEPTION 'dispatch ACL test failed: automatic delivery trigger is missing or disabled';
   END IF;

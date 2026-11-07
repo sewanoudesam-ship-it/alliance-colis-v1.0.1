@@ -2,7 +2,7 @@
 
 **Date de référence :** 7 novembre 2026
 **Branche :** `master`  
-**Dernier commit audité :** `f3282cd`
+**Commit fonctionnel de référence vérifié :** `ceb2736` (CI master et déploiement automatisé réussis le 7 novembre 2026)
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -304,6 +304,12 @@ Chaque opération de livraison possède une demande ou une commande source, une 
 - activer la protection contre les mots de passe compromis si elle est encore désactivée ;
 - qualifier l’alerte Dependabot modérée.
 
+### Mise à jour vérifiée le 7 novembre 2026 — ACL du dispatcher
+
+**Porte P0 ciblée : CORRIGÉE ET VÉRIFIÉE EN PRODUCTION.** L’audit read-only avait confirmé que `authenticated` pouvait exécuter directement `public.dispatch_next_courier(uuid, integer)`, fonction `SECURITY DEFINER` sans garde admin interne. Le commit `ceb2736` a retiré les privilèges directs à `PUBLIC`, `anon`, `authenticated` et `service_role` au moyen de la migration `20261107232631_restrict_dispatch_next_courier_direct_execute.sql` (`restrict_dispatch_next_courier_direct_execute`).
+
+Après application, le contrôle Supabase read-only confirme : accès direct refusé à `anon`, `authenticated` et `service_role`; wrapper `admin_dispatch_next_courier` toujours exécutable par `authenticated` avec contrôle `is_admin_user()`; worker et trigger toujours `SECURITY DEFINER`, propriétaires `postgres`, et trigger actif. Aucun enregistrement de livraison, paiement ou wallet n’a été modifié par cette correction. La CI master (frontend, Deno, type-check) et le job automatique de navigation coursier ont réussi.
+
 ### Critère de sortie
 
 Chaque RPC exposée possède une justification, un contrôle d’autorisation et un test de privilège négatif.
@@ -422,13 +428,13 @@ Nécessite en plus le support opérationnel, les politiques légales, le monitor
 
 ## 14. Prochaine action immédiate
 
-La prochaine action technique est **Phase 0 + Phase 1** :
+**Mise à jour du 7 novembre 2026 :** la porte payout des Phases 0–1 reste bloquée et le NO-GO financier demeure; ne pas relancer la tentative ambiguë. Le correctif P0 d’ACL du dispatcher a été appliqué et vérifié. La prochaine correction technique est maintenant le risque financier signalé dans la PR #89 :
 
-1. synchroniser et documenter le drift des migrations Supabase ;
-2. rapprocher la tentative payout existante sans la relancer ;
-3. ne modifier aucune table métier avant la conclusion de ces deux contrôles.
+1. empêcher qu’une demande L3 associe un `p_order_id` sans preuve que la commande est payée et que ses lignes correspondent à la boutique `origin_shop_id` ; tester l’absence de commission/règlement vendeur indu ;
+2. réordonner la migration de PR #89 après `20261107232631_restrict_dispatch_next_courier_direct_execute.sql` avant toute application, puis rejouer CI et les tests SQL/Edge disponibles ;
+3. ne pas fusionner ni appliquer la PR #89 avant fermeture de ces contrôles et de la non-régression L1.
 
-Après cela seulement, commencer Phase 2 sur le KYC frontend, dans une modification séparée, testée et réversible.
+Après cela, poursuivre la cohérence GPS (seuil présence/dispatch/route, rejet de `(0,0)`), la matrice d’accès multi-rôles et les tests d’intégration dispatch/paiement. Le rapprochement du payout existant reste une porte financière séparée et obligatoire.
 
 ---
 
@@ -464,13 +470,15 @@ La fonction `geocode-delivery-address`, version Supabase 24, applique désormais
 
 ### Lot 9.2 — Métadonnées de confiance et validation serveur
 
-**État : À FAIRE.**
+**État au 7 novembre 2026 : IMPLÉMENTÉ DANS MASTER ET MIGRATION SQL APPLIQUÉE; RECETTES TERRAIN À FAIRE.** La migration live correspondante est enregistrée sous `20261107223612` (`geocode_confidence_metadata_and_server_gate`). Le code master contient les métadonnées, les contrôles de confiance côté serveur et la limite de précision déclarée. Cela ne prouve ni la version exacte des Edge Functions effectivement servies, ni les recettes Android/L1/L2/L3.
 
-- ajouter aux commandes, demandes L2/L3 et devis l’identifiant fournisseur, le type de résultat, le score, la requête et le niveau de confiance ;
-- transmettre ces métadonnées du géocodage vers le devis puis le checkout ;
-- refuser côté serveur les résultats `country`, `city`, `district` ou `locality` sans confirmation manuelle du pin ;
-- imposer une précision maximale de 1 km pour les positions GPS non corrigées ;
-- conserver les lignes historiques sans réécriture destructive.
+- [x] Ajouter aux commandes, demandes L2/L3 et devis l’identifiant fournisseur, le type de résultat, le score, la requête et le niveau de confiance (code + migration appliquée).
+- [x] Transmettre ces métadonnées du géocodage vers le devis puis le checkout (code master; recette de bout en bout à archiver).
+- [x] Refuser côté serveur les résultats généraux non confirmés selon le contrat de confiance (code master; tests négatifs à compléter).
+- [x] Imposer la limite de précision maximale de 1 km déclarée pour les positions GPS non corrigées (code master; cohérence avec le seuil présence/dispatch encore à traiter).
+- [x] Conserver les lignes historiques sans réécriture destructive.
+
+**Reste à valider avant clôture :** confirmer les versions Edge réellement servies, tester la provenance/confirmation du pin sans possibilité de contournement, couvrir les frontières tarifaires et les erreurs Mapbox/HERE, puis réussir les recettes réelles L1/L2/L3 sur Android.
 
 ### Lot 9.3 — Base locale de points d’intérêt Alliance Colis
 
@@ -505,4 +513,31 @@ La phase sera clôturée seulement lorsque :
 
 ### Prochaine action technique
 
-Après validation du lot 9.1, exécuter le lot 9.2 : métadonnées de confiance, contrôle serveur et précision maximale de 1 km. Le payout reste séparément bloqué par sa porte de rapprochement FeexPay ; aucun de ces deux blocages ne doit être contourné.
+Le lot 9.2 est déjà implémenté dans master et sa migration est enregistrée en production : ne pas le refaire. Confirmer les versions Edge réellement servies, terminer les tests de provenance/confirmation et réaliser la recette Android L1/L2/L3. La priorité de correction de code reste le risque financier L3 de la section 14; le payout demeure bloqué séparément.
+
+
+## 16. Audit comparatif du 7 novembre 2026 — master et PR #89
+
+### État vérifié
+
+- Le snapshot audité avant correction était `origin/master` `ca607c4`; le correctif ACL est maintenant publié sur `master` au commit `ceb2736`.
+- La PR #89 (`5d14d65`, durcissement L2/L3 et reprise après paiement) est toujours **ouverte et non fusionnée**. Ses deux runs GitHub Actions visibles, `42423202269` et `42423197652`, sont terminés avec succès. Ce résultat CI ne remplace pas les tests SQL/intégration et les recettes Sandbox.
+- Le socle L2/L3, le devis et la tarification serveur, le géocodage, le dispatch, les règles financières et les RPC de paiement/fulfillment sont déjà présents dans master. Ne pas recréer ces fondations : traiter les écarts et preuves ci-dessous.
+- Le correctif direct du dispatcher est clos : migration `20261107232631` appliquée, ACL refusée à `anon`, `authenticated` et `service_role`, wrapper admin conservé avec contrôle `is_admin_user()`, worker/trigger actifs. Le contrat de test read-only est versionné dans `supabase/tests/dispatch_next_courier_acl.sql`. Aucun paiement, livraison, wallet ni transaction historique n’a été modifié.
+
+### Blocages avant fusion de la PR #89
+
+1. **Intégrité financière L3 :** l’audit du code PR signale qu’un `p_order_id` peut être associé à une course L3 sans preuve suffisante que la commande est payée et que toutes ses lignes correspondent à `origin_shop_id`. Fermer ce chemin ou imposer ces invariants côté serveur; tester qu’aucune commission ni aucun règlement vendeur indu ne peut en résulter.
+2. **Ordre des migrations :** la migration de PR #89 porte actuellement le numéro `20261107224700`, antérieur à la migration ACL déjà enregistrée en production `20261107232631`. Reversionner la migration PR #89 au-dessus de `20261107232631` avant application pour conserver une séquence locale/live cohérente.
+3. **Couverture :** les tests PR sont des tests unitaires de helpers; ils ne couvrent pas l’exécution réelle de la migration, les grants/overloads, les RPC SQL, les webhooks rejoués, les effets du ledger ni l’idempotence complète du fulfillment. Ajouter ou exécuter ces tests sur une base isolée lorsqu’elle est autorisée; à défaut, ne pas présenter les tests unitaires comme preuve E2E.
+4. **Contrat L2 et cartographie :** la checklist exige nom/téléphone du destinataire et une description minimale du colis, alors que les interfaces observées n’exposent pas encore l’ensemble de ces champs. De plus, la confirmation manuelle et certaines métadonnées de provenance sont fournies par le client; les lier à un état serveur persistant avant de considérer la confirmation de pin comme non contournable.
+
+### Prochaine boucle de correction
+
+1. Corriger le lien L3 commande/boutique/paiement et ajouter les régressions financières; préserver les règles existantes et ne recalculer aucun historique.
+2. Réordonner la migration PR, relancer CI et revue SQL/ACL; ne fusionner ni appliquer la PR avant la validation de ces points et la non-régression L1.
+3. Rendre la provenance et la confirmation cartographique non contournables côté serveur, puis harmoniser les seuils GPS présence/dispatch/route et rejeter `(0,0)`.
+4. Aligner le formulaire et le modèle L2 sur les champs destinataire/colis exigés par la checklist, sans changer la règle métier, puis ajouter les tests d’accès négatifs des RPC dispatch.
+5. Exécuter les recettes contrôlées L1/L2/L3, paiements/fulfillment Sandbox, dispatch et navigation sur Android, avec preuves datées des IDs de demande/livraison, références fournisseur, états et notifications.
+
+**Décision globale : NO-GO Live financier maintenu.** Le payout ambigu, le webhook payout en échec de rapprochement, la matrice multi-rôles et les preuves E2E/terrain restent des portes indépendantes; la fermeture de l’ACL dispatch ne les clôt pas.
