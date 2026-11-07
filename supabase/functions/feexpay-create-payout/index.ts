@@ -36,6 +36,10 @@ const PROVIDER_FIELDS = [
   "status",
   "amount",
   "callback_info",
+  "code",
+  "message",
+  "reason",
+  "statusCode",
 ] as const;
 
 type ProviderBody = Record<string, unknown>;
@@ -268,6 +272,7 @@ Deno.serve(async (request) => {
       amount,
       attempt.phone,
       attempt.attempt_id,
+      attempt.network,
     );
     if (
       checked.valid &&
@@ -421,6 +426,7 @@ Deno.serve(async (request) => {
     amount,
     attempt.phone,
     attempt.attempt_id,
+    attempt.network,
   );
   if (
     checked.valid &&

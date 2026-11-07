@@ -28,6 +28,10 @@ const PROVIDER_FIELDS = [
   "amount",
   "callback_info",
   "date",
+  "code",
+  "message",
+  "reason",
+  "statusCode",
 ] as const;
 
 type ProviderPayload = Record<string, unknown>;
@@ -36,6 +40,7 @@ type PayoutAttempt = {
   id: string;
   withdrawal_request_id: string;
   amount: number | string;
+  network: string;
   phone: string;
   provider_reference: string | null;
   status: string;
@@ -68,7 +73,7 @@ async function findAttemptById(
   attemptId: string,
 ) {
   const { data, error } = await service.from("feexpay_payout_attempts")
-    .select("id,withdrawal_request_id,amount,phone,provider_reference,status")
+    .select("id,withdrawal_request_id,amount,network,phone,provider_reference,status")
     .eq("id", attemptId)
     .maybeSingle();
   return { data: data as PayoutAttempt | null, error };
@@ -153,7 +158,7 @@ Deno.serve(async (request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const selectFields =
-    "id,withdrawal_request_id,amount,phone,provider_reference,status";
+    "id,withdrawal_request_id,amount,network,phone,provider_reference,status";
   const { data: byReference, error: referenceError } = await service
     .from("feexpay_payout_attempts")
     .select(selectFields)
@@ -182,6 +187,7 @@ Deno.serve(async (request) => {
     Number(attempt.amount),
     attempt.phone,
     attempt.id,
+    attempt.network,
   );
   const webhookEvidence = safeWebhookPayload(payload);
   if (!checked.valid) {

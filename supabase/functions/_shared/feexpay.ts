@@ -141,7 +141,9 @@ export function toFeexPayPayoutPhone(
   if (network === "wave") {
     if (typeof value !== "string" && typeof value !== "number") return null;
     const digits = String(value).replace(/\D/g, "");
-    return /^[0-9]{10}$/.test(digits) ? digits : null;
+    if (/^22507[0-9]{8}$/.test(digits)) return digits;
+    if (/^07[0-9]{8}$/.test(digits)) return `225${digits}`;
+    return null;
   }
   return normalizeCIPayoutPhone(value);
 }
@@ -162,6 +164,7 @@ export async function fetchVerifiedPayoutStatus(
   expectedAmount: number,
   expectedPhone: string,
   expectedCallbackInfo: string,
+  network = "moov",
 ): Promise<ProviderPayoutStatusCheck> {
   let response: Response;
   try {
@@ -196,10 +199,11 @@ export async function fetchVerifiedPayoutStatus(
     return { valid: false, reason: "provider_amount_mismatch" };
   }
 
-  const providerPhone = normalizeCIPayoutPhone(
+  const providerPhone = toFeexPayPayoutPhone(
+    network,
     snapshot.phoneNumber ?? snapshot.phone_number ?? snapshot.phone,
   );
-  const normalizedExpectedPhone = normalizeCIPayoutPhone(expectedPhone);
+  const normalizedExpectedPhone = toFeexPayPayoutPhone(network, expectedPhone);
   if (
     !providerPhone || !normalizedExpectedPhone ||
     providerPhone !== normalizedExpectedPhone
