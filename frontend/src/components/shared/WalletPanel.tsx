@@ -51,6 +51,7 @@ function formatDateTime(value?: string | null) {
 function friendlyError(error?: string) {
   if (!error) return "Une erreur est survenue. Réessayez.";
   if (error.includes("wallet_pin_required")) return "Configurez d’abord votre PIN wallet à 5 chiffres.";
+  if (error.includes("wallet_current_pin_required")) return "Saisissez votre ancien PIN pour confirmer le changement.";
   if (error.includes("authentication_required")) return "Votre session a expiré. Déconnectez-vous puis reconnectez-vous avant de configurer le PIN.";
   if (error.includes("wallet_role_required")) return "Ce compte n’a pas encore de portefeuille vendeur ou coursier actif.";
   if (error.includes("pin_configuration_unconfirmed")) return "Le serveur n’a pas confirmé la configuration. Actualisez le portefeuille puis réessayez.";
@@ -80,6 +81,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const [panel, setPanel] = useState<"overview" | "withdraw">("overview");
   const [pin, setPin] = useState("");
   const [pinConfirm, setPinConfirm] = useState("");
+  const [currentPin, setCurrentPin] = useState("");
   const [pinConfigured, setPinConfigured] = useState(false);
   const [slot, setSlot] = useState(1);
   const [network, setNetwork] = useState<Network>("moov");
@@ -164,9 +166,9 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
 
   async function handleSetPin() {
     if (!/^\d{5}$/.test(pin) || pin !== pinConfirm) { setNotice({ type: "danger", text: "Le PIN doit contenir 5 chiffres identiques dans les deux champs." }); return; }
-    setBusy(true); const result = await setWalletPin(pin); setBusy(false);
+    setBusy(true); const result = await setWalletPin(pin, pinConfigured ? currentPin : undefined); setBusy(false);
     if (!result.ok) { setNotice({ type: "danger", text: friendlyError(result.error) }); return; }
-    setPinConfigured(true); setPin(""); setPinConfirm(""); setNotice({ type: "success", text: "PIN wallet activé. Il sera demandé pour chaque action sensible." });
+    setPinConfigured(true); setPin(""); setPinConfirm(""); setCurrentPin(""); setNotice({ type: "success", text: pinConfigured ? "PIN wallet modifié avec succès." : "PIN wallet activé. Il sera demandé pour chaque action sensible." });
   }
 
   async function handleSaveAccount() {
@@ -247,7 +249,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     {panel === "withdraw" && <div className="ac-wallet__withdraw ac-card ac-card--pad">
       <div className="ac-section-title">Retirer mes gains</div>
       <p className="ac-text-sm">Choisissez un compte vérifié MTN, Moov ou Wave. À la confirmation, les fonds sont réservés et le versement démarre automatiquement; son statut reste consultable dans l’historique.</p>
-      {!pinConfigured && <div className="ac-wallet__security"><strong>Activez votre PIN wallet</strong><p className="ac-text-sm">Ce code à 5 chiffres protège l’ajout de comptes et chaque retrait.</p><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Nouveau PIN (5 chiffres)" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Confirmer le PIN" value={pinConfirm} onChange={(event) => setPinConfirm(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-mt-8" onClick={() => void handleSetPin()} disabled={busy}>Activer le PIN</button></div>}
+      <div className="ac-wallet__security"><strong>{pinConfigured ? "Modifier votre PIN wallet" : "Activez votre PIN wallet"}</strong><p className="ac-text-sm">Ce code à 5 chiffres protège l’ajout de comptes et chaque retrait. {pinConfigured ? "Votre ancien PIN est requis pour confirmer le changement." : ""}</p><div className="ac-form-grid">{pinConfigured && <input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Ancien PIN (5 chiffres)" value={currentPin} onChange={(event) => setCurrentPin(event.target.value.replace(/\D/g, ""))} />}<input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Nouveau PIN (5 chiffres)" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="Confirmer le nouveau PIN" value={pinConfirm} onChange={(event) => setPinConfirm(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-mt-8" onClick={() => void handleSetPin()} disabled={busy}>{pinConfigured ? "Modifier le PIN" : "Activer le PIN"}</button></div>
       {payoutAccounts.length > 0 ? <><label className="ac-field"><span className="ac-field__label">Compte de réception</span><select className="ac-select" value={selectedAccount?.id ?? ""} onChange={(event) => { setSelectedAccountId(event.target.value); if (!conflictingRequestId) setNotice(null); }}><option value="">Sélectionner un compte pris en charge</option>{payoutAccounts.map((account) => <option key={account.id} value={account.id}>{NETWORK_LABELS[account.network]} · {account.phone}</option>)}</select></label><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" placeholder="Montant entier (FCFA)" value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" onClick={() => void handleWithdraw()} disabled={busy || available <= 0 || Boolean(conflictingRequestId)}>Confirmer le retrait</button></> : <div className="ac-alert ac-alert--warning">Les retraits automatiques sont disponibles via MTN, Moov ou Wave. Ajoutez un compte pris en charge ci-dessous.</div>}
     </div>}
 
