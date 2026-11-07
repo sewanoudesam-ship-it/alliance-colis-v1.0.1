@@ -429,3 +429,80 @@ La prochaine action technique est **Phase 0 + Phase 1** :
 3. ne modifier aucune table métier avant la conclusion de ces deux contrôles.
 
 Après cela seulement, commencer Phase 2 sur le KYC frontend, dans une modification séparée, testée et réversible.
+
+---
+
+## 15. Phase 9 — Précision cartographique et expérience proche de Yango
+
+**Priorité : P0 — bloque la validation Live de paiement et la certification livraison**
+
+### Lot 9.1 — Moteur de recherche contextualisé
+
+**État au 7 novembre 2026 : DÉPLOYÉ ET CONTRÔLÉ.**
+
+La fonction `geocode-delivery-address`, version Supabase 24, applique désormais :
+
+- normalisation de la saisie ;
+- enrichissement avec `Côte d’Ivoire` ;
+- restriction HERE `countryCode:CIV` ;
+- HERE Autocomplete puis fallback HERE Discover ;
+- classement par type, pertinence et distance ;
+- classification `high`, `medium` ou `low` ;
+- retour de `feature_type`, `match_confidence` et `match_reason` ;
+- avertissement visible dans l’interface pour les résultats généraux ;
+- conservation de `verify_jwt=true`.
+
+### Preuves du lot 9.1
+
+- build frontend : PASS ;
+- `git diff --check` : PASS ;
+- fonction active : version 24 ;
+- appel non authentifié : HTTP 401 ;
+- paquet de déploiement import map : corrigé ;
+- aucune modification destructive de données ;
+- aucune clé HERE exposée au frontend.
+
+### Lot 9.2 — Métadonnées de confiance et validation serveur
+
+**État : À FAIRE.**
+
+- ajouter aux commandes, demandes L2/L3 et devis l’identifiant fournisseur, le type de résultat, le score, la requête et le niveau de confiance ;
+- transmettre ces métadonnées du géocodage vers le devis puis le checkout ;
+- refuser côté serveur les résultats `country`, `city`, `district` ou `locality` sans confirmation manuelle du pin ;
+- imposer une précision maximale de 1 km pour les positions GPS non corrigées ;
+- conserver les lignes historiques sans réécriture destructive.
+
+### Lot 9.3 — Base locale de points d’intérêt Alliance Colis
+
+**État : À FAIRE.**
+
+- créer une table de POI vérifiés ;
+- prévoir noms officiels, alias locaux, catégorie, commune, coordonnées, source et statut de vérification ;
+- enrichir progressivement Yopougon, Azito et les communes desservies ;
+- importer une base initiale OSM/HOTOSM après contrôle des licences et des doublons ;
+- réserver la validation et la correction des POI à l’administration.
+
+### Lot 9.4 — Confirmation cartographique obligatoire
+
+**État : PARTIELLEMENT DISPONIBLE — À DURCIR.**
+
+- conserver la carte Leaflet et le marqueur déplaçable existants ;
+- exiger le déplacement ou la confirmation du pin pour les résultats `medium` et `low` ;
+- afficher l’adresse inverse après déplacement ;
+- empêcher devis et paiement si la position n’est pas confirmée ;
+- appliquer le même contrat à L1, L2 et L3.
+
+### Porte de sortie Phase 9
+
+La phase sera clôturée seulement lorsque :
+
+1. `Yopougon Azito Carrefour policier` retourne des résultats contextualisés en Côte d’Ivoire ;
+2. un résultat général ne peut plus être validé silencieusement ;
+3. un pin manuel confirmé est utilisé pour le devis ;
+4. la qualité de chaque résolution est conservée ;
+5. les tests réels L1, L2 et L3 passent sur Android ;
+6. aucun paiement Live n’est activé avant la preuve complète.
+
+### Prochaine action technique
+
+Après validation du lot 9.1, exécuter le lot 9.2 : métadonnées de confiance, contrôle serveur et précision maximale de 1 km. Le payout reste séparément bloqué par sa porte de rapprochement FeexPay ; aucun de ces deux blocages ne doit être contourné.
