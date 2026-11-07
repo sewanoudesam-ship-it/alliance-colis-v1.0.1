@@ -3,6 +3,7 @@ import type { Wallet } from "../../types";
 import {
   getWalletSummary,
   getWalletPinStatus,
+  launchWalletWithdrawalPayout,
   listWithdrawalAccounts,
   listWalletWithdrawalHistory,
   requestWalletWithdrawal,
@@ -229,6 +230,24 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     }
   }
 
+  async function handleRetryPendingPayout(withdrawal: WalletWithdrawalHistory) {
+    if (withdrawal.status !== "pending" || withdrawal.payout_attempt_id) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await launchWalletWithdrawalPayout(withdrawal.request_id);
+      await refreshWallet();
+      setNotice({
+        type: result.ok ? "info" : "danger",
+        text: result.ok
+          ? `Le versement de la demande #${withdrawal.request_id.slice(0, 8).toUpperCase()} est relancé de façon sécurisée. Vérifiez son statut dans l’historique.`
+          : friendlyError(result.error),
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (loading && !wallet) return <div className="ac-card ac-card--pad"><p className="ac-text-sm">Chargement du portefeuille…</p></div>;
   if (error && !wallet) return <div className="ac-alert ac-alert--danger" role="alert"><strong>Portefeuille indisponible</strong><p className="ac-text-sm ac-mt-8">{error}</p><button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={onRetry}>Réessayer</button></div>;
   if (!wallet) return <div className="ac-alert ac-alert--info">Votre portefeuille sera initialisé dès qu’une opération financière vous concernera.</div>;
@@ -273,6 +292,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
             {withdrawal.processed_at && <span><strong>Traitée le :</strong> {formatDateTime(withdrawal.processed_at)}</span>}
             {withdrawal.provider_reference && <span><strong>Référence FeexPay :</strong> {withdrawal.provider_reference}</span>}
             {withdrawal.rejection_reason && <span><strong>Motif :</strong> {withdrawal.rejection_reason}</span>}
+            {withdrawal.status === "pending" && !withdrawal.payout_attempt_id && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => void handleRetryPendingPayout(withdrawal)} disabled={busy}>Relancer le versement</button>}
             {withdrawal.audit_events.length > 0 && <div><strong>Journal des changements :</strong><ul className="ac-text-sm" style={{ margin: "6px 0 0 18px" }}>{withdrawal.audit_events.map((event, index) => <li key={`${withdrawal.request_id}-${index}`}>{event.from_status ? `${event.from_status} → ` : ""}{event.to_status} · {formatDateTime(event.created_at)}{event.reason ? ` · ${event.reason}` : ""}</li>)}</ul></div>}
           </div>
         </details>)}</div>
