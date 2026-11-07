@@ -136,7 +136,7 @@ export default function AdminWithdrawals() {
 
     {notice && <div className={`ac-alert ac-alert--${notice.type} ac-mb-8`} role="status">{notice.text}</div>}
     {error && <div className="ac-alert ac-alert--danger ac-mb-8">{error}<button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => void refresh()}>Réessayer</button></div>}
-    <div className="ac-alert ac-alert--info ac-mb-8" role="note">Chaque demande conserve sa trace de traitement et son journal d’audit. Les demandes historiques en attente ne sont pas envoyées automatiquement par cette mise à jour.</div>
+    <div className="ac-alert ac-alert--info ac-mb-8" role="note">Les retraits normaux sont lancés et confirmés automatiquement. Cette file sert uniquement au suivi des incidents, réponses ambiguës et perturbations réseau; la vérification ne renvoie jamais un second versement.</div>
 
     {loading ? <div className="ac-skeleton" style={{ height: 180 }} /> : items.length === 0 ? <div className="ac-empty"><div className="ac-empty__icon">✓</div><div className="ac-empty__title">Aucune demande dans cette file</div></div> : (
       <div className="ac-admin-withdrawals__list">
@@ -172,7 +172,7 @@ export default function AdminWithdrawals() {
                 {item.audit_events && item.audit_events.length > 0 && <div><strong>Journal d’audit :</strong><ul className="ac-text-sm" style={{ margin: "6px 0 0 18px" }}>{item.audit_events.map((event, index) => <li key={`${item.id}-audit-${index}`}>{event.from_status ? `${event.from_status} → ` : ""}{event.to_status} · {formatDateTime(event.created_at)}{event.actor_type ? ` · ${event.actor_type}` : ""}{event.reason ? ` · ${event.reason}` : ""}</li>)}</ul></div>}
               </div>
             </details>
-            {item.status === "pending" && <p className="ac-text-sm ac-mt-8">Demande en attente sans tentative enregistrée. Aucun versement n’est lancé depuis l’administration; les demandes historiques ne sont pas envoyées rétroactivement.</p>}
+            {item.status === "pending" && <p className="ac-text-sm ac-mt-8">Demande sans tentative persistée. Le lancement automatique doit être vérifié côté session du titulaire; aucune approbation financière manuelle n’est proposée ici.</p>}
             {item.status === "processing" && <div className="ac-flex ac-justify-between ac-items-center ac-gap-8 ac-mt-16 ac-flex-wrap">
               <p className="ac-text-sm">La vérification consulte uniquement la tentative persistée et ne renvoie pas un second versement.</p>
               {item.payout_attempt_id && <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => void reconcile(item)} disabled={checkingId !== null}>{checkingId === item.id ? "Vérification…" : "Vérifier le statut"}</button>}

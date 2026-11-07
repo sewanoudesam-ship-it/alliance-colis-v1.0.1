@@ -1,8 +1,8 @@
 # Alliance Colis V1 — Feuille de route applicable
 
-**Date de référence :** 5 novembre 2026  
+**Date de référence :** 6 novembre 2026  
 **Branche :** `master`  
-**Dernier commit audité :** `546cf46543558bac2430f524090dfc4806f9e871`  
+**Dernier commit audité :** `611606768ae8e48655b1be0eb15979550420c066`
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -130,6 +130,102 @@ La tentative possède un état fournisseur prouvé et un état local cohérent, 
 
 **Porte de sortie :** obtenir et vérifier la réponse FeexPay, puis utiliser le mode de rapprochement uniquement. Cette correction ne constitue pas une preuve de succès fournisseur et ne lève pas le NO-GO Live.
 
+## 4 ter. Diagnostic Sandbox — IP fixe et webhook Payout
+
+**Date du contrôle :** 6 novembre 2026  
+**Environnement confirmé :** Sandbox uniquement. Aucune clé Live, URL Live ou transaction Live n’a été utilisée.
+
+Le système possède deux chemins réseau distincts qui ne doivent pas être confondus :
+
+1. **Webhook entrant : FeexPay → Supabase Edge Function**
+2. **Appel sortant : Supabase Edge Function → API FeexPay Sandbox**
+
+L’absence d’une IP fixe Supabase peut effectivement bloquer le deuxième chemin si FeexPay exige une allowlist IP pour les Payouts. La documentation officielle Supabase précise que les Edge Functions hébergées sont distribuées et ne sortent pas d’une IP publique unique et stable. Dans ce cas, l’IP ajoutée dans le tableau de bord FeexPay ne suffit que si FeexPay accepte une plage compatible avec l’egress Supabase, ce qui doit être confirmé par FeexPay. Sinon, il faut faire passer les appels Payout par un proxy sortant à IP fixe ou déplacer ce composant sur une infrastructure dont l’egress est contrôlé.
+
+Dans ce cas, les symptômes attendus sont un refus côté API FeexPay, typiquement `403`, ou un timeout lors de `POST /api/payouts/public/moov_ci` ou de `GET /api/payouts/status/public/{reference}`. Cela peut produire `provider_status_unavailable` ou maintenir une tentative en `reconciliation_pending`.
+
+Elle n’explique toutefois pas le `401` observé sur le webhook entrant. Le test sans effet financier a donné :
+
+- `OPTIONS /feexpay-payout-webhook` : `200` ;
+- `POST` sans autorisation : `401` avant traitement métier ;
+- la fonction live est publiée avec `verify_jwt = false` ;
+- le code live exige néanmoins l’en-tête exact défini par le secret `FEEXPAY_PAYOUT_WEBHOOK_AUTHORIZATION`.
+
+Le `401` indique donc d’abord une absence ou une discordance de l’en-tête d’authentification du webhook. Ce n’est pas une preuve d’absence d’IP fixe. L’IP whitelist doit être vérifiée séparément sur le chemin sortant Payout.
+
+### État des contrôles
+
+- `FEEXPAY_ENVIRONMENT` est traité par le code comme une configuration obligatoire `sandbox`.
+- `FEEXPAY_BASE_URL` doit être `https://sandbox-api.feexpay.me` lorsque l’environnement vaut `sandbox`.
+- La clé Sandbox est contrôlée côté Edge Function ; elle ne doit jamais être dans Git ou Cloudflare Pages.
+- `feexpay-create-payout` est active en version 19.
+- `feexpay-payout-webhook` est active en version 13.
+- Les RPC de création v2 et de finalisation restent correctement séparées par rôle.
+- Le frontend public sert le commit `1cd7106…` et le chunk Wallet utilise `create_wallet_withdrawal_v2`.
+
+### Porte P0 ajoutée avant l’E2E
+
+Avant tout Payin ou Payout Sandbox, les deux preuves suivantes sont obligatoires :
+
+1. FeexPay Sandbox doit confirmer l’en-tête `Authorization` exact envoyé vers `feexpay-payout-webhook`, et cette valeur doit être présente uniquement dans le secret Supabase `FEEXPAY_PAYOUT_WEBHOOK_AUTHORIZATION`.
+2. FeexPay doit confirmer si l’allowlist accepte l’egress distribué de Supabase Edge Functions. Une IP locale du Sandbox ou une IP Cloudflare Pages ne constitue pas cette preuve. Si FeexPay exige une IP unique, le Payout doit être routé par un proxy à IP fixe ou par un service auto-hébergé avant tout passage Live.
+
+Il n’existe pas de champ Supabase Secrets ou Cloudflare Pages où recopier cette IP pour rendre l’egress Edge Functions fixe. L’IP doit être configurée chez FeexPay, tandis que la stabilité de l’IP doit être apportée par l’architecture réseau du composant qui effectue réellement l’appel sortant.
+
+### Test de sortie attendu
+
+Le webhook Payout doit répondre autrement que `401` avec l’en-tête FeexPay correctement configuré, par exemple `400` pour un payload volontairement incomplet ou `404` pour une référence inconnue. Ensuite seulement, un Payout Sandbox de faible montant peut être créé avec un compte de test séparé.
+
+Un succès Payout exige toujours la concordance de la référence, du montant, du bénéficiaire et du statut fournisseur. Une IP whitelist correcte ne constitue pas à elle seule une preuve de crédit du compte Moov.
+
+## 4 quater. Décision d’architecture Payout — action attendue
+
+**État :** décision d’infrastructure en attente ; aucun Payout supplémentaire ne doit être lancé.
+
+Le système ne doit pas inscrire une IP fictive dans Supabase Secrets. Trois options sont possibles :
+
+### Option A — Proxy sortant à IP fixe, recommandée
+
+```text
+Frontend
+  → Supabase Edge Function
+  → proxy Payout privé à IP fixe
+  → FeexPay Sandbox
+```
+
+Le proxy ne recevra que les appels authentifiés de Supabase, ne stockera pas les fonds et ne fournira que les opérations Payout nécessaires. Son IP publique sera ajoutée dans FeexPay. Il devra être protégé par pare-feu, secret partagé, limitation de débit, journalisation minimale et redémarrage automatique.
+
+### Option B — FeexPay accepte l’egress Supabase distribué
+
+Cette option ne nécessite pas de proxy, mais FeexPay doit confirmer par écrit que les Payouts Sandbox peuvent fonctionner sans IP unique fixe ou avec une plage compatible avec Supabase Edge Functions.
+
+### Option C — Service Payout auto-hébergé à IP fixe
+
+Le composant Payout est déplacé sur une infrastructure persistante administrée par Alliance Colis. Cette option donne le contrôle réseau complet, mais exige une exploitation séparée, des sauvegardes, du monitoring et une procédure de rotation des secrets.
+
+### Ce que le responsable du projet doit faire maintenant
+
+1. Dans FeexPay Sandbox, conserver l’IP déjà saisie et demander si elle correspond à l’egress Supabase ou à une IP de proxy.
+2. Demander à FeexPay si l’allowlist IP est obligatoire pour `POST /api/payouts/public/moov_ci` et `GET /api/payouts/status/public/{reference}`.
+3. Confirmer l’en-tête `Authorization` attendu par le webhook Payout et sa valeur à conserver dans `FEEXPAY_PAYOUT_WEBHOOK_AUTHORIZATION`.
+4. Confirmer que les deux URLs déclarées sont le webhook Payin et `https://cyhegnomrlzdbeepfnia.supabase.co/functions/v1/feexpay-payout-webhook`.
+5. Choisir l’Option A, B ou C. Ne pas ajouter l’IP dans Supabase Secrets, Cloudflare Pages ou le frontend.
+6. Ne pas relancer la tentative historique de 5 000 XOF et ne pas utiliser « Confirmer payé ».
+
+### Ce qui sera exécuté après le choix
+
+- Option A : provisionner la machine persistante, verrouiller le proxy, configurer l’IP dans FeexPay et faire passer uniquement les appels Payout par ce proxy.
+- Option B : conserver l’appel direct, exécuter un test Sandbox contrôlé et vérifier les codes HTTP, la référence et le statut.
+- Option C : isoler le service Payout, définir son contrat interne et établir les procédures d’exploitation avant tout test.
+
+### Critères de sortie de cette porte
+
+- chemin sortant identifié et stable ou accepté explicitement par FeexPay ;
+- webhook Payout accepté autrement que `401` avec l’autorisation correcte ;
+- aucune clé FeexPay dans le frontend, Git ou Cloudflare Pages ;
+- tentative historique rapprochée ou décision fournisseur documentée ;
+- test Sandbox séparé avec référence fournisseur, statut et effet ledger vérifiés.
+
 ## 5. Phase 2 — Basculer le KYC vers le modèle canonique
 
 **Priorité : P0/P1**  
@@ -242,6 +338,21 @@ wallet_transactions        = ledger wallet
 
 Aucun nouveau retrait ne peut être créé dans le modèle legacy et aucune tentative ambiguë ne peut être relancée automatiquement.
 
+### Mise à jour du 5 novembre 2026 — lancement automatique sécurisé
+
+- Le titulaire authentifié déclenche automatiquement son propre payout via `start_feexpay_payout_automatic`.
+- La RPC vérifie la propriété du wallet, l’état `pending`, le réseau, le numéro et l’unicité de la tentative.
+- Les réponses FeexPay clairement `SUCCESSFUL` ou `FAILED` sont finalisées automatiquement.
+- Les timeouts, réponses ambiguës, références absentes et statuts `PENDING` restent `reconciliation_pending` pour rapprochement administrateur.
+- Aucun retry automatique ni second envoi n’est autorisé pour une tentative existante.
+- Migration appliquée dans Supabase : `20261105230000_enable_automatic_payout_launch.sql`.
+- Commit applicatif : `deb67a0`; correction de pipeline et publication : `aace456`.
+- Le RPC bénéficiaire v2 `upsert_wallet_withdrawal_account_v2` est maintenant déployé ; l’ancien RPC n’est plus exécutable par `authenticated`.
+- Le frontend appelle exclusivement le contrat v2 pour enregistrer un bénéficiaire.
+- Migration appliquée : `20261106160000_add_withdrawal_account_v2.sql`.
+
+**État :** contrat automatique et contrat bénéficiaire v2 implémentés. Le frontend passe lint/build ; la CI du nouveau commit doit encore être confirmée avant clôture de la porte de publication.
+
 ---
 
 ## 8. Phase 5 — Clarifier le cycle commande/livraison
@@ -317,7 +428,7 @@ Le site public sert exactement le commit testé, sans dépendre d’un ancien ma
 
 ## 11. Phase 8 — Recette E2E contrôlée
 
-La recette doit être exécutée avec des comptes de test séparés et des montants Sandbox maîtrisés.
+La recette doit être exécutée avec des comptes de test séparés et des montants Sandbox maîtrisés. Elle est précédée par la preuve d’ingress webhook et la preuve d’allowlist sortante décrites en Phase 4 ter.
 
 ### Parcours à valider
 
@@ -331,11 +442,13 @@ La recette doit être exécutée avec des comptes de test séparés et des monta
 8. Confirmation client.
 9. Crédit wallet différé.
 10. Retrait idempotent.
-11. Rapprochement payout.
-12. Support public et note interne.
-13. Rejet KYC avec email.
-14. Rejet produit avec email.
-15. Reprise après erreur réseau.
+11. Réception du webhook Payout avec l’autorisation FeexPay correcte.
+12. Vérification de l’appel sortant Sandbox et de l’allowlist IP.
+13. Rapprochement payout.
+14. Support public et note interne.
+15. Rejet KYC avec email.
+16. Rejet produit avec email.
+17. Reprise après erreur réseau.
 
 ### Preuve attendue pour chaque scénario
 
@@ -367,6 +480,7 @@ J4 — Verrouiller les écritures withdrawal legacy.
 J4 — Vérifier RPC, RLS, grants et triggers.
 J5 — Tester L1/L2/L3, GPS et dispatch.
 J5 — Exécuter la matrice pay-in Sandbox.
+J6 — Prouver l’authentification du webhook Payout et l’allowlist IP sortante Sandbox.
 J6 — Exécuter la matrice payout Sandbox après rapprochement.
 J7 — Qualifier Dependabot et produire le rapport de sécurité.
 J8 — Rejouer build, lint, CI, bundle et rollback.
@@ -393,6 +507,8 @@ Le Live reste interdit si :
 - les grants ou RLS ne sont pas vérifiés ;
 - la vulnérabilité Dependabot n’est pas qualifiée ;
 - le rollback ou la restauration n’ont pas été testés.
+- le webhook Payout répond `401` avec la configuration FeexPay déclarée ;
+- l’allowlist IP sortante Sandbox n’est pas confirmée par FeexPay ;
 
 ### GO pilote limité
 
@@ -406,7 +522,7 @@ Nécessite en plus le support opérationnel, les politiques légales, le monitor
 
 ## 14. Prochaine action immédiate
 
-La prochaine action opérationnelle est le **rapprochement manuel de Phase 1** :
+Pour la demande historique `838889b5...`, la prochaine action reste le **rapprochement manuel de Phase 1** :
 
 1. retrouver la référence ou le statut FeexPay dans Sandbox ;
 2. vérifier montant, réseau, bénéficiaire et date ;
@@ -414,4 +530,17 @@ La prochaine action opérationnelle est le **rapprochement manuel de Phase 1** :
 4. contrôler l’état local final et l’absence de double recrédit ;
 5. conserver la preuve avant d’ouvrir la matrice payout Sandbox.
 
-La correction technique étant publiée et vérifiée, aucune nouvelle modification financière ne doit être appliquée avant la réponse fournisseur. Le NO-GO Live est maintenu.
+Pour les nouvelles demandes normales, la prochaine action est la **recette E2E contrôlée** du payout automatique : créer une demande avec un compte réel de test, vérifier la tentative unique, observer la réponse FeexPay et contrôler le ledger sans intervention admin en cas de succès clair.
+
+La réponse fournisseur du payout historique et la recette E2E restent obligatoires avant toute ouverture Live. Le NO-GO Live est maintenu.
+
+
+## Mise à jour opérationnelle — 6 novembre 2026
+
+- Le secret `FEEXPAY_PAYOUT_WEBHOOK_AUTHORIZATION` est présent dans Supabase Edge Function Secrets. Sa valeur n’est pas lisible après enregistrement, conformément au fonctionnement sécurisé de Supabase.
+- Le webhook payout a été renforcé pour refuser tout événement dont le champ `env` est absent ou différent de `FEEXPAY_ENVIRONMENT`.
+- La fonction `feexpay-payout-webhook` est active en version 14 dans Supabase.
+- Le payout historique `838889b5-c548-462c-853d-288a8adde71d` reste `processing` avec une seule tentative et sans référence fournisseur ; aucun renvoi n’a été effectué.
+- Commit de correction : `60e002d4343b5cfed39895c454125e807519af55`.
+
+**Conclusion :** la protection Supabase contre le mélange Sandbox/Live est corrigée. La confirmation fournisseur du payout historique et un test payout Sandbox authentifié restent nécessaires pour clôturer la recette financière.

@@ -22,6 +22,7 @@ const json = (body: unknown, status = 200) =>
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PROVIDER_FIELDS = [
+  "env",
   "reference",
   "status",
   "amount",
@@ -101,6 +102,16 @@ Deno.serve(async (request) => {
     payload = parsed as ProviderPayload;
   } catch {
     return json({ error: "invalid_json" }, 400);
+  }
+
+  const configuredEnvironment = Deno.env.get("FEEXPAY_ENVIRONMENT")?.trim()
+    .toLowerCase();
+  const eventEnvironment = typeof payload.env === "string"
+    ? payload.env.trim().toLowerCase()
+    : "";
+  if (!eventEnvironment) return json({ error: "environment_required" }, 400);
+  if (!configuredEnvironment || eventEnvironment !== configuredEnvironment) {
+    return json({ error: "environment_mismatch" }, 409);
   }
 
   const reference = typeof payload.reference === "string"
