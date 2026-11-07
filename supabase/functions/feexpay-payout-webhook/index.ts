@@ -68,6 +68,23 @@ function constantTimeEqual(expected: string, actual: string): boolean {
   return difference === 0;
 }
 
+function authorizationCandidates(configured: string): string[] {
+  const value = configured.trim();
+  if (!value) return [];
+  if (/^Bearer\s+/i.test(value)) {
+    const token = value.replace(/^Bearer\s+/i, "").trim();
+    return token ? [value, `Bearer ${token}`] : [value];
+  }
+  return [value, `Bearer ${value}`];
+}
+
+function authorizationMatches(configured: string, supplied: string): boolean {
+  const actual = supplied.trim();
+  return authorizationCandidates(configured).some((candidate) =>
+    constantTimeEqual(candidate, actual)
+  );
+}
+
 async function findAttemptById(
   service: ReturnType<typeof createClient<any>>,
   attemptId: string,
@@ -94,7 +111,7 @@ Deno.serve(async (request) => {
     return json({ error: "webhook_auth_not_configured" }, 503);
   }
   const suppliedAuthorization = request.headers.get("Authorization") ?? "";
-  if (!constantTimeEqual(expectedAuthorization, suppliedAuthorization)) {
+  if (!authorizationMatches(expectedAuthorization, suppliedAuthorization)) {
     return json({ error: "unauthorized" }, 401);
   }
 
