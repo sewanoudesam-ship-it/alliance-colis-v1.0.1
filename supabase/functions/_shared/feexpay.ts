@@ -133,16 +133,19 @@ export function toFeexPayCIPayoutPhone(value: unknown): string | null {
   return normalizeCIPayoutPhone(value);
 }
 
-export function toFeexPayPayoutPhone(network: string, value: unknown): string | null {
-  if (!['mtn', 'moov', 'wave'].includes(network)) return null;
+export function toFeexPayPayoutPhone(
+  network: string,
+  value: unknown,
+): string | null {
+  if (!["mtn", "moov", "wave"].includes(network)) return null;
   return normalizeCIPayoutPhone(value);
 }
 
 export function feexPayPayoutPath(network: string): string | null {
   const paths: Record<string, string> = {
-    mtn: '/api/payouts/public/mtn_ci',
-    moov: '/api/payouts/public/moov_ci',
-    wave: '/api/payouts/public/wave_ci',
+    mtn: "/api/payouts/public/mtn_ci",
+    moov: "/api/payouts/public/moov_ci",
+    wave: "/api/payouts/public/wave_ci",
   };
   return paths[network] ?? null;
 }
