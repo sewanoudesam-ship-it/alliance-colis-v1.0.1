@@ -163,6 +163,9 @@ export default function AddressAutocompleteInput({
               >
         <span>{result.provider_title ?? result.place_name}</span>
         {result.provider_title && result.provider_title !== result.place_name && <small className="ac-help-text" style={{ display: "block" }}>{result.place_name}</small>}
+        {result.match_confidence && <small className="ac-help-text" style={{ display: "block", color: result.match_confidence === "low" ? "#b42318" : undefined }}>
+          {result.match_confidence === "high" ? "Point précis" : result.match_confidence === "medium" ? "À confirmer sur la carte" : "Zone trop générale — déplacez le repère"}
+        </small>}
         <small className="ac-help-text" style={{ display: "block" }}>
           {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}
           {result.distance_meters != null ? ` · ${result.distance_meters >= 1000 ? `${(result.distance_meters / 1000).toFixed(1)} km` : `${Math.round(result.distance_meters)} m`} du point de référence` : ""}
