@@ -1,8 +1,8 @@
 # Alliance Colis V1 — Feuille de route applicable
 
-**Date de référence :** 5 novembre 2026  
+**Date de référence :** 7 novembre 2026
 **Branche :** `master`  
-**Dernier commit audité :** `52bf0c5`  
+**Dernier commit audité :** `f3282cd`
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -228,6 +228,24 @@ wallet_transactions        = ledger wallet
 
 Aucun nouveau retrait ne peut être créé dans le modèle legacy et aucune tentative ambiguë ne peut être relancée automatiquement.
 
+### Mise à jour opérationnelle du 7 novembre 2026 — test FeexPay Wave
+
+Le contrat backend multi-réseaux est maintenant appliqué en production. Les RPC `start_feexpay_payout(uuid, uuid)` et `start_feexpay_payout_automatic(uuid, uuid)` acceptent `mtn`, `moov` et `wave`. L’Edge Function `feexpay-create-payout` est publiée en version 23 et route Wave vers `/api/payouts/public/wave_ci`.
+
+Le test contrôlé suivant a atteint FeexPay : demande `a5aa99f9-89ac-4970-86da-ad7222f26920`, montant 180 XOF, Wave, tentative `3575f674-291c-4fd2-ac3c-f435dc7c5b2d`. La tentative locale est `reconciliation_pending`, sans référence fournisseur. FeexPay a répondu HTTP 400 ; le corps persisté ne contient aucun code ni message, uniquement `http_status: 400`. Aucun double débit, remboursement ou retry n’a été exécuté.
+
+Le routage et le code réseau ne sont donc plus les blocages démontrés. La qualification fournisseur reste ouverte entre un solde Wave CI insuffisant et une restriction d’IP payout. La documentation FeexPay indique qu’un payout doit être financé par le solde du canal concerné et documente `400 Low Balance`; le tableau de bord Sandbox affichait également auparavant l’absence d’IP autorisée.
+
+### Actions obligatoires avant le prochain payout
+
+1. Vérifier dans FeexPay Sandbox le solde disponible spécifiquement sur le canal Wave CI, frais compris.
+2. Ajouter et valider l’IP autorisée exigée par la section Payout API, ou confirmer explicitement que le Sandbox n’applique pas cette restriction au compte.
+3. Améliorer la conservation de la réponse fournisseur en environnement de test afin de persister uniquement les champs non sensibles `code`, `message`, `reason` et `statusCode`.
+4. Ne pas relancer automatiquement la tentative `3575f674-291c-4fd2-ac3c-f435dc7c5b2d` et ne pas créer une nouvelle demande avant la qualification FeexPay.
+5. Rejouer un seul test Wave avec un numéro Sandbox se terminant par `00`, puis produire la preuve `SUCCESSFUL` ou `Low Balance`/`IP_NOT_AUTHORIZED`.
+
+**État de la porte payout : BLOQUÉE — NO-GO financier maintenu.** Le système atteint désormais le fournisseur, mais aucune preuve de payout Wave confirmé n’est encore disponible.
+
 ---
 
 ## 8. Phase 5 — Clarifier le cycle commande/livraison
@@ -353,10 +371,11 @@ J4 — Verrouiller les écritures withdrawal legacy.
 J4 — Vérifier RPC, RLS, grants et triggers.
 J5 — Tester L1/L2/L3, GPS et dispatch.
 J5 — Exécuter la matrice pay-in Sandbox.
-J6 — Exécuter la matrice payout Sandbox après rapprochement.
-J7 — Qualifier Dependabot et produire le rapport de sécurité.
-J8 — Rejouer build, lint, CI, bundle et rollback.
-J9 — Décider GO pilote limité ou maintien NO-GO.
+J6 — Qualifier le solde Wave CI et l’IP payout FeexPay avant tout nouveau payout.
+J7 — Exécuter la matrice payout Sandbox après qualification du fournisseur.
+J8 — Qualifier Dependabot et produire le rapport de sécurité.
+J9 — Rejouer build, lint, CI, bundle et rollback.
+J10 — Décider GO pilote limité ou maintien NO-GO.
 ```
 
 Les jours sont des séquences de travail et non une promesse de durée. Une porte bloquée arrête la séquence suivante.
