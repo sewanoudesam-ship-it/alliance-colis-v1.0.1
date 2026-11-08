@@ -307,31 +307,33 @@ Deno.serve(async (request) => {
   }
 
   const quotedAt = new Date().toISOString();
-  const { data: savedRequest, error: updateError } = await service.from(
-    "delivery_requests",
-  ).update({
-    pickup_location_source: pickupSource,
-    pickup_accuracy_m: pickupAccuracy,
-    pickup_geocode_metadata: pickupGeocode,
-    delivery_location_source: deliverySource,
-    delivery_accuracy_m: deliveryAccuracy,
-    delivery_geocode_metadata: deliveryGeocode,
-    route_distance_km: distanceKm,
-    route_duration_seconds: seconds,
-    route_geometry: geometry,
-    route_provider: "mapbox",
-    route_calculated_at: quotedAt,
-    delivery_fee: fee,
-    quoted_at: quotedAt,
-    status: "quoted",
-    updated_at: quotedAt,
-  }).eq("id", deliveryRequest.id).in("status", ["draft", "quoted"]).select("id")
-    .maybeSingle();
-  if (updateError) {
-    return json({ error: "delivery_request_quote_persist_failed" }, 500);
-  }
-  if (!savedRequest) {
-    return json({ error: "delivery_request_state_changed" }, 409);
+  const resolutionIds = deliveryRequest.delivery_mode === "L2"
+    ? [pickupResolutionId as string, deliveryResolutionId]
+    : [deliveryResolutionId];
+  const { data: finalized, error: finalizeError } = await service.rpc(
+    "finalize_delivery_request_quote",
+    {
+      p_request_id: deliveryRequest.id,
+      p_resolution_ids: resolutionIds,
+      p_pickup_location_source: pickupSource,
+      p_pickup_accuracy_m: pickupAccuracy,
+      p_pickup_geocode_metadata: pickupGeocode,
+      p_delivery_location_source: deliverySource,
+      p_delivery_accuracy_m: deliveryAccuracy,
+      p_delivery_geocode_metadata: deliveryGeocode,
+      p_route_distance_km: distanceKm,
+      p_route_duration_seconds: seconds,
+      p_route_geometry: geometry,
+      p_route_provider: "mapbox",
+      p_delivery_fee: fee,
+      p_quoted_at: quotedAt,
+    },
+  );
+  if (finalizeError || finalized !== true) {
+    console.error("delivery_request_quote_finalize_failed", finalizeError?.message ?? "not_finalized");
+    return json({ error: finalizeError?.message === "delivery_location_resolution_not_consumable"
+      ? "delivery_location_resolution_consumption_failed"
+      : "delivery_request_quote_persist_failed" }, 409);
   }
 
   return json({

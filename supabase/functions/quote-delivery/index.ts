@@ -81,5 +81,13 @@ Deno.serve(async (request) => {
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const { data: quote, error: quoteError } = await service.from("delivery_quotes").insert({ user_id: auth.user.id, origin_warehouse_id: warehouse.id, delivery_latitude: lat, delivery_longitude: lng, delivery_accuracy_m: accuracy, delivery_location_source: source, delivery_geocode_metadata: geocode, route_distance_km: distanceKm, route_duration_seconds: seconds, delivery_fee: fee, provider: "mapbox", expires_at: expiresAt }).select("id,route_distance_km,route_duration_seconds,delivery_fee,expires_at").single();
   if (quoteError || !quote) return json({ error: "delivery_quote_persist_failed" }, 500);
+  const { data: consumedCount, error: consumeError } = await service.rpc("consume_location_resolutions", {
+    p_resolution_ids: [body.delivery_resolution_id],
+  });
+  if (consumeError || Number(consumedCount) !== 1) {
+    await service.from("delivery_quotes").delete().eq("id", quote.id);
+    console.error("delivery_location_resolution_consume_failed", consumeError?.message ?? "resolution_not_consumed");
+    return json({ error: "delivery_location_resolution_consumption_failed" }, 409);
+  }
   return json({ success: true, quote_id: quote.id, distance_km: quote.route_distance_km, duration_seconds: quote.route_duration_seconds, delivery_fee: quote.delivery_fee, expires_at: quote.expires_at, provider: "mapbox" });
 });

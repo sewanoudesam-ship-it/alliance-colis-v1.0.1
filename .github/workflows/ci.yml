@@ -56,6 +56,7 @@ jobs:
           supabase/functions/reject-kyc-and-notify/index.ts
           supabase/functions/reject-product-and-notify/index.ts
           supabase/functions/send-kyc-status-email/index.ts
+          supabase/functions/quote-delivery/index.ts
           supabase/functions/_shared/feexpay.ts
           supabase/functions/_shared/deliveryRequestGuards.ts
           supabase/functions/_shared/paidDeliveryFulfillment.ts
@@ -107,6 +108,7 @@ jobs:
         run: |
           set -euo pipefail
           # Keep gateway JWT verification enabled for customer quote and payment APIs.
+          supabase functions deploy quote-delivery --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy quote-delivery-request --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy feexpay-create-delivery-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
           # FeexPay webhooks authenticate through their own provider-token validation.
