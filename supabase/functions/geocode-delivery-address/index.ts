@@ -1,7 +1,9 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const DEFAULT_SEARCH_CENTER = { latitude: 5.36, longitude: -4.0 };
-const ALLOWED_TYPES = new Set(["address", "poi", "street", "neighborhood", "locality", "place"]);
+// Mapbox Geocoding v5 does not accept `street` in the `types` parameter.
+// Sending it makes the provider reject every search with HTTP 422.
+const ALLOWED_TYPES = new Set(["address", "poi", "neighborhood", "locality", "place"]);
 const BROAD_TYPES = new Set(["country", "region", "district", "postcode"]);
 const cors = {
   "Content-Type": "application/json",
