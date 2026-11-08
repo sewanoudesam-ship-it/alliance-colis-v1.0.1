@@ -97,3 +97,7 @@ La création d’une campagne produit d’abord une campagne unique en statut `d
 ## Notifications partenaires — lot R4
 
 L’activation serveur d’une campagne déclenche une notification in-app `system` ciblée vers les profils actifs portant le rôle `seller` ou `courier`. La notification utilise `reference_type = referral_campaign` et l’identifiant de la campagne pour assurer l’idempotence. Le système réutilise le realtime et le push Web déjà branchés sur la table `notifications`. Cette information n’ajoute aucune entrée de menu ni aucun accès au programme pour les vendeurs et coursiers, conformément au cloisonnement de la fonctionnalité.
+
+## Boucle actuelle — Mapbox et précision d’adresse
+
+Cette boucle est développée sur `feat/mapbox-precise-location`. Elle remplace les cartes Leaflet/OpenStreetMap par Mapbox GL JS, utilise Mapbox Geocoding côté serveur pour les villes, quartiers, rues, pharmacies, hôtels, ruelles et POI, refuse les résultats trop larges et ajoute une garde serveur de 3 km autour de l’entrepôt de référence du checkout marketplace. Les migrations GPS déjà appliquées dans Supabase seront réconciliées avant fusion, sans réapplication aveugle.

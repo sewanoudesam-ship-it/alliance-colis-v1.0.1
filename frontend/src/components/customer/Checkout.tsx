@@ -281,6 +281,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             </div>
           </div>
           {addressProximity && <DeliveryLocationMap
+            key={locationSource}
             latitude={addressProximity.latitude}
             longitude={addressProximity.longitude}
             disabled={processing}
@@ -292,6 +293,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
               setLocationConfirmed(false);
               setNotice("Point GPS déplacé. Vérifiez les coordonnées puis confirmez explicitement le lieu.");
             }}
+            onOutOfRange={() => setNotice("Le point sélectionné est en dehors de la zone de précision de 3 km. Déplacez le pin dans le cercle orange.")}
           />}
           <label className="ac-check ac-mb-8">
             <input type="checkbox" checked={locationConfirmed} onChange={(e) => setLocationConfirmed(e.target.checked)} disabled={processing} />

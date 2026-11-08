@@ -23,6 +23,20 @@ function isValidProximity(value: Proximity | undefined): value is Proximity {
     && !(value.latitude === 0 && value.longitude === 0);
 }
 
+function featureLabel(result: GeocodedAddress) {
+  if (result.category?.toLowerCase().includes("pharmacy")) return "Pharmacie";
+  if (result.category?.toLowerCase().includes("hotel")) return "Hôtel";
+  const labels: Record<string, string> = {
+    address: "Adresse précise",
+    poi: "Point de repère",
+    street: "Rue",
+    neighborhood: "Quartier",
+    locality: "Secteur",
+    place: "Ville / commune",
+  };
+  return result.feature_type ? labels[result.feature_type] ?? "Lieu" : "Lieu";
+}
+
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   let timer: number | undefined;
   const timeout = new Promise<T>((_, reject) => {
@@ -161,7 +175,7 @@ export default function AddressAutocompleteInput({
                 onClick={() => handleSelect(result)}
                 disabled={disabled}
               >
-        <span>{result.provider_title ?? result.place_name}</span>
+        <span>{result.provider_title ?? result.place_name} <small className="ac-badge ac-badge--neutral" style={{ marginLeft: 6 }}>{featureLabel(result)}</small></span>
         {result.provider_title && result.provider_title !== result.place_name && <small className="ac-help-text" style={{ display: "block" }}>{result.place_name}</small>}
         <small className="ac-help-text" style={{ display: "block" }}>
           {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}

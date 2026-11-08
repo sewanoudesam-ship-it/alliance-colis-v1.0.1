@@ -7,6 +7,14 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function validCoordinate(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
+function haversineKm(aLat: number, aLng: number, bLat: number, bLng: number) {
+  const radians = (value: number) => (value * Math.PI) / 180;
+  const dLat = radians(bLat - aLat);
+  const dLng = radians(bLng - aLng);
+  const a = Math.sin(dLat / 2) ** 2
+    + Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(dLng / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return json({ ok: true });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -33,6 +41,8 @@ Deno.serve(async (request) => {
   const originLat = Number(warehouse.latitude);
   const originLng = Number(warehouse.longitude);
   if (!validCoordinate(originLat, -90, 90) || !validCoordinate(originLng, -180, 180)) return json({ error: "active_warehouse_coordinates_invalid" }, 503);
+  const referenceDistanceKm = haversineKm(originLat, originLng, lat, lng);
+  if (referenceDistanceKm > 3) return json({ error: "delivery_location_outside_precision_radius", max_radius_km: 3, reference_distance_km: Math.round(referenceDistanceKm * 1000) / 1000 }, 422);
 
   const coordinates = `${originLng},${originLat};${lng},${lat}`;
   const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}?overview=false&steps=false&access_token=${encodeURIComponent(mapboxToken)}`;

@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
-import type { LatLngTuple } from "leaflet";
+import { useEffect, useState } from "react";
 import type { Delivery } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { calculateRemainingDeliveryRoute } from "../../services/deliveryService";
-import "leaflet/dist/leaflet.css";
+import MapboxRouteMap from "../shared/MapboxRouteMap";
 
 type Props = { delivery: Delivery };
 
@@ -22,29 +20,6 @@ type RouteState = {
   geometry: GeoJSON.Geometry;
   calculatedAt: string | undefined;
 };
-
-function geometryToPositions(geometry: GeoJSON.Geometry | undefined): LatLngTuple[] {
-  if (!geometry) return [];
-  if (geometry.type === "LineString") {
-    return geometry.coordinates
-      .filter((coordinate) => Array.isArray(coordinate) && coordinate.length >= 2)
-      .map(([longitude, latitude]) => [latitude, longitude] as LatLngTuple);
-  }
-  if (geometry.type === "MultiLineString") {
-    return geometry.coordinates.flat()
-      .filter((coordinate) => Array.isArray(coordinate) && coordinate.length >= 2)
-      .map(([longitude, latitude]) => [latitude, longitude] as LatLngTuple);
-  }
-  return [];
-}
-
-function FitRoute({ positions }: { positions: LatLngTuple[] }) {
-  const map = useMap();
-  useEffect(() => {
-    if (positions.length > 1) map.fitBounds(positions, { padding: [24, 24] });
-  }, [map, positions]);
-  return null;
-}
 
 function formatRemainingDistance(distanceMeters: number) {
   return distanceMeters >= 1000 ? `${(distanceMeters / 1000).toFixed(1)} km` : `${Math.round(distanceMeters)} m`;
@@ -125,10 +100,7 @@ export default function LiveTracking({ delivery: initial }: Props) {
     };
   }, [initial.id, initial.courier_id, delivery.status]);
 
-  const mapPosition: LatLngTuple | null = position ? [position.latitude, position.longitude] : null;
-  const routePositions = useMemo(() => geometryToPositions(route?.geometry), [route?.geometry]);
-
-  if (!position || !mapPosition) {
+  if (!position) {
     return (
       <div className="ac-card ac-card--pad ac-text-center">
         <div style={{ fontSize: 28, marginBottom: 6 }}>📡</div>
@@ -149,18 +121,11 @@ export default function LiveTracking({ delivery: initial }: Props) {
           {route?.calculatedAt && <p className="ac-help-text">Dernier calcul : {new Date(route.calculatedAt).toLocaleTimeString()}</p>}
         </div>
       )}
-      <div className="ac-card" style={{ overflow: "hidden", height: 320 }}>
-        <MapContainer center={mapPosition} zoom={14} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
-          <TileLayer
-            attribution="&copy; OpenStreetMap contributors"
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          <Marker position={mapPosition}>
-            <Popup>Votre coursier est ici</Popup>
-          </Marker>
-          {routePositions.length > 1 && <><Polyline positions={routePositions} pathOptions={{ color: "#1f6feb", weight: 5 }} /><FitRoute positions={routePositions} /></>}
-        </MapContainer>
-      </div>
+      <MapboxRouteMap
+        courier={{ latitude: position.latitude, longitude: position.longitude, label: "Votre coursier est ici", color: "#1f6feb" }}
+        geometry={route?.geometry}
+        height={320}
+      />
     </div>
   );
 }

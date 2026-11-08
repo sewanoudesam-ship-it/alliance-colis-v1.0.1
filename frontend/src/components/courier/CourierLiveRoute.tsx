@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
-import type { LatLngTuple } from "leaflet";
+import { useEffect, useState } from "react";
 import type { Delivery } from "../../types";
 import { calculateRemainingDeliveryRoute, getCourierDelivery, getCourierLivePosition } from "../../services/deliveryService";
 import { supabase } from "../../lib/supabase";
-import "leaflet/dist/leaflet.css";
+import MapboxRouteMap from "../shared/MapboxRouteMap";
 
 type Props = { delivery: Delivery };
 type Destination = {
@@ -14,25 +12,6 @@ type Destination = {
   address?: string | null;
 };
 type Instruction = { instruction: string; distanceMeters: number | null };
-
-function positions(geometry: GeoJSON.Geometry | null | undefined): LatLngTuple[] {
-  if (!geometry) return [];
-  const lines = geometry.type === "LineString"
-    ? [geometry.coordinates]
-    : geometry.type === "MultiLineString"
-    ? geometry.coordinates
-    : [];
-  return lines.flat().filter((point) => point.length >= 2)
-    .map(([lng, lat]) => [lat, lng] as LatLngTuple);
-}
-
-function FitRoute({ route }: { route: LatLngTuple[] }) {
-  const map = useMap();
-  useEffect(() => {
-    if (route.length > 1) map.fitBounds(route, { padding: [28, 28], maxZoom: 16 });
-  }, [map, route]);
-  return null;
-}
 
 function distance(value: number) {
   return value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${Math.round(value)} m`;
@@ -64,23 +43,19 @@ function googleNavigationUrl(destination: Destination | null, address: string) {
 
 export default function CourierLiveRoute({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState(initial);
-  const [courierPosition, setCourierPosition] = useState<LatLngTuple | null>(null);
+  const [courierPosition, setCourierPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
   const [instructions, setInstructions] = useState<Instruction[]>([]);
-  const liveRoute = useMemo(
-    () => positions(delivery.remaining_route_geometry),
-    [delivery.remaining_route_geometry],
-  );
   const targetKind = destination?.kind ?? (delivery.status === "accepted" ? "pickup" : "delivery");
   const targetTitle = targetKind === "pickup" ? "point de collecte" : "destination du client";
   const targetPhrase = targetKind === "pickup" ? "le point de collecte" : "la destination du client";
   const targetAddress = destination?.address || (targetKind === "pickup" ? delivery.pickup_address : delivery.delivery_address);
   const navigationUrl = googleNavigationUrl(destination, targetAddress);
-  const destinationPosition: LatLngTuple | null = destination
-    ? [destination.latitude, destination.longitude]
+  const destinationPosition = destination
+    ? { latitude: destination.latitude, longitude: destination.longitude }
     : null;
 
   useEffect(() => {
@@ -96,7 +71,7 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         setDelivery(fresh);
         if (fresh.courier_id) {
           const position = await getCourierLivePosition(fresh.courier_id);
-          if (!stopped && position) setCourierPosition([position.latitude, position.longitude]);
+          if (!stopped && position) setCourierPosition({ latitude: position.latitude, longitude: position.longitude });
         }
         if (!["accepted", "picked_up", "in_progress"].includes(fresh.status)) return;
 
@@ -219,13 +194,11 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       {routeError && <p className="ac-alert ac-alert--info ac-mt-8" role="alert">{routeError}</p>}
       <p className="ac-text-sm ac-mt-8">L’ETA est une estimation routière. Gardez le GPS activé et cette page au premier plan pour des mises à jour régulières.</p>
     </div>
-    <div className="ac-card" style={{ overflow: "hidden", height: 340 }}>
-      <MapContainer center={courierPosition} zoom={14} style={{ height: "100%", width: "100%" }} scrollWheelZoom={false}>
-        <TileLayer attribution="&copy; OpenStreetMap contributors" url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-        <Marker position={courierPosition}><Popup>Votre position GPS en direct</Popup></Marker>
-        {destinationPosition && <Marker position={destinationPosition}><Popup>{targetKind === "pickup" ? "Point de collecte enregistré pour cette mission" : "Destination enregistrée pour cette mission"}</Popup></Marker>}
-        {liveRoute.length > 1 && <><Polyline positions={liveRoute} pathOptions={{ color: "#E4590F", weight: 5 }} /><FitRoute route={liveRoute} /></>}
-      </MapContainer>
-    </div>
+    <MapboxRouteMap
+      courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: "Votre position GPS en direct", color: "#1f6feb" }}
+      destination={destinationPosition ? { ...destinationPosition, label: targetKind === "pickup" ? "Point de collecte enregistré" : "Destination enregistrée", color: "#dc2626" } : null}
+      geometry={delivery.remaining_route_geometry}
+      height={340}
+    />
   </div>;
 }
