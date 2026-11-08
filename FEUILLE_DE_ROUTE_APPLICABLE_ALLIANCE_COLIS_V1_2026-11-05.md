@@ -655,3 +655,16 @@ Le chantier cartographique ciblé est techniquement clôturé et publié sur `ma
 - le bundle public contient le token `pk...` attendu, aucun token `sk...` et aucun secret Supabase.
 
 Cette clôture ne modifie pas les portes financières : le statut Live reste **NO-GO** jusqu’à la recette Sandbox complète, au rapprochement payout documenté, à la recette terrain Android et aux signatures prévues en section 18.5.
+
+
+## 20. Incident recherche d’adresse — diagnostic et correction — 8 novembre 2026
+
+Le test Android sur le parcours « Course » a confirmé une erreur de recherche pour `Yopougon AZITO`. L’analyse des logs Supabase a montré plusieurs appels authentifiés vers `geocode-delivery-address` en HTTP 502, sur la version 27, sans création de `location_resolutions` dans la base pendant la fenêtre observée.
+
+La cause racine était dans la requête Mapbox générée par l’Edge Function : elle envoyait `street` dans le paramètre `types`. Mapbox Geocoding v5 refuse ce type et répond HTTP 422 avec le message `Type "street" is not a known type`. Notre fonction convertissait ensuite cette réponse fournisseur en HTTP 502, ce qui produisait dans l’application le message générique « La recherche d’adresse Mapbox est temporairement indisponible ».
+
+La correction consiste à limiter les types envoyés à Mapbox à `address`, `poi`, `neighborhood`, `locality` et `place`. L’appel corrigé avec `Yopougon AZITO` répond HTTP 200 et renvoie un résultat `locality`. L’Edge Function `geocode-delivery-address` a été redéployée en version 28, puis le correctif a été versionné sur `master` au commit `b6e952aa845249e7d8a55203cc935e68f26aae22`.
+
+La recherche est donc corrigée côté Supabase et Mapbox. Après actualisation complète de l’application, une nouvelle recherche doit créer les résolutions de localisation liées à l’utilisateur dans `location_resolutions`. Si un échec persiste, la prochaine preuve à contrôler est l’apparition de cette résolution et du statut HTTP exact dans les logs, sans relancer ni contourner les contrôles serveur.
+
+Cette correction technique ne modifie pas le **NO-GO financier** : la recette Sandbox complète, le payout, la recette terrain Android et les signatures de mise en production restent obligatoires.
