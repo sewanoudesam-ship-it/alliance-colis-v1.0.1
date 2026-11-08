@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 
-const MAX_RADIUS_KM = 3;
+const VISUAL_RADIUS_KM = 3;
 const EARTH_RADIUS_KM = 6371;
 
 type Props = {
@@ -12,17 +12,7 @@ type Props = {
   referenceLongitude?: number;
   disabled?: boolean;
   onChange: (latitude: number, longitude: number) => void;
-  onOutOfRange?: () => void;
 };
-
-function distanceKm(aLat: number, aLng: number, bLat: number, bLng: number) {
-  const radians = (value: number) => (value * Math.PI) / 180;
-  const dLat = radians(bLat - aLat);
-  const dLng = radians(bLng - aLng);
-  const a = Math.sin(dLat / 2) ** 2
-    + Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(dLng / 2) ** 2;
-  return EARTH_RADIUS_KM * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
-}
 
 function circleCoordinates(latitude: number, longitude: number, radiusKm: number) {
   const coordinates: number[][] = [];
@@ -64,7 +54,6 @@ export default function MapboxLocationMap({
   referenceLongitude,
   disabled = false,
   onChange,
-  onOutOfRange,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
@@ -73,20 +62,16 @@ export default function MapboxLocationMap({
     latitude: referenceLatitude ?? latitude,
     longitude: referenceLongitude ?? longitude,
   });
-  const acceptedPointRef = useRef({ latitude, longitude });
   const onChangeRef = useRef(onChange);
-  const onOutOfRangeRef = useRef(onOutOfRange);
   const disabledRef = useRef(disabled);
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
-  useEffect(() => { onOutOfRangeRef.current = onOutOfRange; }, [onOutOfRange]);
   useEffect(() => { disabledRef.current = disabled; }, [disabled]);
 
   useEffect(() => {
     if (referenceLatitude !== undefined && referenceLongitude !== undefined) {
       referenceRef.current = { latitude: referenceLatitude, longitude: referenceLongitude };
     }
-    acceptedPointRef.current = { latitude, longitude };
-  }, [latitude, longitude, referenceLatitude, referenceLongitude]);
+  }, [referenceLatitude, referenceLongitude]);
 
   useEffect(() => {
     const token = import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN?.trim();
@@ -107,7 +92,7 @@ export default function MapboxLocationMap({
     const circleId = "alliance-delivery-radius";
     const sourceData = {
       type: "Feature" as const,
-      geometry: { type: "Polygon" as const, coordinates: [circleCoordinates(referenceRef.current.latitude, referenceRef.current.longitude, MAX_RADIUS_KM)] },
+      geometry: { type: "Polygon" as const, coordinates: [circleCoordinates(referenceRef.current.latitude, referenceRef.current.longitude, VISUAL_RADIUS_KM)] },
       properties: {},
     };
     map.on("load", () => {
@@ -116,19 +101,11 @@ export default function MapboxLocationMap({
       map.addLayer({ id: `${circleId}-fill`, type: "fill", source: circleId, paint: { "fill-color": "#f97316", "fill-opacity": 0.08 } });
       map.addLayer({ id: `${circleId}-line`, type: "line", source: circleId, paint: { "line-color": "#f97316", "line-width": 2, "line-dasharray": [2, 2] } });
     });
-    const acceptPoint = (next: mapboxgl.LngLat) => {
-      if (disabledRef.current) return;
-      const reference = referenceRef.current;
-      if (distanceKm(reference.latitude, reference.longitude, next.lat, next.lng) > MAX_RADIUS_KM) {
-        marker.setLngLat([acceptedPointRef.current.longitude, acceptedPointRef.current.latitude]);
-        onOutOfRangeRef.current?.();
-        return;
-      }
-      acceptedPointRef.current = { latitude: next.lat, longitude: next.lng };
-      onChangeRef.current(next.lat, next.lng);
+    const selectPoint = (next: mapboxgl.LngLat) => {
+      if (!disabledRef.current) onChangeRef.current(next.lat, next.lng);
     };
-    marker.on("dragend", () => acceptPoint(marker.getLngLat()));
-    map.on("click", (event) => acceptPoint(event.lngLat));
+    marker.on("dragend", () => selectPoint(marker.getLngLat()));
+    map.on("click", (event) => selectPoint(event.lngLat));
     return () => {
       marker.remove();
       markerRef.current = null;
@@ -150,7 +127,7 @@ export default function MapboxLocationMap({
     if (source) {
       source.setData({
         type: "Feature",
-        geometry: { type: "Polygon", coordinates: [circleCoordinates(referenceLatitude ?? latitude, referenceLongitude ?? longitude, MAX_RADIUS_KM)] },
+        geometry: { type: "Polygon", coordinates: [circleCoordinates(referenceLatitude ?? latitude, referenceLongitude ?? longitude, VISUAL_RADIUS_KM)] },
         properties: {},
       });
     }
@@ -159,7 +136,7 @@ export default function MapboxLocationMap({
   const hasToken = Boolean(import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN?.trim());
   return (
     <section className="ac-mt-8" aria-label="Carte Mapbox de confirmation du point GPS">
-      <p className="ac-help-text">Carte Mapbox · marqueur rouge · zone de précision maximale : 3 km.</p>
+      <p className="ac-help-text">Carte Mapbox · marqueur rouge · cercle de repérage de 3 km. La distance finale est calculée séparément par le routage.</p>
       {!hasToken && <div className="ac-alert ac-alert--danger" role="alert">La carte Mapbox n’est pas configurée pour cet environnement. Le point GPS reste soumis à la validation serveur.</div>}
       <div ref={containerRef} className="ac-card" style={{ overflow: "hidden", height: 280 }} />
     </section>

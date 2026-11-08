@@ -189,14 +189,9 @@ export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongi
   });
   if (error) {
     console.error("quoteDeliveryRoute:", error.message);
-    const details = await readGeocodeError(error);
-    if (details.error === "delivery_location_outside_precision_radius") {
-      return { success: false, error: "Cette adresse est au-delà de la zone de livraison précise de 3 km autour du point de référence." };
-    }
     return { success: false, error: error.message };
   }
   if (!data?.success) {
-    if (data?.error === "delivery_location_outside_precision_radius") return { success: false, error: "Cette adresse est au-delà de la zone de livraison précise de 3 km autour du point de référence." };
     return { success: false, error: data?.error ?? "Le devis de livraison est indisponible." };
   }
   return { success: true, quoteId: data.quote_id, distanceKm: Number(data.distance_km), durationSeconds: Number(data.duration_seconds), deliveryFee: Number(data.delivery_fee) };
