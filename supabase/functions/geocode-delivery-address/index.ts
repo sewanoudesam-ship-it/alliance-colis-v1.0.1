@@ -21,6 +21,7 @@ type HereItem = {
 
 type SearchResponse = { items?: HereItem[] };
 type SearchMethod = "here_autocomplete" | "here_discover";
+type LocationPurpose = "customer_delivery" | "pickup" | "dropoff";
 
 const HIGH_PRECISION_TYPES = new Set(["houseNumber", "address", "intersection", "point", "place"]);
 const MEDIUM_PRECISION_TYPES = new Set(["street", "neighborhood", "locality"]);
@@ -82,6 +83,7 @@ function mapItems(items: HereItem[], query: string, searchMethod: SearchMethod) 
       match_confidence: classification.confidence,
       match_reason: classification.reason,
       search_method: searchMethod,
+      resolution_id: null as string | null,
     }];
   });
 }
@@ -107,7 +109,7 @@ Deno.serve(async (req: Request) => {
   const auth = await supabase.auth.getUser(bearer);
   if (auth.error || !auth.data.user) return reply({ error: "unauthorized" }, 401);
 
-  let body: { query?: unknown; proximity?: { latitude?: unknown; longitude?: unknown } };
+  let body: { query?: unknown; purpose?: unknown; proximity?: { latitude?: unknown; longitude?: unknown } };
   try {
     body = await req.json();
   } catch {
@@ -116,6 +118,9 @@ Deno.serve(async (req: Request) => {
 
   const query = typeof body.query === "string" ? normalizeQuery(body.query) : "";
   if (query.length < 3 || query.length > 180) return reply({ error: "address_query_invalid" }, 400);
+  const purpose: LocationPurpose = body.purpose === "pickup" || body.purpose === "dropoff"
+    ? body.purpose
+    : "customer_delivery";
 
   const key = Deno.env.get("HERE_API_KEY")?.trim();
   if (!key) return reply({ error: "here_not_configured" }, 503);
@@ -170,6 +175,45 @@ Deno.serve(async (req: Request) => {
   }
   const sortedResults = sortResults([...uniqueResults.values()]).slice(0, 10);
   const hasConfidentMatch = sortedResults.some((result) => result.match_confidence === "high");
+
+  if (sortedResults.length > 0) {
+    const { data: resolutions, error: resolutionError } = await supabase
+      .from("location_resolutions")
+      .insert(sortedResults.map((result) => ({
+        user_id: auth.data.user.id,
+        purpose,
+        source: "geocoded_address",
+        provider: "here",
+        provider_result_id: result.id,
+        query: providerQuery,
+        address_label: result.place_name,
+        latitude: result.latitude,
+        longitude: result.longitude,
+        accuracy_m: null,
+        confidence: result.match_confidence,
+        metadata: {
+          feature_type: result.feature_type,
+          relevance: result.relevance,
+          match_reason: result.match_reason,
+          search_method: result.search_method,
+        },
+        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      })))
+      .select("id,provider_result_id,latitude,longitude,place_holder:address_label");
+    if (resolutionError || !resolutions) {
+      console.error("location_resolution_persist_failed", resolutionError?.message ?? "empty_response");
+      return reply({ error: "location_resolution_persist_failed" }, 503);
+    }
+    const resolutionByKey = new Map<string, string>();
+    for (const resolution of resolutions) {
+      const key = resolution.provider_result_id ?? `${Number(resolution.latitude).toFixed(6)}:${Number(resolution.longitude).toFixed(6)}:${resolution.place_holder}`;
+      resolutionByKey.set(key, resolution.id);
+    }
+    for (const result of sortedResults) {
+      const key = result.id ?? `${result.latitude.toFixed(6)}:${result.longitude.toFixed(6)}:${result.place_name}`;
+      result.resolution_id = resolutionByKey.get(key) ?? null;
+    }
+  }
 
   console.log("here_geocode_completed", {
     resultCount: sortedResults.length,

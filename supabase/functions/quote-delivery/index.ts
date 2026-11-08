@@ -7,9 +7,6 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 function validCoordinate(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
 }
-function validSource(value: unknown): value is "gps" | "manual_confirmation" | "geocoded_address" {
-  return value === "gps" || value === "manual_confirmation" || value === "geocoded_address";
-}
 function safeGeocode(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const input = value as Record<string, unknown>;
@@ -37,18 +34,24 @@ Deno.serve(async (request) => {
   if (!auth.user) return json({ error: "unauthorized" }, 401);
   const mapboxToken = Deno.env.get("MAPBOX_ACCESS_TOKEN")?.trim();
   if (!mapboxToken) return json({ error: "routing_not_configured" }, 503);
-  let body: { delivery_latitude?: unknown; delivery_longitude?: unknown; delivery_accuracy_m?: unknown; delivery_location_source?: unknown; delivery_geocode?: unknown };
+  let body: { delivery_resolution_id?: unknown };
   try { body = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
-  const lat = body.delivery_latitude;
-  const lng = body.delivery_longitude;
-  const accuracy = body.delivery_accuracy_m === null || body.delivery_accuracy_m === undefined ? null : Number(body.delivery_accuracy_m);
-  const source = body.delivery_location_source ?? "gps";
-  const geocode = safeGeocode(body.delivery_geocode);
+  if (typeof body.delivery_resolution_id !== "string") return json({ error: "delivery_location_resolution_required" }, 422);
+  const { data: resolution, error: resolutionError } = await service.from("location_resolutions")
+    .select("id,purpose,source,provider,provider_result_id,latitude,longitude,accuracy_m,confidence,metadata,confirmed_latitude,confirmed_longitude,confirmed_at,consumed_at,expires_at")
+    .eq("id", body.delivery_resolution_id)
+    .eq("user_id", auth.user.id)
+    .eq("purpose", "customer_delivery")
+    .maybeSingle();
+  if (resolutionError) return json({ error: "delivery_location_resolution_lookup_failed" }, 500);
+  if (!resolution) return json({ error: "delivery_location_resolution_not_found" }, 404);
+  if (!resolution.confirmed_at || resolution.consumed_at || new Date(resolution.expires_at).getTime() <= Date.now()) return json({ error: "delivery_location_resolution_not_confirmed" }, 409);
+  const lat = Number(resolution.confirmed_latitude);
+  const lng = Number(resolution.confirmed_longitude);
+  const accuracy = resolution.accuracy_m === null ? null : Number(resolution.accuracy_m);
+  const source = resolution.source === "gps" ? "gps" : resolution.source === "geocoded_address" ? "geocoded_address" : "manual_confirmation";
+  const geocode = resolution.source === "geocoded_address" ? safeGeocode({ provider: resolution.provider, result_id: resolution.provider_result_id, match_confidence: resolution.confidence, ...(resolution.metadata ?? {}) }) : null;
   if (!validCoordinate(lat, -90, 90) || !validCoordinate(lng, -180, 180) || (lat === 0 && lng === 0)) return json({ error: "invalid_delivery_coordinates" }, 422);
-  if (!validSource(source)) return json({ error: "invalid_delivery_location_source" }, 422);
-  if (accuracy !== null && (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 10000)) return json({ error: "invalid_delivery_accuracy" }, 422);
-  if (source === "gps" && (accuracy === null || accuracy > 1000)) return json({ error: "delivery_gps_accuracy_insufficient" }, 422);
-  if (source === "geocoded_address" && geocode && ["low", "medium"].includes(String(geocode.match_confidence))) return json({ error: "delivery_location_manual_confirmation_required" }, 422);
 
   const [{ data: warehouse, error: warehouseError }, { data: rate, error: rateError }] = await Promise.all([
     service.from("warehouses").select("id,latitude,longitude").eq("active", true).not("latitude", "is", null).not("longitude", "is", null).order("created_at", { ascending: true }).limit(1).maybeSingle(),

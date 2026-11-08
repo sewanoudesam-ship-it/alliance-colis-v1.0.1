@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { cancelUnpaidOrder, checkoutCart, quoteDeliveryRoute, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
+import { cancelUnpaidOrder, checkoutCart, confirmLocation, quoteDeliveryRoute, resolveLocation, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { clearCart } from "../../services/cartService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
@@ -30,6 +30,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [locationSource, setLocationSource] = useState<"gps" | "manual_confirmation" | "geocoded_address">("gps");
   const [geocodeMetadata, setGeocodeMetadata] = useState<GeocodedAddress | null>(null);
   const [locationConfirmed, setLocationConfirmed] = useState(false);
+  const [resolutionId, setResolutionId] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
@@ -54,19 +55,30 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 			const nextLongitude = position.coords.longitude;
 			setLatitude(nextLatitude.toFixed(7));
 			setLongitude(nextLongitude.toFixed(7));
-				setAccuracyM(Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null);
-				setLocationSource("gps");
-				setGeocodeMetadata(null);
-				setLocationConfirmed(false);
-			setNotice("Position GPS récupérée. Identification du lieu en cours…");
-			const reverseGeocode = await reverseGeocodeDeliveryLocation(nextLatitude, nextLongitude);
-			if (reverseGeocode.success && reverseGeocode.address) {
-				setAddress(reverseGeocode.address);
-				setNotice("Position calibrée. L’adresse détectée a été ajoutée ; vérifiez-la puis confirmez le point GPS.");
-			} else {
-				setNotice("Position GPS récupérée, mais le nom du lieu n’a pas pu être déterminé. Ajoutez ou vérifiez l’adresse manuellement.");
-			}
-			setLocating(false);
+					setAccuracyM(Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null);
+					setLocationSource("gps");
+					setGeocodeMetadata(null);
+					setLocationConfirmed(false);
+					setResolutionId(null);
+				setNotice("Position GPS récupérée. Identification du lieu en cours…");
+				const reverseGeocode = await reverseGeocodeDeliveryLocation(nextLatitude, nextLongitude);
+				if (reverseGeocode.success && reverseGeocode.address) {
+					setAddress(reverseGeocode.address);
+					setNotice("Position calibrée. L’adresse détectée a été ajoutée ; vérifiez-la puis confirmez le point GPS.");
+				} else {
+					setNotice("Position GPS récupérée, mais le nom du lieu n’a pas pu être déterminé. Ajoutez ou vérifiez l’adresse manuellement.");
+				}
+				const resolution = await resolveLocation({
+					purpose: "customer_delivery",
+					source: "gps",
+					latitude: nextLatitude,
+					longitude: nextLongitude,
+					accuracyM: Number.isFinite(position.coords.accuracy) ? Math.round(position.coords.accuracy) : null,
+					addressLabel: reverseGeocode.address,
+				});
+				if (resolution.success) setResolutionId(resolution.resolutionId ?? null);
+				else setError(resolution.error ?? "La position GPS n’a pas pu être sécurisée côté serveur.");
+				setLocating(false);
 		},
       () => {
         setLocating(false);
@@ -84,6 +96,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setLocationSource("manual_confirmation");
     setGeocodeMetadata(null);
     setLocationConfirmed(false);
+    setResolutionId(null);
     setNotice(null);
   }
 
@@ -94,6 +107,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setAccuracyM(null);
     setLocationSource("geocoded_address");
     setGeocodeMetadata(result);
+    setResolutionId(result.resolution_id ?? null);
     setLocationConfirmed(false);
     setNotice("Repère sélectionné. Vérifiez le lieu indiqué, puis confirmez-le.");
   }
@@ -134,7 +148,11 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setError(null);
     setNotice(null);
     try {
-      const routeQuote = await quoteDeliveryRoute(Number(latitude), Number(longitude), locationSource, geocodeMetadata ? {
+      if (!resolutionId) {
+        setError("Confirmez le point GPS sur la carte pour obtenir une résolution serveur.");
+        return;
+      }
+      const routeQuote = await quoteDeliveryRoute(resolutionId, Number(latitude), Number(longitude), locationSource, geocodeMetadata ? {
         provider: "here",
         result_id: geocodeMetadata.id,
         feature_type: geocodeMetadata.feature_type,
@@ -296,17 +314,19 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             latitude={addressProximity.latitude}
             longitude={addressProximity.longitude}
             disabled={processing}
-              onChange={(nextLatitude, nextLongitude) => {
+              onChange={(nextLatitude, nextLongitude, metadata) => {
               setLatitude(nextLatitude.toFixed(7));
               setLongitude(nextLongitude.toFixed(7));
               setAccuracyM(null);
               setLocationSource("manual_confirmation");
-              setLocationConfirmed(false);
-              setNotice("Point GPS déplacé. Vérifiez les coordonnées puis confirmez explicitement le lieu.");
+              setLocationConfirmed(Boolean(metadata?.resolutionId));
+              setResolutionId(metadata?.resolutionId ?? null);
+              if (metadata?.address) setAddress(metadata.address);
+              setNotice("Point GPS confirmé par le serveur. Adresse inverse mise à jour.");
               }}
           />}
           <label className="ac-check ac-mb-8">
-            <input type="checkbox" checked={locationConfirmed} onChange={(e) => { setLocationConfirmed(e.target.checked); if (e.target.checked && locationSource === "geocoded_address") setLocationSource("manual_confirmation"); }} disabled={processing} />
+            <input type="checkbox" checked={locationConfirmed} onChange={(e) => { void (async () => { if (!e.target.checked) { setLocationConfirmed(false); return; } if (!resolutionId) { setError("Sélectionnez un résultat cartographique ou déplacez le pin pour obtenir une preuve serveur."); return; } const confirmed = await confirmLocation({ resolutionId, method: "exact_match" }); if (!confirmed.success) { setError(confirmed.error ?? "Le serveur a refusé la confirmation du point GPS."); return; } setLocationConfirmed(true); if (locationSource === "geocoded_address") setLocationSource("manual_confirmation"); })(); }} disabled={processing} />
             <span>Je confirme que ce point GPS correspond au lieu exact de livraison{accuracyM != null ? ` (précision estimée : ${accuracyM} m)` : ""}.</span>
           </label>
           <div className="ac-alert ac-alert--info">Les frais de livraison et le montant total vous seront présentés avant le paiement.</div>

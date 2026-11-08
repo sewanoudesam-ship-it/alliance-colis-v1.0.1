@@ -45,9 +45,11 @@ export async function setDeliveryRequestPayerPhone(requestId: string, payerPhone
   return { success: true };
 }
 
-export async function quoteDeliveryRequest(requestId: string, metadata?: { pickupLocationSource?: "gps" | "manual_confirmation" | "geocoded_address"; pickupAccuracyM?: number | null; pickupGeocode?: GeocodeMetadata | null; deliveryLocationSource?: "gps" | "manual_confirmation" | "geocoded_address"; deliveryAccuracyM?: number | null; deliveryGeocode?: GeocodeMetadata | null }): Promise<{ success: boolean; distanceKm?: number; durationSeconds?: number; deliveryFee?: number; error?: string }> {
+export async function quoteDeliveryRequest(requestId: string, metadata?: { pickupResolutionId?: string | null; deliveryResolutionId?: string | null; pickupLocationSource?: "gps" | "manual_confirmation" | "geocoded_address"; pickupAccuracyM?: number | null; pickupGeocode?: GeocodeMetadata | null; deliveryLocationSource?: "gps" | "manual_confirmation" | "geocoded_address"; deliveryAccuracyM?: number | null; deliveryGeocode?: GeocodeMetadata | null }): Promise<{ success: boolean; distanceKm?: number; durationSeconds?: number; deliveryFee?: number; error?: string }> {
   const { data, error } = await supabase.functions.invoke("quote-delivery-request", { body: {
     delivery_request_id: requestId,
+    pickup_resolution_id: metadata?.pickupResolutionId ?? null,
+    delivery_resolution_id: metadata?.deliveryResolutionId ?? null,
     pickup_location_source: metadata?.pickupLocationSource,
     pickup_accuracy_m: Number.isFinite(metadata?.pickupAccuracyM) ? metadata?.pickupAccuracyM : null,
     pickup_geocode: metadata?.pickupGeocode ?? null,

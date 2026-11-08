@@ -9,6 +9,7 @@ type Props = {
   placeholder?: string;
   disabled?: boolean;
   proximity?: { latitude: number; longitude: number };
+  purpose?: "customer_delivery" | "pickup" | "dropoff";
 };
 
 const MIN_QUERY_LENGTH = 3;
@@ -41,6 +42,7 @@ export default function AddressAutocompleteInput({
   placeholder,
   disabled = false,
   proximity,
+  purpose = "customer_delivery",
 }: Props) {
   const inputId = useId();
   const listId = `${inputId}-suggestions`;
@@ -77,7 +79,7 @@ export default function AddressAutocompleteInput({
       setError(null);
       setWarning(null);
       setSearchedQuery(query);
-      void withTimeout(geocodeDeliveryAddress(query, lastProximity.current), REQUEST_TIMEOUT_MS).then((response) => {
+      void withTimeout(geocodeDeliveryAddress(query, lastProximity.current, purpose), REQUEST_TIMEOUT_MS).then((response) => {
         if (requestSequence.current !== sequence) return;
         setResults(response.success ? response.results : []);
         setError(response.success ? null : response.error ?? "La recherche de lieu est indisponible.");
@@ -98,7 +100,7 @@ export default function AddressAutocompleteInput({
       window.clearTimeout(timer);
       if (requestSequence.current === sequence) requestSequence.current += 1;
     };
-  }, [query, proximityLatitude, proximityLongitude]);
+  }, [query, proximityLatitude, proximityLongitude, purpose]);
 
   function handleChange(nextValue: string) {
     requestSequence.current += 1;
