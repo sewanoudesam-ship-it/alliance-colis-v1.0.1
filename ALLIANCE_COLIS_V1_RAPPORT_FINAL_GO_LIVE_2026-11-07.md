@@ -1,10 +1,10 @@
 # Alliance Colis V1 — Rapport final complet de validation GO pour Live
 
-**Date de contrôle :** 7 novembre 2026, UTC 20:57  
-**Projet Supabase contrôlé :** `cyhegnomrlzdbeepfnia`  
-**Branche contrôlée :** `master`  
-**Commit final contrôlé :** `9f8bf9d119b0f61c2ec2e9af3573e56cade94ec8`  
-**Environnement base de données :** Sandbox Supabase  
+**Date de contrôle :** 7 novembre 2026, UTC 20:57
+**Projet Supabase contrôlé :** `cyhegnomrlzdbeepfnia`
+**Branche contrôlée :** `master`
+**Commit final contrôlé :** `9f8bf9d119b0f61c2ec2e9af3573e56cade94ec8`
+**Environnement base de données :** Sandbox Supabase
 **Méthode :** audit des sources, validation CI, re-audit Supabase en lecture seule, contrôle HTTP du domaine public et classement strict des preuves.
 
 ---
@@ -64,10 +64,10 @@ Aucune clé API, secret FeexPay, token Mapbox ou donnée personnelle n’a été
 
 ### CI GitHub Actions
 
-Workflow contrôlé : `Frontend CI`  
-Run contrôlé : `42413095032`  
-Commit : `9f8bf9d119b0f61c2ec2e9af3573e56cade94ec8`  
-Conclusion : **success**  
+Workflow contrôlé : `Frontend CI`
+Run contrôlé : `42413095032`
+Commit : `9f8bf9d119b0f61c2ec2e9af3573e56cade94ec8`
+Conclusion : **success**
 Mise à jour : `2026-11-07T20:53:08Z`
 
 Jobs validés :
@@ -172,8 +172,8 @@ Les scénarios suivants ne disposent pas tous d’une preuve de recette complèt
 
 ### Verdict financier
 
-**Payin Sandbox : GO contrôlé.**  
-**Payout Sandbox : partiellement validé.**  
+**Payin Sandbox : GO contrôlé.**
+**Payout Sandbox : partiellement validé.**
 **FeexPay Live : non validé.**
 
 Aucune activation Live ne doit être déclarée avant la vérification explicite des secrets Live, de l’URL fournisseur Live, de l’URL webhook Live et d’un test de faible montant approuvé selon la procédure interne.
@@ -197,7 +197,7 @@ Le contrôle public révèle que le frontend servi ne contient pas encore les ma
 
 ### Verdict
 
-**Architecture GPS/tarification : GO technique.**  
+**Architecture GPS/tarification : GO technique.**
 **Expérience publique GPS/tarification : non validée tant que le frontend public n’est pas réaligné.**
 
 ---
@@ -224,7 +224,7 @@ Une recette E2E indépendante doit encore être exécutée sur une commande de t
 
 ### Verdict
 
-**Cohérence des données actuelles : GO contrôlé.**  
+**Cohérence des données actuelles : GO contrôlé.**
 **Recette E2E commerciale indépendante : partielle.**
 
 ---
@@ -248,7 +248,7 @@ Une recette E2E indépendante doit encore être exécutée sur une commande de t
 
 ### Verdict
 
-**Wallet interne : GO technique contrôlé.**  
+**Wallet interne : GO technique contrôlé.**
 **Payout externe Live : non validé.**
 
 ---
@@ -293,7 +293,7 @@ Ces alertes sont importantes pour la robustesse et la montée en charge, mais el
 
 ### Verdict sécurité
 
-**Exposition anonyme critique contrôlée : GO.**  
+**Exposition anonyme critique contrôlée : GO.**
 **Durcissement complet de toutes les fonctions SECURITY DEFINER : amélioration continue requise.**
 
 ---
@@ -315,7 +315,7 @@ Ces alertes sont importantes pour la robustesse et la montée en charge, mais el
 
 ### Verdict
 
-**Architecture des rôles : GO technique.**  
+**Architecture des rôles : GO technique.**
 **Recette opérationnelle multi-comptes avant ouverture commerciale : obligatoire.**
 
 ---
@@ -337,7 +337,7 @@ Ces alertes sont importantes pour la robustesse et la montée en charge, mais el
 
 ### Verdict
 
-**Fonctionnel et financier dans le Sandbox : GO contrôlé.**  
+**Fonctionnel et financier dans le Sandbox : GO contrôlé.**
 **Ouverture commerciale du programme : conditionnée à une recette d’activation et de notification.**
 
 ---

@@ -19,6 +19,7 @@ export type GeocodedAddress = {
   distance_meters?: number | null;
   relevance: number | null;
   feature_type: string | null;
+  category?: string | null;
   matched_query?: string;
   match_confidence?: "high" | "medium" | "low";
   match_reason?: string;
@@ -47,6 +48,7 @@ type GeocodeCandidatePayload = {
   distance_meters?: unknown;
   relevance?: unknown;
   feature_type?: unknown;
+  category?: unknown;
   matched_query?: unknown;
   match_confidence?: unknown;
   match_reason?: unknown;
@@ -73,6 +75,7 @@ function parseGeocodeResults(value: unknown): GeocodedAddress[] {
       distance_meters: typeof candidate.distance_meters === "number" && Number.isFinite(candidate.distance_meters) ? candidate.distance_meters : null,
       relevance: typeof candidate.relevance === "number" && Number.isFinite(candidate.relevance) ? candidate.relevance : null,
       feature_type: typeof candidate.feature_type === "string" ? candidate.feature_type : null,
+      category: typeof candidate.category === "string" ? candidate.category : null,
       matched_query: typeof candidate.matched_query === "string" ? candidate.matched_query : undefined,
       match_confidence: candidate.match_confidence === "high" || candidate.match_confidence === "medium" || candidate.match_confidence === "low" ? candidate.match_confidence : undefined,
       match_reason: typeof candidate.match_reason === "string" ? candidate.match_reason : undefined,
@@ -95,6 +98,8 @@ function geocodeErrorMessage(code: unknown, fallback: string): string {
   const messages: Record<string, string> = {
     unauthorized: "Votre session a expiré. Reconnectez-vous avant de rechercher une adresse.",
     here_not_configured: "Le service de recherche d’adresse est temporairement indisponible. Contactez le support.",
+    mapbox_not_configured: "Le service cartographique Mapbox n’est pas configuré dans cet environnement.",
+    mapbox_search_unavailable: "La recherche d’adresse Mapbox est temporairement indisponible. Réessayez.",
     here_search_unavailable: "La recherche d’adresse est temporairement indisponible. Vérifiez votre connexion puis réessayez.",
     service_not_configured: "Le service de recherche d’adresse n’est pas configuré.",
     gemini_timeout: "La recherche prend trop de temps. Réessayez dans quelques secondes.",
@@ -279,7 +284,9 @@ export async function quoteDeliveryRoute(deliveryResolutionId: string): Promise<
     console.error("quoteDeliveryRoute:", error.message);
     return { success: false, error: error.message };
   }
-  if (!data?.success) return { success: false, error: data?.error ?? "Le devis de livraison est indisponible." };
+  if (!data?.success) {
+    return { success: false, error: data?.error ?? "Le devis de livraison est indisponible." };
+  }
   return { success: true, quoteId: data.quote_id, distanceKm: Number(data.distance_km), durationSeconds: Number(data.duration_seconds), deliveryFee: Number(data.delivery_fee) };
 }
 

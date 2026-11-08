@@ -1,11 +1,11 @@
 # Alliance Colis V1 — Rapport technique de test terrain
 
-**Version :** 1.0  
-**Date de préparation :** 8 novembre 2026  
-**Fenêtre cible :** semaine prochaine — dates exactes à confirmer avec les participants  
-**Périmètre :** L1 Marketplace, L2 course externe A → B, L3 boutique → client, GPS/HERE/Mapbox, paiements FeexPay, wallets, dispatch, suivi et administration  
-**Environnement actuellement documenté :** Supabase Sandbox `cyhegnomrlzdbeepfnia`  
-**Référence code :** `master`, après fusion de la PR #92 et déploiement CI réussi  
+**Version :** 1.0
+**Date de préparation :** 8 novembre 2026
+**Fenêtre cible :** semaine prochaine — dates exactes à confirmer avec les participants
+**Périmètre :** L1 Marketplace, L2 course externe A → B, L3 boutique → client, GPS/HERE/Mapbox, paiements FeexPay, wallets, dispatch, suivi et administration
+**Environnement actuellement documenté :** Supabase Sandbox `cyhegnomrlzdbeepfnia`
+**Référence code :** `master`, après fusion de la PR #92 et déploiement CI réussi
 
 ---
 

@@ -339,6 +339,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             </div>
           </div>
           {addressProximity && <DeliveryLocationMap
+            key={locationSource}
             latitude={addressProximity.latitude}
             longitude={addressProximity.longitude}
             disabled={processing}

@@ -93,3 +93,14 @@
 - [ ] Lorsqu’un administrateur active une campagne, une notification in-app est créée automatiquement pour chaque vendeur et coursier actif.
 - [ ] La notification réutilise le canal realtime et le push Web existants ; elle ne donne pas accès à une section de parrainage aux vendeurs/coursiers.
 - [ ] La notification est idempotente par utilisateur et campagne et ne doit pas être dupliquée lors d’une nouvelle tentative technique.
+
+## Boucle Mapbox — 8 novembre 2026
+
+- [ ] Remplacer les cartes Leaflet/OpenStreetMap par Mapbox GL JS.
+- [ ] Ajouter marqueur rouge, cercle 3 km et clamp tactile.
+- [ ] Remplacer HERE Discover par Mapbox Geocoding structuré.
+- [ ] Refuser les résultats d’adresse trop larges.
+- [ ] Ajouter la garde serveur 3 km au devis marketplace.
+- [ ] Ajouter la garde SQL à la consommation du devis.
+- [ ] Valider lint, type-check et build sous Node 24.
+- [ ] Réconcilier les migrations Supabase du 7–8 novembre avant fusion.

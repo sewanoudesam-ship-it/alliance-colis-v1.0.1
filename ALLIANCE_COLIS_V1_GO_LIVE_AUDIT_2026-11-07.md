@@ -1,8 +1,8 @@
 # Alliance Colis V1 — Rapport final de boucle GO Live
 
-**Date :** 7 novembre 2026  
-**Projet Supabase Sandbox audité :** `cyhegnomrlzdbeepfnia`  
-**Méthode :** audit → correction ciblée → re-audit  
+**Date :** 7 novembre 2026
+**Projet Supabase Sandbox audité :** `cyhegnomrlzdbeepfnia`
+**Méthode :** audit → correction ciblée → re-audit
 **Données financières :** aucune demande FeexPay, tentative payout ou écriture wallet modifiée.
 
 ## Verdict
