@@ -2,8 +2,8 @@
 
 **Statut de cette feuille de route :** plan de travail, pas une autorisation de déploiement.  
 **Source de vérité métier :** [cahier des charges V1.0.1](./ALLIANCE_COLIS_V1_SPECIFICATION_REFERENCE.md).  
-**Base de départ :** audit technique du 19 octobre 2026 et état local du dépôt au 19 octobre 2026.  
-**Décision actuelle :** **NO-GO production** jusqu’à la clôture documentée des portes P0 ci-dessous.
+**Base de départ :** audit technique du 19 octobre 2026, complété par les audits Sandbox et le déploiement de la PR #92 du 8 novembre 2026.
+**Décision actuelle :** **NO-GO Live financier** jusqu’à la clôture documentée des portes P0 et de la recette terrain ci-dessous.
 
 Cette feuille de route reprend des pratiques d’ingénierie utilisées par les organisations qui opèrent des systèmes à paiements : changements traçables, séparation des environnements, permissions minimales, tests reproductibles, validation progressive, observabilité et plan de retour arrière. Elle ne modifie pas les règles métier d’Alliance Colis.
 
@@ -222,3 +222,30 @@ Le lancement commercial n’est autorisé que lorsque les éléments suivants so
 9. Les responsables métier, technique et financier/exploitation ont donné leur approbation explicite.
 
 **Décision à l’instant de rédaction : NO-GO.** Le présent document organise le travail de sortie du NO-GO; il ne constitue ni une validation de conformité ni une autorisation de mise en production.
+
+## 5. Mise à jour du 8 novembre 2026 — recette terrain de la semaine prochaine
+
+La PR #92 (`b109966` après fusion) a rendu atomique la consommation des résolutions GPS pour les devis L1/L2/L3. La CI et le workflow `master` ont été validés; les fonctions `quote-delivery`, `quote-delivery-request`, `feexpay-create-delivery-payment`, `feexpay-webhook` et la navigation live coursier ont été déployées avec succès.
+
+Cette validation technique ne clôt pas la recette terrain. La prochaine séquence est donc explicitement planifiée ainsi :
+
+1. **Préparation J-2/J-1 :** comptes de test séparés, appareils Android, points GPS, secrets Sandbox vérifiés, bundle public vérifié et responsables nommés.
+2. **J1 GPS/cartographie :** recherche HERE, résultats contextualisés, confirmation manuelle du pin, seuil cible inférieur à 1 km, expiration et refus de réutilisation d’une résolution.
+3. **J2 L1 :** Marketplace → client, devis serveur, Payin Sandbox, fulfillment, dispatch, navigation, confirmation et règlement différé.
+4. **J3 L2 :** course externe A → B indépendante d’un panier Marketplace, paiement, dispatch automatique/admin, navigation et preuve de remise.
+5. **J4 L3 :** boutique → client, origine boutique, absence de fallback entrepôt, séparation produit/frais de livraison, navigation et historique.
+6. **J5 sécurité/régression :** rôles, RLS, double clic, session expirée, réseau interrompu, GPS désactivé, webhook rejoué et décision formelle.
+
+### Règle sur les numéros Sandbox
+
+Aucun numéro de téléphone FeexPay Sandbox ne doit être inventé. Avant J1, le responsable FeexPay doit confirmer par écrit les numéros ou comptes autorisés, les réseaux, les scénarios simulables et les limites de montant. La feuille de preuve utilisera les identifiants internes `SANDBOX-PAY-01`, `SANDBOX-PAY-02`, `SANDBOX-PAYOUT-01` et `SANDBOX-REPLAY-01`, auxquels seront associés les numéros réellement autorisés par le fournisseur.
+
+Tant que cette confirmation n’existe pas, seuls les tests non financiers sont autorisés. Aucun payout `PENDING`, `processing` ou `reconciliation_pending` ne doit être relancé sans rapprochement fournisseur.
+
+### Livrable opérationnel
+
+Le protocole détaillé et la matrice de preuves sont dans `RAPPORT_TEST_TERRAIN_ALLIANCE_COLIS_V1_2026-11-08.md`. Chaque scénario doit contenir l’heure UTC, le compte utilisé, les identifiants métier, les coordonnées et leur précision, le tarif, les références fournisseur, les statuts local/fournisseur, les logs utiles et le résultat `PASS`, `FAIL`, `BLOCKED` ou `NOT RUN`.
+
+### Porte Live ajoutée
+
+Le test réel ne sera autorisé qu’après GO Sandbox signé, vérification de l’environnement FeexPay Live, configuration des webhooks Live, qualification de l’egress fixe/allowlist IP pour le payout, sauvegarde/rollback disponibles et approbation métier, technique et financière. Tout double débit, double crédit, montant incohérent, fuite de données, webhook non authentifié ou GPS attribué au mauvais utilisateur maintient automatiquement le NO-GO.
