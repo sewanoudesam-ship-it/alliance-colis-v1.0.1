@@ -1,8 +1,8 @@
 # Alliance Colis V1 — Feuille de route applicable
 
-**Date de référence :** 8 novembre 2026 — mise à jour après PR #92
+**Date de référence :** 8 novembre 2026 — mise à jour post-recette PWA HERE/Mapbox
 **Branche :** `master`  
-**Commit fonctionnel de référence vérifié :** `b109966` (PR #92 fusionnée; CI master, déploiement Supabase et navigation live contrôlés le 8 novembre 2026)
+**Commit fonctionnel de référence vérifié :** `df7a364` (permissions `location_resolutions` appliquées en production; frontend public et migration alignés)
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -668,3 +668,114 @@ La correction consiste à limiter les types envoyés à Mapbox à `address`, `po
 La recherche est donc corrigée côté Supabase et Mapbox. Après actualisation complète de l’application, une nouvelle recherche doit créer les résolutions de localisation liées à l’utilisateur dans `location_resolutions`. Si un échec persiste, la prochaine preuve à contrôler est l’apparition de cette résolution et du statut HTTP exact dans les logs, sans relancer ni contourner les contrôles serveur.
 
 Cette correction technique ne modifie pas le **NO-GO financier** : la recette Sandbox complète, le payout, la recette terrain Android et les signatures de mise en production restent obligatoires.
+
+
+## 21. Mise à jour opérationnelle HERE/Mapbox et chemin restant — 8 novembre 2026
+
+Cette section **remplace les constats antérieurs des sections 19 et 20 concernant le fournisseur de recherche**. Les sections précédentes sont conservées comme historique d’audit, mais ne constituent plus l’état courant.
+
+### 21.1 Incident réellement observé en recette PWA
+
+Le test Android du 8 novembre a montré deux symptômes : aucun lieu proposé et aucune carte visible au premier affichage. Les preuves live ont établi le parcours suivant :
+
+```text
+PWA Android                         = appel authentifié reçu
+geocode-delivery-address v29       = exécutée
+HERE_API_KEY                        = présente dans Supabase
+HERE Discover                       = atteint
+location_resolutions                = écriture refusée
+réponse finale                      = HTTP 503
+suggestions visibles                = aucune
+carte initiale                      = non montée car aucune coordonnée n’était encore disponible
+```
+
+L’erreur précise relevée dans les logs était :
+
+```text
+location_resolution_persist_failed
+permission denied for table location_resolutions
+GRANT SELECT, INSERT ON public.location_resolutions TO service_role
+```
+
+La cause n’était donc ni le nom de la clé HERE, ni le token public Mapbox, ni l’absence de résultats HERE.
+
+### 21.2 Corrections appliquées et vérifiées
+
+1. La migration `20261108030000_grant_location_resolutions_service_access.sql` a été appliquée en production.
+2. Les droits vérifiés sont maintenant :
+
+```text
+service_role → SELECT
+service_role → INSERT
+service_role → UPDATE
+```
+
+3. Aucun droit supplémentaire n’a été accordé à `anon` ou `authenticated`.
+4. La carte Mapbox s’affiche désormais dès l’ouverture du checkout et de la course externe, avec un centre initial Abidjan `5.36, -4.0`.
+5. Le pin rouge reste déplaçable et renseigne les coordonnées GPS après déplacement.
+6. Le message d’erreur HERE est explicite si une configuration serveur future manque.
+7. Le frontend public sert le commit `df7a364`.
+8. La fonction HERE reste active en version 29 et la permission SQL est vérifiée en production.
+
+### 21.3 État courant par composant
+
+| Composant | État | Preuve | Suite nécessaire |
+|---|---|---|---|
+| Recherche HERE | Corrigée côté code et droits SQL | `HERE_API_KEY` présente; fonction v29; droits service_role vérifiés | Refaire la recherche dans la PWA et obtenir HTTP 200 |
+| Résolution serveur | Corrigée | migration `20261108030000` appliquée | Vérifier un `location_resolutions.id` créé après un test réel |
+| Carte Mapbox checkout | Corrigée | token public présent dans le chunk; carte initiale ajoutée | Confirmer affichage et déplacement du pin sur Android |
+| Carte Mapbox course externe | Corrigée | centre Abidjan ajouté avant coordonnées | Confirmer pickup et dropoff séparément |
+| Frontend public | Publié | `deployment-marker.txt` = `df7a364` | Vider le cache PWA avant recette |
+| Paiements Live | Bloqué | portes payout/pay-in non clôturées | Maintenir NO-GO financier |
+
+### 21.4 Chemin restant, dans l’ordre obligatoire
+
+#### Étape A — Recette PWA de la correction cartographique
+
+- fermer complètement l’ancienne PWA et la rouvrir depuis `https://www.alliancecolis.com` ;
+- vérifier que la carte apparaît avant toute recherche ;
+- déplacer le pin rouge et vérifier la mise à jour latitude/longitude ;
+- rechercher `Yopougon`, `Cocody`, `marché de Treichville` et `Abidjan` ;
+- sélectionner un résultat HERE ;
+- vérifier que la suggestion, le pin, le `resolution_id` et la confirmation GPS sont présents ;
+- conserver l’heure UTC et une capture de chaque résultat.
+
+#### Étape B — Vérification technique après le test
+
+- confirmer un `POST 200` sur `geocode-delivery-address` ;
+- confirmer un événement `here_discover_completed` ;
+- confirmer une insertion dans `location_resolutions` ;
+- confirmer qu’aucune écriture directe client n’est possible ;
+- confirmer qu’une résolution consommée ne peut pas être réutilisée pour un autre devis.
+
+#### Étape C — Recette livraison Android
+
+- L1 Marketplace : panier, paiement Sandbox, fulfillment, dispatch et suivi ;
+- L2 A → B : pickup, dropoff, devis et pin indépendant du panier ;
+- L3 boutique → client : origine boutique contrôlée côté serveur ;
+- GPS coursier, présence, dispatch et navigation ;
+- reprise réseau et GPS désactivé ;
+- contrôle des rôles client, vendeur, coursier et administrateur.
+
+#### Étape D — Portes financières encore ouvertes
+
+- rapprocher les payouts Sandbox ambigus ;
+- corriger l’authentification du webhook payout ;
+- produire une preuve fournisseur `SUCCESSFUL` ou `FAILED` avec état local idempotent ;
+- exécuter les tests Payin Sandbox MTN, Moov, Orange et Wave ;
+- tester doublons, expirations, annulations et reprise ;
+- ne pas activer les clés Live avant validation écrite.
+
+### 21.5 Décision de sortie
+
+La correction HERE/Mapbox peut passer de **TECHNIQUEMENT CORRIGÉE** à **RECETTÉE** uniquement après une recherche Android réussie avec HTTP 200 et création d’une résolution serveur.
+
+La décision globale demeure :
+
+```text
+Recherche HERE/Mapbox       = correction appliquée, recette PWA restante
+GPS et livraison            = recette terrain restante
+Payin Sandbox               = preuves E2E restantes
+Payout Sandbox              = rapprochement et webhook restants
+Paiement Live               = NO-GO
+```
