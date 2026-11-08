@@ -264,7 +264,7 @@ export async function reverseGeocodeDeliveryLocation(latitude: number, longitude
 	return { success: true, address: data.address };
 }
 
-export async function quoteDeliveryRoute(deliveryResolutionId: string, deliveryLatitude: number, deliveryLongitude: number, deliveryLocationSource: "gps" | "manual_confirmation" | "geocoded_address" = "manual_confirmation", deliveryGeocode?: GeocodeMetadata | null, deliveryAccuracyM?: number | null): Promise<{
+export async function quoteDeliveryRoute(deliveryResolutionId: string): Promise<{
   success: boolean;
   quoteId?: string;
   distanceKm?: number;
