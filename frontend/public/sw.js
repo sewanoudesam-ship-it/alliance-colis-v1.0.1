@@ -1,4 +1,4 @@
-const CACHE_NAME = "alliance-colis-v4";
+const CACHE_NAME = "alliance-colis-v5-mapbox";
 const BUILD_ASSETS = [];
 const CORE_ASSETS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", ...BUILD_ASSETS];
 
