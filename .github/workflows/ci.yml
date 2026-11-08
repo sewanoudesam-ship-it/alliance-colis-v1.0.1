@@ -41,8 +41,8 @@ jobs:
       - name: Format and lint payment and delivery guards
         working-directory: .
         run: |
-          deno fmt --check supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/quote-delivery-request/index.ts supabase/functions/feexpay-create-payout/index.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/index.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
-          deno lint supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
+          deno fmt --check supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/_shared/paymentReferenceGuard.ts supabase/functions/_shared/paymentReferenceGuard_test.ts supabase/functions/quote-delivery-request/index.ts supabase/functions/feexpay-create-payout/index.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/index.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
+          deno lint supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/_shared/paymentReferenceGuard.ts supabase/functions/_shared/paymentReferenceGuard_test.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
 
       - name: Type-check modified Edge Functions
         working-directory: .
@@ -64,7 +64,7 @@ jobs:
 
       - name: Test payment and delivery guards
         working-directory: .
-        run: deno test supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts
+        run: deno test supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/_shared/paymentReferenceGuard_test.ts
 
   deploy_l2_l3_delivery_functions:
     name: Deploy L2/L3 delivery Edge Functions
