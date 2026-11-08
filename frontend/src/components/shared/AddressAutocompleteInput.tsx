@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { geocodeDeliveryAddress, type GeocodedAddress } from "../../services/orderService";
+import { isSelectableAddress } from "./addressSelection";
 
 type Props = {
   label: string;
@@ -116,6 +117,7 @@ export default function AddressAutocompleteInput({
   }
 
   function handleSelect(result: GeocodedAddress) {
+    if (!isSelectableAddress(result)) return;
     requestSequence.current += 1;
     selectedValue.current = result.place_name.trim();
     lastProximity.current = { latitude: result.latitude, longitude: result.longitude };
@@ -128,6 +130,8 @@ export default function AddressAutocompleteInput({
   }
 
   const showNoResults = !loading && !error && query.length >= MIN_QUERY_LENGTH && searchedQuery === query && results.length === 0;
+  const hasSelectableResult = results.some(isSelectableAddress);
+  const allResultsAreUnselectable = results.length > 0 && !hasSelectableResult;
 
   return (
     <div className="ac-field">
@@ -151,17 +155,19 @@ export default function AddressAutocompleteInput({
       {loading && <span className="ac-help-text" role="status">Recherche d’adresse en cours…</span>}
       {error && <div className="ac-text-sm" role="alert">{error}</div>}
       {warning && <div className="ac-text-sm" role="status">{warning}</div>}
+      {allResultsAreUnselectable && <div className="ac-text-sm" role="status">Ces résultats désignent une zone trop générale. Précisez l’adresse ou déplacez le repère sur la carte pour continuer.</div>}
       {showNoResults && <div className="ac-text-sm" role="status">Aucun lieu trouvé pour cette recherche.</div>}
       {results.length > 0 && (
         <ul id={listId} className="ac-card ac-card--pad ac-mb-8" role="listbox" aria-label="Résultats de recherche d’adresse">
           {results.map((result) => (
-            <li key={`${result.id ?? result.place_name}-${result.latitude}`} role="option" aria-selected="false">
+            <li key={`${result.id ?? result.place_name}-${result.latitude}`} role="option" aria-selected="false" aria-disabled={!isSelectableAddress(result)}>
               <button
                 type="button"
                 className="ac-btn ac-btn--ghost ac-mt-4"
                 style={{ width: "100%", textAlign: "left" }}
                 onClick={() => handleSelect(result)}
-                disabled={disabled}
+                disabled={disabled || !isSelectableAddress(result)}
+                aria-disabled={disabled || !isSelectableAddress(result)}
               >
         <span>{result.provider_title ?? result.place_name}</span>
         {result.provider_title && result.provider_title !== result.place_name && <small className="ac-help-text" style={{ display: "block" }}>{result.place_name}</small>}

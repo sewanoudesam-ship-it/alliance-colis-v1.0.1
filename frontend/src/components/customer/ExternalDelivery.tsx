@@ -11,9 +11,14 @@ import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 
 type Point = { address: string; latitude: string; longitude: string; confirmed: boolean; resolutionId: string | null; source: "gps" | "manual_confirmation" | "geocoded_address"; accuracyM: number | null; geocode: GeocodeMetadata | null };
 function emptyPoint(): Point { return { address: "", latitude: "", longitude: "", confirmed: false, resolutionId: null, source: "manual_confirmation", accuracyM: null, geocode: null }; }
+function validCoordinates(latitude: number, longitude: number): boolean {
+  return Number.isFinite(latitude) && Number.isFinite(longitude)
+    && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+    && !(latitude === 0 && longitude === 0);
+}
 function validPoint(point: Point): boolean {
   const latitude = Number(point.latitude); const longitude = Number(point.longitude);
-  return Boolean(point.address.trim()) && Number.isFinite(latitude) && Number.isFinite(longitude) && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180 && !(latitude === 0 && longitude === 0) && point.confirmed;
+  return Boolean(point.address.trim()) && validCoordinates(latitude, longitude) && point.confirmed;
 }
 
 export default function ExternalDelivery() {
@@ -114,7 +119,20 @@ export default function ExternalDelivery() {
     setNotice(null);
   }
 
-  function selectShop(shopId: string) {
+  async function confirmPoint(kind: "pickup" | "destination", checked: boolean) {
+    if (!checked) { updatePoint(kind, { confirmed: false }); return; }
+    const point = kind === "pickup" ? pickup : destination;
+    const latitude = Number(point.latitude); const longitude = Number(point.longitude);
+    if (!validCoordinates(latitude, longitude)) { setError("Saisissez une position GPS réelle avant de confirmer le point."); return; }
+    const resolution = await resolveLocation({ purpose: kind === "pickup" ? "pickup" : "dropoff", source: "manual_pin", latitude, longitude, addressLabel: point.address });
+    if (!resolution.success || !resolution.resolutionId) { setError(resolution.error ?? "Le serveur n’a pas pu préparer ce point GPS."); return; }
+    const confirmed = await confirmLocation({ resolutionId: resolution.resolutionId, latitude, longitude, method: "manual_pin" });
+    if (!confirmed.success) { setError(confirmed.error ?? "Le serveur a refusé la confirmation de ce point GPS."); return; }
+    updatePoint(kind, { confirmed: true, resolutionId: confirmed.location?.resolutionId ?? resolution.resolutionId, source: "manual_confirmation" });
+    setNotice("Point GPS confirmé par le serveur.");
+  }
+
+  async function selectShop(shopId: string) {
     const shop = shops.find((item) => item.id === shopId);
     setOriginShopId(shopId);
     if (!shopId) {
@@ -122,7 +140,17 @@ export default function ExternalDelivery() {
       return;
     }
     if (shop?.shop_lat != null && shop.shop_lng != null) {
-      updatePoint("pickup", { address: shop.address?.trim() || shop.name.trim(), latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true, resolutionId: null, source: "manual_confirmation", accuracyM: null, geocode: null });
+      const latitude = Number(shop.shop_lat); const longitude = Number(shop.shop_lng);
+      if (!validCoordinates(latitude, longitude)) {
+        updatePoint("pickup", emptyPoint());
+        setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
+        return;
+      }
+      const resolution = await resolveLocation({ purpose: "pickup", source: "manual_pin", latitude, longitude, addressLabel: shop.address?.trim() || shop.name.trim() });
+      if (!resolution.success || !resolution.resolutionId) { updatePoint("pickup", emptyPoint()); setError(resolution.error ?? "L’origine boutique n’a pas pu être sécurisée côté serveur."); return; }
+      const confirmed = await confirmLocation({ resolutionId: resolution.resolutionId, latitude, longitude, method: "manual_pin" });
+      if (!confirmed.success) { updatePoint("pickup", emptyPoint()); setError(confirmed.error ?? "L’origine boutique n’a pas pu être confirmée côté serveur."); return; }
+      updatePoint("pickup", { address: shop.address?.trim() || shop.name.trim(), latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true, resolutionId: confirmed.location?.resolutionId ?? resolution.resolutionId, source: "manual_confirmation", accuracyM: null, geocode: null });
     } else {
       updatePoint("pickup", emptyPoint());
       setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
@@ -144,8 +172,8 @@ export default function ExternalDelivery() {
       <p className="ac-text-sm ac-mt-8">{mode === "L2" ? "Indiquez librement le point de récupération et le point de livraison." : "Sélectionnez une boutique approuvée et géolocalisée comme origine."}</p>
       {requestId && !paymentStatus && <button type="button" className="ac-btn ac-btn--outline ac-mt-8" onClick={() => { setRequestId(null); setQuote(null); setError(null); setNotice("Vous pouvez modifier les informations; un nouveau devis sera requis."); }}>Modifier les informations de la demande</button>}
       {mode === "L3" && <label className="ac-field ac-mt-8"><span className="ac-label">Boutique d’origine</span><select className="ac-input" value={originShopId} onChange={(event) => selectShop(event.target.value)} disabled={busy || Boolean(requestId) || Boolean(paymentStatus)}><option value="">Sélectionner une boutique</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}{shop.address ? ` · ${shop.address}` : ""}</option>)}</select></label>}
-      <PointForm label="Point de récupération" point={pickup} locked={mode === "L3" || Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("pickup", patch)} onCurrent={() => void locatePoint("pickup")} />
-      <PointForm label="Point de livraison" point={destination} locked={Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("destination", patch)} onCurrent={() => void locatePoint("destination")} />
+      <PointForm label="Point de récupération" point={pickup} locked={mode === "L3" || Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("pickup", patch)} onConfirm={(checked) => void confirmPoint("pickup", checked)} onCurrent={() => void locatePoint("pickup")} />
+      <PointForm label="Point de livraison" point={destination} locked={Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("destination", patch)} onConfirm={(checked) => void confirmPoint("destination", checked)} onCurrent={() => void locatePoint("destination")} />
       <div className="ac-form-grid">{mode === "L2" && <label className="ac-field"><span className="ac-label">Téléphone au point de récupération</span><input className="ac-input" type="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Le coursier appellera cette personne pour vous identifier au point A.</small></label>}<label className="ac-field"><span className="ac-label">Téléphone du destinataire</span><input className="ac-input" type="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small></label><label className="ac-field"><span className="ac-label">Numéro Mobile Money à débiter</span><input className="ac-input" value={payerPhone} onChange={(event) => setPayerPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Numéro du compte qui paie la course, selon l’opérateur choisi.</small></label></div><label className="ac-field ac-mt-8"><span className="ac-label">Instructions</span><input className="ac-input" value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /></label>
       {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
       {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
@@ -156,7 +184,7 @@ export default function ExternalDelivery() {
   </div>;
 }
 
-function PointForm({ label, point, locked = false, busy = false, onChange, onCurrent }: { label: string; point: Point; locked?: boolean; busy?: boolean; onChange: (patch: Partial<Point>) => void; onCurrent: () => void }) {
+function PointForm({ label, point, locked = false, busy = false, onChange, onConfirm, onCurrent }: { label: string; point: Point; locked?: boolean; busy?: boolean; onChange: (patch: Partial<Point>) => void; onConfirm: (checked: boolean) => void; onCurrent: () => void }) {
   const confirmationId = `confirm-gps-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const latitude = Number(point.latitude);
   const longitude = Number(point.longitude);
@@ -173,7 +201,7 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCur
       <label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label>
       <label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked || busy} onChange={(event) => onChange({ longitude: event.target.value })} /></label>
     </div>
-    {coordinatesValid && <DeliveryLocationMap purpose={label.includes("récupération") ? "pickup" : "dropoff"} latitude={latitude} longitude={longitude} disabled={locked || busy} onChange={(nextLatitude, nextLongitude, metadata) => { onChange({ address: metadata?.address ?? point.address, latitude: nextLatitude.toFixed(7), longitude: nextLongitude.toFixed(7), resolutionId: metadata?.resolutionId ?? null, source: "manual_confirmation", accuracyM: null, confirmed: Boolean(metadata?.resolutionId) }); }} />}
-    <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => { void (async () => { if (!event.target.checked) { onChange({ confirmed: false }); return; } if (!point.resolutionId) { onChange({ confirmed: false }); return; } const confirmed = await confirmLocation({ resolutionId: point.resolutionId, method: "exact_match" }); onChange({ confirmed: confirmed.success, ...(confirmed.success && point.source === "geocoded_address" ? { source: "manual_confirmation" as const } : {}) }); })(); }} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
+    {coordinatesValid && <DeliveryLocationMap purpose={label.includes("récupération") ? "pickup" : "dropoff"} latitude={latitude} longitude={longitude} disabled={locked || busy} onChange={(nextLatitude, nextLongitude, metadata) => { onChange({ address: metadata?.address ?? point.address, latitude: nextLatitude.toFixed(7), longitude: nextLongitude.toFixed(7), resolutionId: null, source: "manual_confirmation", accuracyM: null, confirmed: false }); }} />}
+    <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onConfirm(event.target.checked)} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
   </div>;
 }

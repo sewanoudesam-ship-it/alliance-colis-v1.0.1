@@ -23,7 +23,7 @@ type SearchResponse = { items?: HereItem[] };
 type SearchMethod = "here_autocomplete" | "here_discover";
 type LocationPurpose = "customer_delivery" | "pickup" | "dropoff";
 
-const HIGH_PRECISION_TYPES = new Set(["houseNumber", "address", "intersection", "point", "place"]);
+const HIGH_PRECISION_TYPES = new Set(["houseNumber", "address", "intersection", "point", "poi"]);
 const MEDIUM_PRECISION_TYPES = new Set(["street", "neighborhood", "locality"]);
 const LOW_PRECISION_TYPES = new Set(["district", "city", "county", "state", "country", "postalCode"]);
 
@@ -33,6 +33,18 @@ function validCoordinate(value: unknown, min: number, max: number): value is num
 
 function normalizeQuery(value: string): string {
   return value.trim().replace(/\s+/g, " ");
+}
+function normalizedLabel(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr-FR")
+    .replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
+}
+function isGenericAbidjanResult(item: HereItem, placeName: string): boolean {
+  const type = typeof item.resultType === "string" ? item.resultType : "";
+  if (type !== "city" && type !== "locality") return false;
+  const title = typeof item.title === "string" ? normalizedLabel(item.title) : "";
+  const label = normalizedLabel(placeName);
+  return (title === "abidjan" || title === "abidjan, cote d'ivoire")
+    && (label === "abidjan, cote d'ivoire" || label === "abidjan, cote d'ivoire, cote d'ivoire" || label === "abidjan");
 }
 
 function enrichedQuery(query: string): string {
@@ -61,10 +73,11 @@ function classify(item: HereItem): { confidence: "high" | "medium" | "low"; reas
 function mapItems(items: HereItem[], query: string, searchMethod: SearchMethod) {
   return items.flatMap((item) => {
     const title = typeof item.title === "string" ? item.title.trim() : "";
+    const placeName = typeof item.address?.label === "string" ? item.address.label : title;
     const itemLatitude = item.position?.lat;
     const itemLongitude = item.position?.lng;
     if (!title || !validCoordinate(itemLatitude, -90, 90) || !validCoordinate(itemLongitude, -180, 180)
-      || (itemLatitude === 0 && itemLongitude === 0)) return [];
+      || (itemLatitude === 0 && itemLongitude === 0) || isGenericAbidjanResult(item, placeName)) return [];
 
     const classification = classify(item);
     const score = typeof item.scoring?.queryScore === "number" && Number.isFinite(item.scoring.queryScore)
@@ -73,7 +86,7 @@ function mapItems(items: HereItem[], query: string, searchMethod: SearchMethod) 
     return [{
       id: typeof item.id === "string" ? item.id : null,
       provider_title: title,
-      place_name: typeof item.address?.label === "string" ? item.address.label : title,
+      place_name: placeName,
       latitude: itemLatitude,
       longitude: itemLongitude,
       distance_meters: typeof item.distance === "number" && Number.isFinite(item.distance) ? item.distance : null,
