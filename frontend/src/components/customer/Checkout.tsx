@@ -338,10 +338,10 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
               <input id="checkout-longitude" className="ac-input" inputMode="decimal" value={longitude} onChange={(e) => { setLongitude(e.target.value); setLocationSource("manual_confirmation"); setGeocodeMetadata(null); setLocationConfirmed(false); }} placeholder="Ex : -4.008256" disabled={processing} />
             </div>
           </div>
-          {addressProximity && <DeliveryLocationMap
+          <DeliveryLocationMap
             key={locationSource}
-            latitude={addressProximity.latitude}
-            longitude={addressProximity.longitude}
+            latitude={addressProximity?.latitude ?? 5.36}
+            longitude={addressProximity?.longitude ?? -4.0}
             disabled={processing}
               onChange={(nextLatitude, nextLongitude, metadata) => {
               setLatitude(nextLatitude.toFixed(7));
@@ -354,7 +354,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
               if (metadata?.address) setAddress(metadata.address);
               setNotice("Point GPS déplacé. Confirmez-le à nouveau pour sécuriser la livraison.");
               }}
-          />}
+          />
           <label className="ac-check ac-mb-8">
             <input type="checkbox" checked={locationConfirmed} onChange={(e) => { void confirmCheckoutLocation(e.target.checked); }} disabled={processing} />
             <span>Je confirme que ce point GPS correspond au lieu exact de livraison{accuracyM != null ? ` (précision estimée : ${accuracyM} m)` : ""}.</span>

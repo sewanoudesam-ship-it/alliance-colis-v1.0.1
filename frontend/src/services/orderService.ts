@@ -100,7 +100,7 @@ async function readGeocodeError(error: unknown): Promise<GeocodeErrorBody> {
 function geocodeErrorMessage(code: unknown, fallback: string): string {
   const messages: Record<string, string> = {
     unauthorized: "Votre session a expiré. Reconnectez-vous avant de rechercher une adresse.",
-    here_not_configured: "Le service de recherche d’adresse est temporairement indisponible. Contactez le support.",
+    here_not_configured: "La recherche HERE n’est pas encore configurée sur le serveur. Contactez l’administration.",
     mapbox_not_configured: "Le service cartographique Mapbox n’est pas configuré dans cet environnement.",
     mapbox_search_unavailable: "La recherche d’adresse Mapbox est temporairement indisponible. Réessayez.",
     here_search_unavailable: "La recherche d’adresse est temporairement indisponible. Vérifiez votre connexion puis réessayez.",
