@@ -97,6 +97,12 @@ BEGIN
       RAISE EXCEPTION 'l2_marketplace_reference_forbidden';
     END IF;
   ELSE
+    -- Le parcours L3 V1 est une course boutique-client autonome. Aucun écran ne
+    -- fournit de liaison commande; la refuser tant qu'un fulfillment par boutique
+    -- avec paiement et idempotence n'est pas contractuellement implémenté.
+    IF p_order_id IS NOT NULL THEN
+      RAISE EXCEPTION 'l3_order_link_not_supported';
+    END IF;
     IF p_origin_shop_id IS NULL THEN
       RAISE EXCEPTION 'l3_origin_shop_required';
     END IF;
@@ -131,14 +137,6 @@ BEGIN
       NULLIF(pg_catalog.btrim(v_shop.phone), ''),
       v_pickup_contact_phone
     );
-  END IF;
-
-  IF p_order_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1
-    FROM public.orders AS o
-    WHERE o.id = p_order_id AND o.customer_id = v_customer_id
-  ) THEN
-    RAISE EXCEPTION 'order_not_accessible';
   END IF;
 
   INSERT INTO public.delivery_requests (

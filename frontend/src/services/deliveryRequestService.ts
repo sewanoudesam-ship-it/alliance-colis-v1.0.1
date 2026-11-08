@@ -15,7 +15,6 @@ export type DeliveryRequestDraftInput = {
   recipientPhone?: string;
   instructions?: string;
   originShopId?: string;
-  orderId?: string;
 };
 
 export async function createDeliveryRequestDraft(input: DeliveryRequestDraftInput): Promise<{ success: boolean; requestId?: string; error?: string }> {
@@ -31,7 +30,7 @@ export async function createDeliveryRequestDraft(input: DeliveryRequestDraftInpu
     p_recipient_phone: input.recipientPhone?.trim() || null,
     p_instructions: input.instructions?.trim() || null,
     p_origin_shop_id: input.originShopId ?? null,
-    p_order_id: input.orderId ?? null,
+    p_order_id: null,
   });
   if (error) return { success: false, error: error.message };
   return typeof data === "string" ? { success: true, requestId: data } : { success: false, error: "La demande n’a pas pu être créée." };
