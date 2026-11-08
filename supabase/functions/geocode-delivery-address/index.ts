@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
       category: typeof feature.properties?.category === "string" ? feature.properties.category : null,
       match_confidence: confidence,
       matched_query: query,
-    };
+    }];
   });
   console.log("mapbox_geocoding_completed", { resultCount: results.length, proximityProvided: hasValidProximity, durationMs: Date.now() - requestStartedAt });
   return reply({
