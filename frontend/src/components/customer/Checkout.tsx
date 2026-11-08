@@ -28,7 +28,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [longitude, setLongitude] = useState("");
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [locationSource, setLocationSource] = useState<"gps" | "manual_confirmation" | "geocoded_address">("gps");
-  const [geocodeMetadata, setGeocodeMetadata] = useState<GeocodedAddress | null>(null);
+  const [, setGeocodeMetadata] = useState<GeocodedAddress | null>(null);
   const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [resolutionId, setResolutionId] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -152,15 +152,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         setError("Confirmez le point GPS sur la carte pour obtenir une résolution serveur.");
         return;
       }
-      const routeQuote = await quoteDeliveryRoute(resolutionId, Number(latitude), Number(longitude), locationSource, geocodeMetadata ? {
-        provider: "here",
-        result_id: geocodeMetadata.id,
-        feature_type: geocodeMetadata.feature_type,
-        relevance: geocodeMetadata.relevance,
-        query: geocodeMetadata.matched_query,
-        match_confidence: geocodeMetadata.match_confidence,
-        match_reason: geocodeMetadata.match_reason,
-      } : null, accuracyM);
+      const routeQuote = await quoteDeliveryRoute(resolutionId);
       if (!routeQuote.success || !routeQuote.quoteId) {
         setError(routeQuote.error ?? "Impossible de calculer le trajet et le prix de livraison.");
         return;

@@ -29,7 +29,7 @@ function unprojectLatitude(worldY: number): number {
   return 180 / Math.PI * Math.atan(Math.sinh(value));
 }
 
-function offsetToCoordinates(latitude: number, longitude: number, offset: Point, width: number, height: number) {
+function offsetToCoordinates(latitude: number, longitude: number, offset: Point) {
   const centerX = (longitude + 180) / 360;
   const centerY = projectLatitude(latitude);
   const nextX = centerX + offset.x / WORLD_SIZE;
@@ -59,8 +59,12 @@ export default function DeliveryLocationMap({ latitude, longitude, disabled = fa
   useEffect(() => {
     let cancelled = false;
     let objectUrl: string | null = null;
-    setError(null);
-    setImageUrl(null);
+    const resetStateTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        setError(null);
+        setImageUrl(null);
+      }
+    }, 0);
     void supabase.functions.invoke("render-location-map", {
       body: { latitude, longitude, zoom: ZOOM },
     }).then(({ data, error: invokeError }) => {
@@ -76,6 +80,7 @@ export default function DeliveryLocationMap({ latitude, longitude, disabled = fa
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(resetStateTimer);
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [latitude, longitude]);
@@ -112,7 +117,7 @@ export default function DeliveryLocationMap({ latitude, longitude, disabled = fa
       x: current.x - bounds.width / 2,
       y: current.y - bounds.height / 2,
     };
-    const next = offsetToCoordinates(latitude, longitude, offset, bounds.width, bounds.height);
+    const next = offsetToCoordinates(latitude, longitude, offset);
     dragStart.current = null;
     setDragPoint(null);
     if (hasMoved.current) void confirmPoint(Number(next.latitude.toFixed(7)), Number(next.longitude.toFixed(7)));
@@ -142,7 +147,7 @@ export default function DeliveryLocationMap({ latitude, longitude, disabled = fa
       const next = offsetToCoordinates(latitude, longitude, {
         x: point.x - bounds.width / 2,
         y: point.y - bounds.height / 2,
-      }, bounds.width, bounds.height);
+      });
       void confirmPoint(Number(next.latitude.toFixed(7)), Number(next.longitude.toFixed(7)));
       dragStart.current = null;
       return;
