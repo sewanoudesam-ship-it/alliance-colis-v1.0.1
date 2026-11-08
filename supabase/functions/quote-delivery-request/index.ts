@@ -158,32 +158,56 @@ Deno.serve(async (request) => {
 
   const pickupResolutionId = body.pickup_resolution_id;
   const deliveryResolutionId = body.delivery_resolution_id;
-  if (deliveryRequest.delivery_mode === "L2" && typeof pickupResolutionId !== "string") {
+  if (
+    deliveryRequest.delivery_mode === "L2" &&
+    typeof pickupResolutionId !== "string"
+  ) {
     return json({ error: "pickup_location_resolution_required" }, 422);
   }
-  if (typeof deliveryResolutionId !== "string") return json({ error: "delivery_location_resolution_required" }, 422);
+  if (typeof deliveryResolutionId !== "string") {
+    return json({ error: "delivery_location_resolution_required" }, 422);
+  }
 
-  const { data: deliveryResolution, error: deliveryResolutionError } = await service.from("location_resolutions")
-    .select("id,purpose,source,provider,provider_result_id,latitude,longitude,accuracy_m,confidence,metadata,confirmed_latitude,confirmed_longitude,confirmed_at,consumed_at,expires_at")
-    .eq("id", deliveryResolutionId)
-    .eq("user_id", auth.user.id)
-    .eq("purpose", "dropoff")
-    .maybeSingle();
-  if (deliveryResolutionError) return json({ error: "delivery_location_resolution_lookup_failed" }, 500);
-  if (!deliveryResolution) return json({ error: "delivery_location_resolution_not_found" }, 404);
-  if (!deliveryResolution.confirmed_at || deliveryResolution.consumed_at || new Date(deliveryResolution.expires_at).getTime() <= Date.now()) return json({ error: "delivery_location_resolution_not_confirmed" }, 409);
+  const { data: deliveryResolution, error: deliveryResolutionError } =
+    await service.from("location_resolutions")
+      .select(
+        "id,purpose,source,provider,provider_result_id,latitude,longitude,accuracy_m,confidence,metadata,confirmed_latitude,confirmed_longitude,confirmed_at,consumed_at,expires_at",
+      )
+      .eq("id", deliveryResolutionId)
+      .eq("user_id", auth.user.id)
+      .eq("purpose", "dropoff")
+      .maybeSingle();
+  if (deliveryResolutionError) {
+    return json({ error: "delivery_location_resolution_lookup_failed" }, 500);
+  }
+  if (!deliveryResolution) {
+    return json({ error: "delivery_location_resolution_not_found" }, 404);
+  }
+  if (
+    !deliveryResolution.confirmed_at || deliveryResolution.consumed_at ||
+    new Date(deliveryResolution.expires_at).getTime() <= Date.now()
+  ) return json({ error: "delivery_location_resolution_not_confirmed" }, 409);
 
   let pickupResolution: typeof deliveryResolution | null = null;
   if (deliveryRequest.delivery_mode === "L2") {
     const { data, error } = await service.from("location_resolutions")
-      .select("id,purpose,source,provider,provider_result_id,latitude,longitude,accuracy_m,confidence,metadata,confirmed_latitude,confirmed_longitude,confirmed_at,consumed_at,expires_at")
+      .select(
+        "id,purpose,source,provider,provider_result_id,latitude,longitude,accuracy_m,confidence,metadata,confirmed_latitude,confirmed_longitude,confirmed_at,consumed_at,expires_at",
+      )
       .eq("id", pickupResolutionId)
       .eq("user_id", auth.user.id)
       .eq("purpose", "pickup")
       .maybeSingle();
-    if (error) return json({ error: "pickup_location_resolution_lookup_failed" }, 500);
-    if (!data) return json({ error: "pickup_location_resolution_not_found" }, 404);
-    if (!data.confirmed_at || data.consumed_at || new Date(data.expires_at).getTime() <= Date.now()) return json({ error: "pickup_location_resolution_not_confirmed" }, 409);
+    if (error) {
+      return json({ error: "pickup_location_resolution_lookup_failed" }, 500);
+    }
+    if (!data) {
+      return json({ error: "pickup_location_resolution_not_found" }, 404);
+    }
+    if (
+      !data.confirmed_at || data.consumed_at ||
+      new Date(data.expires_at).getTime() <= Date.now()
+    ) return json({ error: "pickup_location_resolution_not_confirmed" }, 409);
     pickupResolution = data;
     originLatitude = Number(data.confirmed_latitude);
     originLongitude = Number(data.confirmed_longitude);
@@ -191,16 +215,40 @@ Deno.serve(async (request) => {
 
   const pickupSource = deliveryRequest.delivery_mode === "L3"
     ? "manual_confirmation"
-    : pickupResolution?.source === "gps" ? "gps" : "manual_confirmation";
-  const deliverySource = deliveryResolution.source === "gps" ? "gps" : deliveryResolution.source === "geocoded_address" ? "geocoded_address" : "manual_confirmation";
+    : pickupResolution?.source === "gps"
+    ? "gps"
+    : "manual_confirmation";
+  const deliverySource = deliveryResolution.source === "gps"
+    ? "gps"
+    : deliveryResolution.source === "geocoded_address"
+    ? "geocoded_address"
+    : "manual_confirmation";
   const pickupAccuracy = deliveryRequest.delivery_mode === "L3"
     ? null
-    : pickupResolution?.accuracy_m === null ? null : Number(pickupResolution?.accuracy_m);
-  const deliveryAccuracy = deliveryResolution.accuracy_m === null ? null : Number(deliveryResolution.accuracy_m);
+    : pickupResolution?.accuracy_m === null
+    ? null
+    : Number(pickupResolution?.accuracy_m);
+  const deliveryAccuracy = deliveryResolution.accuracy_m === null
+    ? null
+    : Number(deliveryResolution.accuracy_m);
   const pickupGeocode = deliveryRequest.delivery_mode === "L3"
     ? null
-    : pickupResolution?.source === "geocoded_address" ? safeGeocode({ provider: pickupResolution.provider, result_id: pickupResolution.provider_result_id, match_confidence: pickupResolution.confidence, ...(pickupResolution.metadata ?? {}) }) : null;
-  const deliveryGeocode = deliveryResolution.source === "geocoded_address" ? safeGeocode({ provider: deliveryResolution.provider, result_id: deliveryResolution.provider_result_id, match_confidence: deliveryResolution.confidence, ...(deliveryResolution.metadata ?? {}) }) : null;
+    : pickupResolution?.source === "geocoded_address"
+    ? safeGeocode({
+      provider: pickupResolution.provider,
+      result_id: pickupResolution.provider_result_id,
+      match_confidence: pickupResolution.confidence,
+      ...(pickupResolution.metadata ?? {}),
+    })
+    : null;
+  const deliveryGeocode = deliveryResolution.source === "geocoded_address"
+    ? safeGeocode({
+      provider: deliveryResolution.provider,
+      result_id: deliveryResolution.provider_result_id,
+      match_confidence: deliveryResolution.confidence,
+      ...(deliveryResolution.metadata ?? {}),
+    })
+    : null;
 
   if (!validSource(pickupSource) || !validSource(deliverySource)) {
     return json({ error: "invalid_delivery_location_source" }, 422);
@@ -330,10 +378,16 @@ Deno.serve(async (request) => {
     },
   );
   if (finalizeError || finalized !== true) {
-    console.error("delivery_request_quote_finalize_failed", finalizeError?.message ?? "not_finalized");
-    return json({ error: finalizeError?.message === "delivery_location_resolution_not_consumable"
-      ? "delivery_location_resolution_consumption_failed"
-      : "delivery_request_quote_persist_failed" }, 409);
+    console.error(
+      "delivery_request_quote_finalize_failed",
+      finalizeError?.message ?? "not_finalized",
+    );
+    return json({
+      error:
+        finalizeError?.message === "delivery_location_resolution_not_consumable"
+          ? "delivery_location_resolution_consumption_failed"
+          : "delivery_request_quote_persist_failed",
+    }, 409);
   }
 
   return json({
