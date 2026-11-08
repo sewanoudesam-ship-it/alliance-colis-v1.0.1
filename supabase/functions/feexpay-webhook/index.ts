@@ -6,9 +6,13 @@ import {
   isProviderSuccess,
   normalizeProviderStatus,
   providerBaseUrl,
+  type ProviderStatusCheck,
   validateFeexPayApiKey,
 } from "../_shared/feexpay.ts";
 import { ensurePaidDeliveryFulfillment } from "../_shared/paidDeliveryFulfillment.ts";
+import { paymentReferenceDecision } from "../_shared/paymentReferenceGuard.ts";
+
+type VerifiedProviderStatus = Extract<ProviderStatusCheck, { valid: true }>;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -62,6 +66,46 @@ async function mapUnlinkedAttempt(supabase: ReturnType<typeof createClient<any>>
   return candidates[0] as Payment;
 }
 
+async function linkVerifiedProviderReference(
+  supabase: ReturnType<typeof createClient<any>>,
+  payment: Payment,
+  providerCheck: VerifiedProviderStatus,
+): Promise<boolean> {
+  const decision = paymentReferenceDecision(
+    payment.transaction_reference,
+    providerCheck.reference,
+  );
+  if (decision === "already_linked") return true;
+  if (decision !== "link") return false;
+
+  const { data, error } = await supabase.from("payments")
+    .update({
+      transaction_reference: providerCheck.reference,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", payment.id)
+    .is("transaction_reference", null)
+    .select("transaction_reference")
+    .maybeSingle();
+  if (error) return false;
+  if (data?.transaction_reference === providerCheck.reference) {
+    payment.transaction_reference = providerCheck.reference;
+    return true;
+  }
+
+  // Une requête concurrente peut avoir lié la même référence; ne jamais écraser
+  // une référence différente déjà persistée.
+  const { data: current, error: lookupError } = await supabase.from("payments")
+    .select("transaction_reference")
+    .eq("id", payment.id)
+    .maybeSingle();
+  if (lookupError || current?.transaction_reference !== providerCheck.reference) {
+    return false;
+  }
+  payment.transaction_reference = providerCheck.reference;
+  return true;
+}
+
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   let payload: Record<string, unknown>;
@@ -90,17 +134,9 @@ Deno.serve(async (request) => {
   if (!payment && callbackInfo) {
     try { payment = await mapUnlinkedAttempt(supabase, callbackInfo); }
     catch { return json({ error: "payment_lookup_failed" }, 500); }
-    if (payment) {
-      const { error: referenceError } = await supabase.from("payments")
-        .update({ transaction_reference: reference, updated_at: new Date().toISOString() })
-        .eq("id", payment.id)
-        .is("transaction_reference", null);
-      if (referenceError) return json({ error: "payment_reference_link_failed" }, 500);
-      payment.transaction_reference = reference;
-    }
   }
   if (!payment) return json({ error: "payment_not_found" }, 404);
-  if (payment.transaction_reference !== reference) return json({ error: "payment_reference_mismatch" }, 409);
+  if (payment.transaction_reference !== null && payment.transaction_reference !== reference) return json({ error: "payment_reference_mismatch" }, 409);
   if (Number(payment.amount) !== amount) return json({ error: "amount_mismatch" }, 409);
 
   const expectedCallback = payment.order_id ?? payment.delivery_request_id;
@@ -168,6 +204,12 @@ Deno.serve(async (request) => {
     }).eq("id", payment.id).neq("status", "paid");
     if (error) return json({ error: "payment_reconciliation_save_failed" }, 500);
     return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+  }
+
+  // Lier une référence issue d'un webhook non authentifié uniquement après la
+  // relecture FeexPay ayant vérifié référence, montant et callback_info.
+  if (!await linkVerifiedProviderReference(supabase, payment, providerCheck)) {
+    return json({ error: "provider_reference_link_conflict" }, 409);
   }
 
   if (isProviderSuccess(providerCheck.status)) {
