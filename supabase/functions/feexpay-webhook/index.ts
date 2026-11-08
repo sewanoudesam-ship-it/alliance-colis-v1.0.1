@@ -8,6 +8,7 @@ import {
   providerBaseUrl,
   validateFeexPayApiKey,
 } from "../_shared/feexpay.ts";
+import { ensurePaidDeliveryFulfillment } from "../_shared/paidDeliveryFulfillment.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -74,14 +75,6 @@ Deno.serve(async (request) => {
     : typeof payload.order_id === "string" ? payload.order_id : null;
   if (!reference || !Number.isSafeInteger(amount) || amount <= 0) return json({ error: "invalid_payload" }, 400);
 
-  let apiKey: string;
-  let baseUrl: string;
-  try {
-    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
-    baseUrl = providerBaseUrl();
-  } catch {
-    return json({ error: "feexpay_environment_misconfigured" }, 503);
-  }
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   if (!serviceRoleKey || !supabaseUrl) return json({ error: "feexpay_not_configured" }, 503);
@@ -139,6 +132,14 @@ Deno.serve(async (request) => {
   }
   if (webhookError || !webhook) return json({ error: "webhook_log_failed" }, 500);
 
+  if (payment.status === "paid" && payment.delivery_request_id) {
+    const fulfillment = await ensurePaidDeliveryFulfillment(() => supabase.rpc("fulfill_paid_delivery_request", {
+      p_request_id: payment.delivery_request_id,
+      p_payment_id: payment.id,
+    }));
+    if (!fulfillment.ok) return json({ error: "paid_delivery_fulfillment_pending", payment_id: payment.id }, 503);
+  }
+
   if (webhook.processed || payment.status === "paid") {
     const { error } = await markWebhookProcessed(supabase, webhook.id);
     if (error) return json({ error: "webhook_processing_update_failed" }, 500);
@@ -147,6 +148,16 @@ Deno.serve(async (request) => {
 
   const supported = eventType === "PENDING" || isProviderSuccess(eventType) || isProviderFailure(eventType) || isProviderCancellation(eventType);
   if (!supported) return json({ error: "unsupported_webhook_status", payment_id: payment.id }, 422);
+
+  // Les nouveaux événements restent vérifiés côté serveur auprès de FeexPay.
+  let apiKey: string;
+  let baseUrl: string;
+  try {
+    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
+    baseUrl = providerBaseUrl();
+  } catch {
+    return json({ error: "feexpay_environment_misconfigured" }, 503);
+  }
 
   const providerCheck = await fetchVerifiedProviderStatus(apiKey, baseUrl, reference, Number(payment.amount), expectedCallback);
   if (!providerCheck.valid) {
@@ -160,6 +171,7 @@ Deno.serve(async (request) => {
   }
 
   if (isProviderSuccess(providerCheck.status)) {
+    // Le RPC confirme le paiement et appelle le fulfillment L2/L3 dans la même transaction.
     const { data, error } = await supabase.rpc("confirm_feexpay_payment", {
       p_payment_id: payment.id,
       p_reference: providerCheck.reference,
