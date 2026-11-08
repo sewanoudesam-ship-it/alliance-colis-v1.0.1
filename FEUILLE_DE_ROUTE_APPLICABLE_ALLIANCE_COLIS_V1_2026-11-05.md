@@ -639,3 +639,19 @@ Le test réel ne sera autorisé qu’après :
 Tout double débit, double crédit wallet, montant incohérent, fuite de donnée, paiement sans commande, commande sans paiement confirmé, webhook non authentifié, référence fournisseur inconnue ou GPS attribué au mauvais utilisateur provoque un arrêt immédiat et maintient le NO-GO.
 
 **Livrables attendus :** rapport terrain signé, matrice de preuves, liste d’incidents, décision Sandbox, puis — si toutes les portes sont vertes — procès-verbal du test Live contrôlé.
+
+
+## 19. Clôture technique du chantier Mapbox — 8 novembre 2026
+
+Le chantier cartographique ciblé est techniquement clôturé et publié sur `master` au commit `38643435894e535b8b5709a3aae8811637571da0`.
+
+- la carte de sélection et la carte de routage utilisent Mapbox GL JS ;
+- `VITE_MAPBOX_PUBLIC_TOKEN` est configuré pour Preview et Production Cloudflare Pages ;
+- la recherche d’adresse passe par l’Edge Function `geocode-delivery-address`, déployée en version 27, avec authentification utilisateur ;
+- les résultats Mapbox créent une `location_resolution` courte, liée à l’utilisateur, au but métier et à un identifiant fournisseur ;
+- les confirmations et consommations restent serveur, atomiques et à usage unique ;
+- le cercle de 3 km reste un repère visuel et ne bloque pas une livraison routable ;
+- CI GitHub et Preview Cloudflare sont verts ; `alliancecolis.com`, `www` et `app` servent le commit `3864343` ;
+- le bundle public contient le token `pk...` attendu, aucun token `sk...` et aucun secret Supabase.
+
+Cette clôture ne modifie pas les portes financières : le statut Live reste **NO-GO** jusqu’à la recette Sandbox complète, au rapprochement payout documenté, à la recette terrain Android et aux signatures prévues en section 18.5.
