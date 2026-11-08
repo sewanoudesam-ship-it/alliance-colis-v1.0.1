@@ -11,7 +11,8 @@ type Props = {
   referenceLatitude?: number;
   referenceLongitude?: number;
   disabled?: boolean;
-  onChange: (latitude: number, longitude: number) => void;
+  purpose?: "customer_delivery" | "pickup" | "dropoff";
+  onChange: (latitude: number, longitude: number, metadata?: { resolutionId: string | null; address?: string; source: "manual_confirmation" }) => void;
 };
 
 function circleCoordinates(latitude: number, longitude: number, radiusKm: number) {
@@ -102,7 +103,9 @@ export default function MapboxLocationMap({
       map.addLayer({ id: `${circleId}-line`, type: "line", source: circleId, paint: { "line-color": "#f97316", "line-width": 2, "line-dasharray": [2, 2] } });
     });
     const selectPoint = (next: mapboxgl.LngLat) => {
-      if (!disabledRef.current) onChangeRef.current(next.lat, next.lng);
+      if (!disabledRef.current) {
+        onChangeRef.current(next.lat, next.lng, { resolutionId: null, source: "manual_confirmation" });
+      }
     };
     marker.on("dragend", () => selectPoint(marker.getLngLat()));
     map.on("click", (event) => selectPoint(event.lngLat));

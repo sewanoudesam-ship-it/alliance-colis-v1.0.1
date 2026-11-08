@@ -11,6 +11,7 @@ export type CheckoutResult = {
 
 export type GeocodedAddress = {
   id: string | null;
+  resolution_id?: string | null;
   provider_title?: string;
   place_name: string;
   latitude: number;
@@ -24,11 +25,22 @@ export type GeocodedAddress = {
   match_reason?: string;
 };
 
-export type GeocodeSearchMethod = "here_discover" | "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
+export type GeocodeMetadata = {
+  provider: "here" | "mapbox";
+  result_id?: string | null;
+  feature_type?: string | null;
+  relevance?: number | null;
+  query?: string | null;
+  match_confidence?: "high" | "medium" | "low" | null;
+  match_reason?: string | null;
+};
+
+export type GeocodeSearchMethod = "here_autocomplete" | "here_discover" | "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
 
 type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown; provider_status?: unknown };
 type GeocodeCandidatePayload = {
   id?: unknown;
+  resolution_id?: unknown;
   provider_title?: unknown;
   place_name?: unknown;
   latitude?: unknown;
@@ -55,6 +67,7 @@ function parseGeocodeResults(value: unknown): GeocodedAddress[] {
       || !isValidGeocodeCoordinate(candidate.latitude, candidate.longitude)) return [];
     return [{
       id: typeof candidate.id === "string" ? candidate.id : null,
+      resolution_id: typeof candidate.resolution_id === "string" ? candidate.resolution_id : null,
       provider_title: typeof candidate.provider_title === "string" ? candidate.provider_title : undefined,
       place_name: candidate.place_name,
       latitude: candidate.latitude,
@@ -98,12 +111,12 @@ function geocodeErrorMessage(code: unknown, fallback: string): string {
   return typeof code === "string" && messages[code] ? messages[code] : fallback;
 }
 
-export async function geocodeDeliveryAddress(query: string, proximity?: { latitude: number; longitude: number }): Promise<{ success: boolean; results: GeocodedAddress[]; query?: string; interpretedQuery?: string; intent?: string; locality?: string | null; neighborhood?: string | null; landmark?: string | null; searchMethod?: GeocodeSearchMethod; hereUsed?: boolean; mapboxUsed?: boolean; geminiInterpretationUsed?: boolean; googleMapsGroundingUsed?: boolean; geminiRankingUsed?: boolean; candidatesCount?: number; attemptedQueries?: string[]; noConfidentMatch?: boolean; retryable?: boolean; error?: string }> {
+export async function geocodeDeliveryAddress(query: string, proximity?: { latitude: number; longitude: number }, purpose: "customer_delivery" | "pickup" | "dropoff" = "customer_delivery"): Promise<{ success: boolean; results: GeocodedAddress[]; query?: string; interpretedQuery?: string; intent?: string; locality?: string | null; neighborhood?: string | null; landmark?: string | null; searchMethod?: GeocodeSearchMethod; hereUsed?: boolean; mapboxUsed?: boolean; geminiInterpretationUsed?: boolean; googleMapsGroundingUsed?: boolean; geminiRankingUsed?: boolean; candidatesCount?: number; attemptedQueries?: string[]; noConfidentMatch?: boolean; retryable?: boolean; error?: string }> {
   const validProximity = proximity && isValidGeocodeCoordinate(proximity.latitude, proximity.longitude)
     ? { latitude: proximity.latitude, longitude: proximity.longitude }
     : undefined;
   const invoke = () => supabase.functions.invoke("geocode-delivery-address", {
-    body: { query: query.trim(), ...(validProximity ? { proximity: validProximity } : {}) },
+    body: { query: query.trim(), purpose, ...(validProximity ? { proximity: validProximity } : {}) },
   });
   let response = await invoke();
   const firstStatus = (response.error as { context?: Response } | null)?.context?.status;
@@ -140,7 +153,7 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
     locality: typeof data.locality === "string" ? data.locality : null,
     neighborhood: typeof data.neighborhood === "string" ? data.neighborhood : null,
     landmark: typeof data.landmark === "string" ? data.landmark : null,
-    searchMethod: data.search_method === "here_discover" || data.search_method === "here_discover_multi_query" || data.search_method === "gemini_first_multi_query"
+    searchMethod: data.search_method === "here_autocomplete" || data.search_method === "here_discover" || data.search_method === "here_discover_multi_query" || data.search_method === "gemini_first_multi_query"
       || data.search_method === "mapbox" || data.search_method === "gemini_query_expansion_mapbox"
       || data.search_method === "mapbox_no_match" || data.search_method === "mapbox_fallback_after_gemini_error"
       ? data.search_method
@@ -154,6 +167,86 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
     candidatesCount: typeof data.candidates_count === "number" ? data.candidates_count : undefined,
     attemptedQueries: Array.isArray(data.attempted_queries) ? data.attempted_queries.filter((value: unknown): value is string => typeof value === "string") : undefined,
     noConfidentMatch: data.no_confident_match === true,
+  };
+}
+
+export type ConfirmedLocation = {
+  resolutionId: string;
+  purpose: string;
+  source: "gps" | "geocoded_address" | "manual_pin";
+  provider: string;
+  latitude: number;
+  longitude: number;
+  accuracyM: number | null;
+  confidence: "high" | "medium" | "low" | null;
+  confirmationMethod: "exact_match" | "manual_pin";
+  confirmedAt: string;
+  expiresAt: string;
+};
+
+export async function resolveLocation(input: {
+  purpose: "customer_delivery" | "pickup" | "dropoff" | "courier_navigation";
+  source: "gps" | "manual_pin";
+  latitude: number;
+  longitude: number;
+  accuracyM?: number | null;
+  addressLabel?: string | null;
+  query?: string | null;
+}): Promise<{ success: boolean; resolutionId?: string; expiresAt?: string; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("resolve-location", {
+    body: {
+      purpose: input.purpose,
+      source: input.source,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      accuracy_m: input.accuracyM ?? null,
+      address_label: input.addressLabel ?? null,
+      query: input.query ?? null,
+    },
+  });
+  if (error) return { success: false, error: error.message };
+  if (!data?.success || typeof data.resolution_id !== "string") {
+    return { success: false, error: data?.error ?? "La résolution serveur du point GPS a échoué." };
+  }
+  return { success: true, resolutionId: data.resolution_id, expiresAt: data.expires_at };
+}
+
+export async function confirmLocation(input: {
+  resolutionId: string;
+  latitude?: number;
+  longitude?: number;
+  method: "exact_match" | "manual_pin";
+}): Promise<{ success: boolean; location?: ConfirmedLocation; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("confirm-location", {
+    body: {
+      resolution_id: input.resolutionId,
+      confirmation_latitude: input.latitude,
+      confirmation_longitude: input.longitude,
+      confirmation_method: input.method,
+    },
+  });
+  if (error) {
+    console.error("confirmLocation:", error.message);
+    return { success: false, error: error.message };
+  }
+  if (!data?.success || typeof data.resolution_id !== "string") {
+    return { success: false, error: data?.error ?? "La confirmation du point GPS a échoué." };
+  }
+  return {
+    success: true,
+    location: {
+      resolutionId: data.resolution_id,
+      purpose: String(data.purpose),
+      source: data.source,
+      provider: String(data.provider),
+      latitude: Number(data.latitude),
+      longitude: Number(data.longitude),
+      accuracyM: data.accuracy_m === null ? null : Number(data.accuracy_m),
+      confidence: data.confidence ?? null,
+      confirmationMethod: data.confirmation_method,
+      confirmedAt: String(data.confirmed_at),
+      expiresAt: String(data.expires_at),
+    },
   };
 }
 
@@ -176,7 +269,7 @@ export async function reverseGeocodeDeliveryLocation(latitude: number, longitude
 	return { success: true, address: data.address };
 }
 
-export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongitude: number): Promise<{
+export async function quoteDeliveryRoute(deliveryResolutionId: string): Promise<{
   success: boolean;
   quoteId?: string;
   distanceKm?: number;
@@ -185,7 +278,7 @@ export async function quoteDeliveryRoute(deliveryLatitude: number, deliveryLongi
   error?: string;
 }> {
   const { data, error } = await supabase.functions.invoke("quote-delivery", {
-    body: { delivery_latitude: deliveryLatitude, delivery_longitude: deliveryLongitude },
+    body: { delivery_resolution_id: deliveryResolutionId },
   });
   if (error) {
     console.error("quoteDeliveryRoute:", error.message);

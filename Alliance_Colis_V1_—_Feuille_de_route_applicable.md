@@ -1,8 +1,9 @@
 # Alliance Colis V1 — Feuille de route applicable
 
-**Date de référence :** 6 novembre 2026  
+**Date de référence :** 8 novembre 2026
 **Branche :** `master`  
-**Dernier commit audité :** `611606768ae8e48655b1be0eb15979550420c066`
+**Dernier commit publié :** `73e4df6` (`fix: harden phase 9 GPS location selection`)
+**Dernier commit audité :** `73e4df6` — contrôles locaux lint/build/diff-check passés
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -544,3 +545,35 @@ La réponse fournisseur du payout historique et la recette E2E restent obligatoi
 - Commit de correction : `60e002d4343b5cfed39895c454125e807519af55`.
 
 **Conclusion :** la protection Supabase contre le mélange Sandbox/Live est corrigée. La confirmation fournisseur du payout historique et un test payout Sandbox authentifié restent nécessaires pour clôturer la recette financière.
+
+
+---
+## Mise à jour opérationnelle — 8 novembre 2026 — Phase 9 GPS
+
+### Action exécutée
+La boucle ingénieur → superviseur → auditeur a été arrêtée à la demande du responsable après identification des corrections nécessaires. Les modifications locales ont été contrôlées puis publiées sur `master` dans le commit `73e4df6`.
+
+### Corrections publiées
+- remplacement de l’ancienne carte statique par une carte Leaflet réelle avec tuiles et pin rouge déplaçable ;
+- synchronisation du déplacement/clic du pin avec les coordonnées et le reverse-geocoding ;
+- invalidation systématique de la confirmation et de la résolution serveur après modification du point ;
+- confirmation serveur obligatoire avant devis et calcul de distance/prix ;
+- sécurisation des parcours Checkout, L2 et L3, y compris l’origine boutique ;
+- classement HERE conservant les résultats précis et écartant les résultats génériques d’Abidjan ;
+- résultats `low` ou explicitement génériques affichés comme non sélectionnables dans l’autocomplétion ;
+- message explicite demandant de préciser l’adresse ou de déplacer le repère lorsque tous les résultats sont trop généraux.
+
+### Preuves locales
+- `npm --prefix frontend run lint` : PASS ;
+- `npm run build` : PASS ;
+- `git diff --check` : PASS ;
+- publication GitHub : `origin/master` pointe sur `73e4df6` ;
+- aucun secret, aucune migration destructive et aucune donnée métier supprimée.
+
+### Portes encore ouvertes
+1. **P0 publication publique :** vérifier que Cloudflare Pages déploie bien `73e4df6`, que le marqueur de déploiement et les hashes d’assets servis correspondent au build, et que `alliancecolis.com` et `www.alliancecolis.com` servent la même release. Le contrôle précédent démontrait un ancien bundle public ; le push Git seul ne constitue pas une preuve de publication Cloudflare.
+2. **P1 recette GPS :** exécuter un parcours authentifié Checkout/L2/L3 avec recherche vague, résultat précis, déplacement tactile du pin, confirmation serveur, devis routier et refus d’une résolution expirée ou consommée.
+3. **P1 environnement :** exécuter la CI/build de publication sous Node 24 ; le Sandbox courant utilise Node 22 et émet uniquement un avertissement `EBADENGINE`.
+4. **P0 financier :** le verdict Live reste NO-GO tant que le payout FeexPay Sandbox historique, l’allowlist IP sortante et les recettes webhook/payout contrôlées ne sont pas rapprochés et prouvés.
+
+**Verdict de cette mise à jour :** code GPS phase 9 publié sur `master` et contrôlé localement ; publication publique et recette terrain non certifiées ; **NO-GO commercial maintenu**.

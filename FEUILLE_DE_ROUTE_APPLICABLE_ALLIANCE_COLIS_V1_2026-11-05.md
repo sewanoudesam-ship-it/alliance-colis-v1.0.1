@@ -1,8 +1,8 @@
 # Alliance Colis V1 — Feuille de route applicable
 
-**Date de référence :** 7 novembre 2026
+**Date de référence :** 8 novembre 2026 — mise à jour après PR #92
 **Branche :** `master`  
-**Dernier commit audité :** `f3282cd`
+**Commit fonctionnel de référence vérifié :** `b109966` (PR #92 fusionnée; CI master, déploiement Supabase et navigation live contrôlés le 8 novembre 2026)
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -304,6 +304,12 @@ Chaque opération de livraison possède une demande ou une commande source, une 
 - activer la protection contre les mots de passe compromis si elle est encore désactivée ;
 - qualifier l’alerte Dependabot modérée.
 
+### Mise à jour vérifiée le 7 novembre 2026 — ACL du dispatcher
+
+**Porte P0 ciblée : CORRIGÉE ET VÉRIFIÉE EN PRODUCTION.** L’audit read-only avait confirmé que `authenticated` pouvait exécuter directement `public.dispatch_next_courier(uuid, integer)`, fonction `SECURITY DEFINER` sans garde admin interne. Le commit `ceb2736` a retiré les privilèges directs à `PUBLIC`, `anon`, `authenticated` et `service_role` au moyen de la migration `20261107232631_restrict_dispatch_next_courier_direct_execute.sql` (`restrict_dispatch_next_courier_direct_execute`).
+
+Après application, le contrôle Supabase read-only confirme : accès direct refusé à `anon`, `authenticated` et `service_role`; wrapper `admin_dispatch_next_courier` toujours exécutable par `authenticated` avec contrôle `is_admin_user()`; worker et trigger toujours `SECURITY DEFINER`, propriétaires `postgres`, et trigger actif. Aucun enregistrement de livraison, paiement ou wallet n’a été modifié par cette correction. La CI master (frontend, Deno, type-check) et le job automatique de navigation coursier ont réussi.
+
 ### Critère de sortie
 
 Chaque RPC exposée possède une justification, un contrôle d’autorisation et un test de privilège négatif.
@@ -422,10 +428,214 @@ Nécessite en plus le support opérationnel, les politiques légales, le monitor
 
 ## 14. Prochaine action immédiate
 
-La prochaine action technique est **Phase 0 + Phase 1** :
+**Mise à jour du 8 novembre 2026 :** les actions pré-fusion de la PR #89 ont été traitées et la correction de liaison de référence Payin est maintenant fusionnée et déployée (preuves détaillées en §17). Le NO-GO financier reste toutefois en vigueur : le payout ambigu n’a pas été relancé ni rapproché pendant cette revue. Ne pas présenter les tests unitaires ou le déploiement comme une certification E2E.
 
-1. synchroniser et documenter le drift des migrations Supabase ;
-2. rapprocher la tentative payout existante sans la relancer ;
-3. ne modifier aucune table métier avant la conclusion de ces deux contrôles.
+La prochaine séquence est : (1) rapprocher le payout existant avec une preuve fournisseur et une configuration webhook confirmée par canal sécurisé, sans nouvelle soumission; (2) exécuter les scénarios Payin/fulfillment sur Sandbox et base isolée; (3) terminer la recette L1/L2/L3 et GPS sur Android réel; (4) clôturer les contrôles RLS et l’alignement du registre des migrations. Les responsabilités et portes sont reprises en §17.
 
-Après cela seulement, commencer Phase 2 sur le KYC frontend, dans une modification séparée, testée et réversible.
+---
+
+## 15. Phase 9 — Précision cartographique et expérience proche de Yango
+
+**Priorité : P0 — bloque la validation Live de paiement et la certification livraison**
+
+### Lot 9.1 — Moteur de recherche contextualisé
+
+**État au 7 novembre 2026 : DÉPLOYÉ ET CONTRÔLÉ.**
+
+La fonction `geocode-delivery-address`, version Supabase 24, applique désormais :
+
+- normalisation de la saisie ;
+- enrichissement avec `Côte d’Ivoire` ;
+- restriction HERE `countryCode:CIV` ;
+- HERE Autocomplete puis fallback HERE Discover ;
+- classement par type, pertinence et distance ;
+- classification `high`, `medium` ou `low` ;
+- retour de `feature_type`, `match_confidence` et `match_reason` ;
+- avertissement visible dans l’interface pour les résultats généraux ;
+- conservation de `verify_jwt=true`.
+
+### Preuves du lot 9.1
+
+- build frontend : PASS ;
+- `git diff --check` : PASS ;
+- fonction active : version 24 ;
+- appel non authentifié : HTTP 401 ;
+- paquet de déploiement import map : corrigé ;
+- aucune modification destructive de données ;
+- aucune clé HERE exposée au frontend.
+
+### Lot 9.2 — Métadonnées de confiance et validation serveur
+
+**État au 7 novembre 2026 : IMPLÉMENTÉ DANS MASTER ET MIGRATION SQL APPLIQUÉE; RECETTES TERRAIN À FAIRE.** La migration live correspondante est enregistrée sous `20261107223612` (`geocode_confidence_metadata_and_server_gate`). Le code master contient les métadonnées, les contrôles de confiance côté serveur et la limite de précision déclarée. Cela ne prouve ni la version exacte des Edge Functions effectivement servies, ni les recettes Android/L1/L2/L3.
+
+- [x] Ajouter aux commandes, demandes L2/L3 et devis l’identifiant fournisseur, le type de résultat, le score, la requête et le niveau de confiance (code + migration appliquée).
+- [x] Transmettre ces métadonnées du géocodage vers le devis puis le checkout (code master; recette de bout en bout à archiver).
+- [x] Refuser côté serveur les résultats généraux non confirmés selon le contrat de confiance (code master; tests négatifs à compléter).
+- [x] Imposer la limite de précision maximale de 1 km déclarée pour les positions GPS non corrigées (code master; cohérence avec le seuil présence/dispatch encore à traiter).
+- [x] Conserver les lignes historiques sans réécriture destructive.
+
+**Reste à valider avant clôture :** confirmer les versions Edge réellement servies, tester la provenance/confirmation du pin sans possibilité de contournement, couvrir les frontières tarifaires et les erreurs Mapbox/HERE, puis réussir les recettes réelles L1/L2/L3 sur Android.
+
+### Lot 9.3 — Base locale de points d’intérêt Alliance Colis
+
+**État : À FAIRE.**
+
+- créer une table de POI vérifiés ;
+- prévoir noms officiels, alias locaux, catégorie, commune, coordonnées, source et statut de vérification ;
+- enrichir progressivement Yopougon, Azito et les communes desservies ;
+- importer une base initiale OSM/HOTOSM après contrôle des licences et des doublons ;
+- réserver la validation et la correction des POI à l’administration.
+
+### Lot 9.4 — Confirmation cartographique obligatoire
+
+**État : PARTIELLEMENT DISPONIBLE — À DURCIR.**
+
+- conserver la carte Leaflet et le marqueur déplaçable existants ;
+- exiger le déplacement ou la confirmation du pin pour les résultats `medium` et `low` ;
+- afficher l’adresse inverse après déplacement ;
+- empêcher devis et paiement si la position n’est pas confirmée ;
+- appliquer le même contrat à L1, L2 et L3.
+
+### Porte de sortie Phase 9
+
+La phase sera clôturée seulement lorsque :
+
+1. `Yopougon Azito Carrefour policier` retourne des résultats contextualisés en Côte d’Ivoire ;
+2. un résultat général ne peut plus être validé silencieusement ;
+3. un pin manuel confirmé est utilisé pour le devis ;
+4. la qualité de chaque résolution est conservée ;
+5. les tests réels L1, L2 et L3 passent sur Android ;
+6. aucun paiement Live n’est activé avant la preuve complète.
+
+### Prochaine action technique
+
+Le lot 9.2 est déjà implémenté dans master et sa migration est enregistrée en production : ne pas le refaire. Confirmer les versions Edge réellement servies, terminer les tests de provenance/confirmation et réaliser la recette Android L1/L2/L3. La priorité de correction de code reste le risque financier L3 de la section 14; le payout demeure bloqué séparément.
+
+
+## 16. Audit comparatif du 7 novembre 2026 — photographie historique avant PR #89
+
+### État vérifié
+
+- Le snapshot audité avant correction était `origin/master` `ca607c4`; le correctif ACL est maintenant publié sur `master` au commit `ceb2736`.
+- Au moment de cette photographie (7 novembre), la PR #89 (`5d14d65`) était ouverte. Elle a depuis été fusionnée; consulter le §17 pour l’état courant et les contrôles post-déploiement.
+- Le socle L2/L3, le devis et la tarification serveur, le géocodage, le dispatch, les règles financières et les RPC de paiement/fulfillment sont déjà présents dans master. Ne pas recréer ces fondations : traiter les écarts et preuves ci-dessous.
+- Le correctif direct du dispatcher est clos : migration `20261107232631` appliquée, ACL refusée à `anon`, `authenticated` et `service_role`, wrapper admin conservé avec contrôle `is_admin_user()`, worker/trigger actifs. Le contrat de test read-only est versionné dans `supabase/tests/dispatch_next_courier_acl.sql`. Aucun paiement, livraison, wallet ni transaction historique n’a été modifié.
+
+### Blocages identifiés à l’époque avant fusion de la PR #89 — historique; statut actualisé en §17
+
+1. **Intégrité financière L3 :** l’audit du code PR signale qu’un `p_order_id` peut être associé à une course L3 sans preuve suffisante que la commande est payée et que toutes ses lignes correspondent à `origin_shop_id`. Fermer ce chemin ou imposer ces invariants côté serveur; tester qu’aucune commission ni aucun règlement vendeur indu ne peut en résulter.
+2. **Ordre des migrations :** la migration de PR #89 porte actuellement le numéro `20261107224700`, antérieur à la migration ACL déjà enregistrée en production `20261107232631`. Reversionner la migration PR #89 au-dessus de `20261107232631` avant application pour conserver une séquence locale/live cohérente.
+3. **Couverture :** les tests PR sont des tests unitaires de helpers; ils ne couvrent pas l’exécution réelle de la migration, les grants/overloads, les RPC SQL, les webhooks rejoués, les effets du ledger ni l’idempotence complète du fulfillment. Ajouter ou exécuter ces tests sur une base isolée lorsqu’elle est autorisée; à défaut, ne pas présenter les tests unitaires comme preuve E2E.
+4. **Contrat L2 et cartographie :** la checklist exige nom/téléphone du destinataire et une description minimale du colis, alors que les interfaces observées n’exposent pas encore l’ensemble de ces champs. De plus, la confirmation manuelle et certaines métadonnées de provenance sont fournies par le client; les lier à un état serveur persistant avant de considérer la confirmation de pin comme non contournable.
+
+### Boucle proposée à l’époque — historique; ordre actuel en §17
+
+1. Corriger le lien L3 commande/boutique/paiement et ajouter les régressions financières; préserver les règles existantes et ne recalculer aucun historique.
+2. Réordonner la migration PR, relancer CI et revue SQL/ACL; ne fusionner ni appliquer la PR avant la validation de ces points et la non-régression L1.
+3. Rendre la provenance et la confirmation cartographique non contournables côté serveur, puis harmoniser les seuils GPS présence/dispatch/route et rejeter `(0,0)`.
+4. Aligner le formulaire et le modèle L2 sur les champs destinataire/colis exigés par la checklist, sans changer la règle métier, puis ajouter les tests d’accès négatifs des RPC dispatch.
+5. Exécuter les recettes contrôlées L1/L2/L3, paiements/fulfillment Sandbox, dispatch et navigation sur Android, avec preuves datées des IDs de demande/livraison, références fournisseur, états et notifications.
+
+**Décision globale : NO-GO Live financier maintenu.** Le payout ambigu, le webhook payout en échec de rapprochement, la matrice multi-rôles et les preuves E2E/terrain restent des portes indépendantes; la fermeture de l’ACL dispatch ne les clôt pas.
+
+---
+
+## 17. Audit et état de rollout vérifiés le 8 novembre 2026
+
+### Corrections déjà appliquées — ne pas dupliquer
+
+- **L2/L3 (PR #89) :** fusionnée le 8 novembre à `0bdb418`. Le parcours L3 V1 est volontairement autonome : `p_order_id` non nul est refusé (`l3_order_link_not_supported`), l’origine provient d’une boutique approuvée et les coordonnées/adresse sont lues côté serveur. L’ancien overload est fail-closed et privé d’EXECUTE. Cette règle empêche l’association non vérifiée d’une commande/commission, mais ne constitue pas encore un fulfillment marketplace L3 par commande.
+- **Référence Payin (PR #90) :** fusionnée à `8cbffb8` le 8 novembre. Le webhook ne lie plus une référence tirée d’un callback public avant la vérification FeexPay. La liaison est faite après validation provider de la référence, du montant et du callback; l’UPDATE exige une référence locale encore NULL, accepte une course idempotente sur la même référence et refuse une référence concurrente différente.
+- **Dispatcher :** le verrou ACL reste clos depuis la migration `20261107232631`; l’exécution directe demeure refusée aux rôles applicatifs non autorisés.
+
+### Preuves de validation et de déploiement
+
+- Master courant : `8cbffb804fca449741b8717ccbf4b904c2bb960a`.
+- PR #89 : CI master réussie (`42429395749`); le contrôle SQL en lecture seule confirme le refus du lien L3 commande non pris en charge, ainsi que l’index unique `deliveries(delivery_request_id)`.
+- PR #90 : deux runs CI de PR réussis (`42431446431`, `42431442054`). Validations locales : Node 24 lint/build PASS, format/lint/type-check Deno PASS, 18 tests Deno PASS, `git diff --check` PASS.
+- Run master après PR #90 : `42431541572` PASS; les jobs Frontend CI, « Deploy L2/L3 delivery Edge Functions » et « Deploy live courier navigation » sont réussis.
+- Supabase après déploiement : `feexpay-webhook` actif v46 (`verify_jwt=false`, contrôle du statut provider conservé); `quote-delivery-request` actif v10 et `feexpay-create-delivery-payment` actif v18 (`verify_jwt=true`). Le source live du webhook contient le garde nouvellement fusionné.
+- Cloudflare : `https://www.alliancecolis.com/deployment-marker.txt` répond HTTP 200 et annonce `master` / `8cbffb804fca449741b8717ccbf4b904c2bb960a`, identique au commit testé.
+- Aucun paiement FeexPay, payout, écriture de wallet, livraison de test ou modification de ligne métier n’a été effectué pendant cette boucle.
+
+### Écarts et portes toujours ouvertes
+
+1. **Payout / argent : NO-GO.** Le dernier état des demandes/tentatives ambiguës et l’erreur d’authentification webhook sont ceux consignés précédemment; ils n’ont pas été relus ici. Aucune relance n’est autorisée tant que les preuves fournisseur et l’authentification du webhook ne sont pas confirmées par un canal sécurisé. La PR #87 « relancer le versement » est toujours ouverte, basée sur un ancien master et ses deux runs CI visibles échouent; ne pas fusionner ni exposer son bouton avant rebase, CI verte et fermeture de la porte opérationnelle.
+2. **Historique migrations à aligner :** le fichier Git de la garde L2/L3 porte le préfixe `20261108001500`, tandis que Supabase l’enregistre en live sous la version `20261108002329` (`harden_l2_l3_delivery_origin`). Ne pas rejouer le DDL et ne pas exécuter un `db push` aveugle; réconcilier le registre avec la procédure Supabase approuvée avant la prochaine migration.
+3. **L3 lié à une commande marketplace :** toujours non implémenté et refusé par le serveur. Avant ouverture de ce parcours, spécifier atomiquement la preuve de paiement, les lignes de la boutique, le fulfillment, les commissions et l’idempotence du ledger.
+4. **Tests d’intégration :** les 18 tests Deno sont des tests existants/unitaires; la liaison conditionnelle doit encore être couverte par des tests de handler avec provider/PostgREST simulés, notamment statut provider invalide, retries et deux callbacks concurrents.
+5. **Recette terrain/mobile :** aucun résultat Android réel à Abidjan n’a été produit dans cette boucle. Les cibles d’ouverture <2 s et d’interaction <1 s restent à mesurer sur appareil; L1/L2/L3, confirmation du pin, GPS et dispatch restent à certifier.
+6. **Autres portes :** matrice RLS multi-rôles, tables sans policy, écritures legacy, emails opérationnels, qualification Dependabot, restauration/rollback et recette Sandbox des quatre réseaux restent à clôturer selon les sections correspondantes.
+
+### Ordre exact de la prochaine boucle
+
+1. **Payout :** ne pas créer de tentative ni relancer une tentative ambiguë; faire confirmer par l’opérateur FeexPay, hors chat, l’authentification webhook attendue et l’état fournisseur de chaque tentative existante; rapprocher ensuite uniquement sur preuve.
+2. **Environnement isolé :** établir/valider un environnement de test distinct avant toute écriture de recette; si indisponible, rester en tests unitaires/mockés et ne pas utiliser les lignes réelles.
+3. **Payin :** ajouter les tests de handler/mock PostgREST pour la liaison tardive puis dérouler MTN, Moov, Orange et Wave en Sandbox (succès, échec, annulation, doublon et reprise).
+4. **Livraison :** certifier L1/L2 et le L3 autonome sur Android; garder le lien L3 à une commande désactivé tant que son contrat financier n’est pas conçu et testé.
+5. **Exploitation :** aligner le registre migrations, clôturer RLS/legacy et vérifier rollback/publication; réévaluer le NO-GO seulement sur preuves datées.
+
+**Décision au 8 novembre : NO-GO pour les paiements Live maintenu.** La publication vérifiable et deux corrections de sécurité sont closes; elles ne remplacent ni le rapprochement payout ni les recettes terrain/intégration.
+
+---
+
+## 18. Phase 10 — Recette terrain planifiée pour la semaine prochaine
+
+**Priorité : P0 — porte obligatoire avant tout GO Live financier**
+**État au 8 novembre 2026 : PLAN DE TEST PUBLIÉ — EXÉCUTION À PLANIFIER.**
+
+Le rapport opérationnel détaillé est disponible dans `RAPPORT_TEST_TERRAIN_ALLIANCE_COLIS_V1_2026-11-08.md` et couvre les scénarios GPS/HERE/Mapbox, L1, L2, L3, Payin, Payout, rôles, RLS, navigation Android, reprise réseau et décision GO/NO-GO.
+
+### 18.1 Règles Sandbox
+
+- conserver `FEEXPAY_ENVIRONMENT=sandbox` et `FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me` pendant toute la recette Sandbox ;
+- utiliser uniquement une clé et un Shop ID issus du même compte FeexPay Sandbox ;
+- confirmer avant J1 les numéros ou comptes téléphoniques Sandbox autorisés par FeexPay ;
+- ne pas inventer ni déduire un numéro de test à partir d’un numéro réel ;
+- renseigner dans le procès-verbal les identifiants `SANDBOX-PAY-01`, `SANDBOX-PAY-02`, `SANDBOX-PAYOUT-01` et `SANDBOX-REPLAY-01` avec la preuve d’autorisation fournisseur ;
+- ne jamais utiliser le bouton administratif de confirmation manuelle pour simuler un paiement ;
+- ne jamais relancer un payout `PENDING`, `processing` ou `reconciliation_pending` sans rapprochement fournisseur.
+
+### 18.2 Séquence d’exécution
+
+1. **J-2/J-1 :** préparer les comptes séparés client, vendeur, deux coursiers et administrateur; confirmer les appareils Android, les secrets Sandbox et les numéros autorisés.
+2. **J1 :** tester la recherche HERE, le point d’intérêt, le pin manuel, la précision cible inférieure à 1 km et la consommation unique des résolutions GPS.
+3. **J2 :** certifier L1 Marketplace → client : panier, devis, Payin Sandbox, fulfillment, dispatch, navigation et clôture.
+4. **J3 :** certifier L2 A → B : deux points GPS, devis, demande indépendante de Marketplace, Payin, dispatch administrateur/automatique, navigation et preuve de remise.
+5. **J4 :** certifier L3 boutique → client : origine boutique, destination client, prix séparé, dispatch, navigation et historique.
+6. **J5 :** exécuter sécurité, RLS, double clic, expiration de session, GPS désactivé, reprise réseau, webhook rejoué et décision formelle.
+
+### 18.3 Matrice minimale à exécuter
+
+| Domaine | Scénarios obligatoires | Porte de sortie |
+|---|---|---|
+| GPS/HERE | recherche contextualisée, pin manuel, résultat général, expiration, résolution réutilisée | aucun devis avec résolution déjà consommée |
+| L1 | succès, prix altéré côté navigateur, Payin succès/échec, webhook rejoué, livraison | une seule commande, un seul fulfillment |
+| L2 | A/B confirmé, route indisponible, double clic, paiement, dispatch, navigation | aucune dépendance à un faux panier Marketplace |
+| L3 | origine boutique, absence de fallback entrepôt, montant séparé, livraison | boutique et destination correctes côté serveur |
+| Payout | uniquement si FeexPay confirme le scénario Sandbox | référence fournisseur et état local cohérents |
+| Sécurité | client/vendeur/coursier/admin et accès négatifs | aucune fuite de données ni action interdite |
+
+### 18.4 Preuves obligatoires
+
+Pour chaque scénario, archiver l’identifiant, l’heure UTC, le compte utilisé, les références de commande/demande/devis/livraison/résolution, les coordonnées et leur précision, la distance, le tarif, la référence FeexPay, les statuts fournisseur et locaux, les captures, les logs pertinents et le résultat `PASS`, `FAIL`, `BLOCKED` ou `NOT RUN`.
+
+Les secrets, PIN, JWT complets et données personnelles non nécessaires sont exclus des preuves.
+
+### 18.5 Porte Live après la recette terrain
+
+Le test réel ne sera autorisé qu’après :
+
+- clôture du GO Sandbox ;
+- confirmation de `FEEXPAY_ENVIRONMENT=production`, de l’URL Live, du Shop ID et de la clé Live correspondants ;
+- configuration et test du webhook Live ;
+- validation du secret payout et de l’allowlist IP/egress fixe si un payout Live est envisagé ;
+- sauvegarde, rollback et monitoring prêts ;
+- plafond financier écrit et test faible montant approuvé ;
+- signature du responsable métier, du responsable technique et du responsable financier.
+
+### 18.6 Critères d’arrêt
+
+Tout double débit, double crédit wallet, montant incohérent, fuite de donnée, paiement sans commande, commande sans paiement confirmé, webhook non authentifié, référence fournisseur inconnue ou GPS attribué au mauvais utilisateur provoque un arrêt immédiat et maintient le NO-GO.
+
+**Livrables attendus :** rapport terrain signé, matrice de preuves, liste d’incidents, décision Sandbox, puis — si toutes les portes sont vertes — procès-verbal du test Live contrôlé.
