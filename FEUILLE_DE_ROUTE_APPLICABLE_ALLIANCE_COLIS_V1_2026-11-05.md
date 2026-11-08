@@ -1,8 +1,8 @@
 # Alliance Colis V1 — Feuille de route applicable
 
-**Date de référence :** 8 novembre 2026
+**Date de référence :** 8 novembre 2026 — mise à jour après PR #92
 **Branche :** `master`  
-**Commit fonctionnel de référence vérifié :** `8cbffb8` (CI master, déploiement Supabase et marqueur Cloudflare contrôlés le 8 novembre 2026)
+**Commit fonctionnel de référence vérifié :** `b109966` (PR #92 fusionnée; CI master, déploiement Supabase et navigation live contrôlés le 8 novembre 2026)
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -576,3 +576,66 @@ Le lot 9.2 est déjà implémenté dans master et sa migration est enregistrée 
 5. **Exploitation :** aligner le registre migrations, clôturer RLS/legacy et vérifier rollback/publication; réévaluer le NO-GO seulement sur preuves datées.
 
 **Décision au 8 novembre : NO-GO pour les paiements Live maintenu.** La publication vérifiable et deux corrections de sécurité sont closes; elles ne remplacent ni le rapprochement payout ni les recettes terrain/intégration.
+
+---
+
+## 18. Phase 10 — Recette terrain planifiée pour la semaine prochaine
+
+**Priorité : P0 — porte obligatoire avant tout GO Live financier**
+**État au 8 novembre 2026 : PLAN DE TEST PUBLIÉ — EXÉCUTION À PLANIFIER.**
+
+Le rapport opérationnel détaillé est disponible dans `RAPPORT_TEST_TERRAIN_ALLIANCE_COLIS_V1_2026-11-08.md` et couvre les scénarios GPS/HERE/Mapbox, L1, L2, L3, Payin, Payout, rôles, RLS, navigation Android, reprise réseau et décision GO/NO-GO.
+
+### 18.1 Règles Sandbox
+
+- conserver `FEEXPAY_ENVIRONMENT=sandbox` et `FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me` pendant toute la recette Sandbox ;
+- utiliser uniquement une clé et un Shop ID issus du même compte FeexPay Sandbox ;
+- confirmer avant J1 les numéros ou comptes téléphoniques Sandbox autorisés par FeexPay ;
+- ne pas inventer ni déduire un numéro de test à partir d’un numéro réel ;
+- renseigner dans le procès-verbal les identifiants `SANDBOX-PAY-01`, `SANDBOX-PAY-02`, `SANDBOX-PAYOUT-01` et `SANDBOX-REPLAY-01` avec la preuve d’autorisation fournisseur ;
+- ne jamais utiliser le bouton administratif de confirmation manuelle pour simuler un paiement ;
+- ne jamais relancer un payout `PENDING`, `processing` ou `reconciliation_pending` sans rapprochement fournisseur.
+
+### 18.2 Séquence d’exécution
+
+1. **J-2/J-1 :** préparer les comptes séparés client, vendeur, deux coursiers et administrateur; confirmer les appareils Android, les secrets Sandbox et les numéros autorisés.
+2. **J1 :** tester la recherche HERE, le point d’intérêt, le pin manuel, la précision cible inférieure à 1 km et la consommation unique des résolutions GPS.
+3. **J2 :** certifier L1 Marketplace → client : panier, devis, Payin Sandbox, fulfillment, dispatch, navigation et clôture.
+4. **J3 :** certifier L2 A → B : deux points GPS, devis, demande indépendante de Marketplace, Payin, dispatch administrateur/automatique, navigation et preuve de remise.
+5. **J4 :** certifier L3 boutique → client : origine boutique, destination client, prix séparé, dispatch, navigation et historique.
+6. **J5 :** exécuter sécurité, RLS, double clic, expiration de session, GPS désactivé, reprise réseau, webhook rejoué et décision formelle.
+
+### 18.3 Matrice minimale à exécuter
+
+| Domaine | Scénarios obligatoires | Porte de sortie |
+|---|---|---|
+| GPS/HERE | recherche contextualisée, pin manuel, résultat général, expiration, résolution réutilisée | aucun devis avec résolution déjà consommée |
+| L1 | succès, prix altéré côté navigateur, Payin succès/échec, webhook rejoué, livraison | une seule commande, un seul fulfillment |
+| L2 | A/B confirmé, route indisponible, double clic, paiement, dispatch, navigation | aucune dépendance à un faux panier Marketplace |
+| L3 | origine boutique, absence de fallback entrepôt, montant séparé, livraison | boutique et destination correctes côté serveur |
+| Payout | uniquement si FeexPay confirme le scénario Sandbox | référence fournisseur et état local cohérents |
+| Sécurité | client/vendeur/coursier/admin et accès négatifs | aucune fuite de données ni action interdite |
+
+### 18.4 Preuves obligatoires
+
+Pour chaque scénario, archiver l’identifiant, l’heure UTC, le compte utilisé, les références de commande/demande/devis/livraison/résolution, les coordonnées et leur précision, la distance, le tarif, la référence FeexPay, les statuts fournisseur et locaux, les captures, les logs pertinents et le résultat `PASS`, `FAIL`, `BLOCKED` ou `NOT RUN`.
+
+Les secrets, PIN, JWT complets et données personnelles non nécessaires sont exclus des preuves.
+
+### 18.5 Porte Live après la recette terrain
+
+Le test réel ne sera autorisé qu’après :
+
+- clôture du GO Sandbox ;
+- confirmation de `FEEXPAY_ENVIRONMENT=production`, de l’URL Live, du Shop ID et de la clé Live correspondants ;
+- configuration et test du webhook Live ;
+- validation du secret payout et de l’allowlist IP/egress fixe si un payout Live est envisagé ;
+- sauvegarde, rollback et monitoring prêts ;
+- plafond financier écrit et test faible montant approuvé ;
+- signature du responsable métier, du responsable technique et du responsable financier.
+
+### 18.6 Critères d’arrêt
+
+Tout double débit, double crédit wallet, montant incohérent, fuite de donnée, paiement sans commande, commande sans paiement confirmé, webhook non authentifié, référence fournisseur inconnue ou GPS attribué au mauvais utilisateur provoque un arrêt immédiat et maintient le NO-GO.
+
+**Livrables attendus :** rapport terrain signé, matrice de preuves, liste d’incidents, décision Sandbox, puis — si toutes les portes sont vertes — procès-verbal du test Live contrôlé.
