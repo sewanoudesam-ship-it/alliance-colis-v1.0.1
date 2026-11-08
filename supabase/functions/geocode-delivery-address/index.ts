@@ -1,33 +1,33 @@
+// deno-lint-ignore-file no-import-prefix -- Supabase Edge Functions use the pinned esm.sh runtime import.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const DEFAULT_SEARCH_CENTER = { latitude: 5.36, longitude: -4.0 };
-// Mapbox Geocoding v5 does not accept `street` in the `types` parameter.
-// Sending it makes the provider reject every search with HTTP 422.
-const ALLOWED_TYPES = new Set(["address", "poi", "neighborhood", "locality", "place"]);
-const BROAD_TYPES = new Set(["country", "region", "district", "postcode"]);
+const HERE_ENDPOINT = "https://discover.search.hereapi.com/v1/discover";
 const cors = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: cors });
 
-type MapboxFeature = {
+type HereItem = {
   id?: unknown;
-  text?: unknown;
-  place_name?: unknown;
-  center?: unknown;
-  geometry?: { coordinates?: unknown };
-  relevance?: unknown;
-  place_type?: unknown;
-  properties?: { category?: unknown };
+  title?: unknown;
+  address?: { label?: unknown };
+  position?: { lat?: unknown; lng?: unknown };
+  distance?: unknown;
+  resultType?: unknown;
+  scoring?: { queryScore?: unknown } | null;
+  categories?: Array<{ id?: unknown; name?: unknown; primary?: unknown }>;
 };
 
 type LocationPurpose = "customer_delivery" | "pickup" | "dropoff";
-
-type GeocodeResult = {
+type SearchResult = {
   id: string | null;
+  provider: "here";
   provider_title: string;
   place_name: string;
   latitude: number;
@@ -41,17 +41,33 @@ type GeocodeResult = {
   resolution_id: string | null;
 };
 
-function validCoordinate(value: unknown, min: number, max: number): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
+function validCoordinate(
+  value: unknown,
+  min: number,
+  max: number,
+): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= min &&
+    value <= max;
 }
 
-function distanceMeters(aLat: number, aLng: number, bLat: number, bLng: number) {
+function distanceMeters(
+  aLat: number,
+  aLng: number,
+  bLat: number,
+  bLng: number,
+) {
   const radians = (value: number) => (value * Math.PI) / 180;
   const dLat = radians(bLat - aLat);
   const dLng = radians(bLng - aLng);
-  const a = Math.sin(dLat / 2) ** 2
-    + Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(dLng / 2) ** 2;
+  const a = Math.sin(dLat / 2) ** 2 +
+    Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+}
+
+function confidenceFor(resultType: string) {
+  return resultType === "address" || resultType === "place"
+    ? "high" as const
+    : "medium" as const;
 }
 
 Deno.serve(async (req: Request) => {
@@ -60,15 +76,17 @@ Deno.serve(async (req: Request) => {
 
   const url = Deno.env.get("SUPABASE_URL");
   const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const key = Deno.env.get("MAPBOX_ACCESS_TOKEN")?.trim();
+  const hereKey = Deno.env.get("HERE_API_KEY")?.trim();
   if (!url || !service) return reply({ error: "server_not_configured" }, 503);
-  if (!key) return reply({ error: "mapbox_not_configured" }, 503);
+  if (!hereKey) return reply({ error: "here_not_configured" }, 503);
 
   const bearer = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   if (!bearer) return reply({ error: "unauthorized" }, 401);
   const supabase = createClient(url, service);
   const auth = await supabase.auth.getUser(bearer);
-  if (auth.error || !auth.data.user) return reply({ error: "unauthorized" }, 401);
+  if (auth.error || !auth.data.user) {
+    return reply({ error: "unauthorized" }, 401);
+  }
 
   let body: {
     query?: unknown;
@@ -81,85 +99,129 @@ Deno.serve(async (req: Request) => {
     return reply({ error: "invalid_json" }, 400);
   }
 
-  const query = typeof body.query === "string" ? body.query.trim().replace(/\s+/g, " ") : "";
-  if (query.length < 3 || query.length > 180) return reply({ error: "address_query_invalid" }, 400);
-  const purpose: LocationPurpose = body.purpose === "pickup" || body.purpose === "dropoff"
-    ? body.purpose
-    : "customer_delivery";
+  const query = typeof body.query === "string"
+    ? body.query.trim().replace(/\s+/g, " ")
+    : "";
+  if (query.length < 3 || query.length > 180) {
+    return reply({ error: "address_query_invalid" }, 400);
+  }
+  const purpose: LocationPurpose =
+    body.purpose === "pickup" || body.purpose === "dropoff"
+      ? body.purpose
+      : "customer_delivery";
 
   const latitude = Number(body.proximity?.latitude);
   const longitude = Number(body.proximity?.longitude);
-  const hasValidProximity = validCoordinate(latitude, -90, 90)
-    && validCoordinate(longitude, -180, 180)
-    && !(latitude === 0 && longitude === 0);
-  const searchCenter = hasValidProximity ? { latitude, longitude } : DEFAULT_SEARCH_CENTER;
+  const hasValidProximity = validCoordinate(latitude, -90, 90) &&
+    validCoordinate(longitude, -180, 180) &&
+    !(latitude === 0 && longitude === 0);
+  const searchCenter = hasValidProximity
+    ? { latitude, longitude }
+    : DEFAULT_SEARCH_CENTER;
   const params = new URLSearchParams({
-    access_token: key,
-    autocomplete: "true",
-    country: "ci",
-    language: "fr",
-    limit: "10",
-    proximity: `${searchCenter.longitude},${searchCenter.latitude}`,
-    types: [...ALLOWED_TYPES].join(","),
     q: query,
+    at: `${searchCenter.latitude},${searchCenter.longitude}`,
+    in: "countryCode:CIV",
+    limit: "10",
+    lang: "fr-FR",
+    apiKey: hereKey,
   });
 
   const requestStartedAt = Date.now();
   let response: Response;
   try {
-    response = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?${params}`, {
+    response = await fetch(`${HERE_ENDPOINT}?${params.toString()}`, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(8000),
     });
   } catch (error) {
-    console.error("mapbox_geocoding_unavailable", { reason: error instanceof Error ? error.name : "unknown" });
-    return reply({ error: "mapbox_search_unavailable", retryable: true }, 502);
-  }
-  if (!response.ok) {
-    console.error("mapbox_geocoding_failed", { status: response.status });
-    return reply({ error: "mapbox_search_unavailable", retryable: true, provider_status: response.status }, 502);
+    console.error("here_discover_unavailable", {
+      reason: error instanceof Error ? error.name : "unknown",
+    });
+    return reply({ error: "here_search_unavailable", retryable: true }, 502);
   }
 
-  let providerBody: { features?: MapboxFeature[] } = {};
+  if (!response.ok) {
+    let providerError: string | null = null;
+    try {
+      const providerBody = await response.json();
+      providerError = typeof providerBody?.error === "string"
+        ? providerBody.error.slice(0, 80)
+        : null;
+    } catch {
+      // Do not expose the provider response or request URL.
+    }
+    console.error("here_discover_failed", {
+      status: response.status,
+      providerError,
+    });
+    return reply({
+      error: "here_search_unavailable",
+      retryable: true,
+      provider_status: response.status,
+    }, 502);
+  }
+
+  let providerBody: { items?: HereItem[] } = {};
   try {
     providerBody = await response.json();
   } catch {
-    return reply({ error: "mapbox_search_unavailable", retryable: true }, 502);
+    console.error("here_discover_invalid_json");
+    return reply({ error: "here_search_unavailable", retryable: true }, 502);
   }
 
-  const results: GeocodeResult[] = (Array.isArray(providerBody.features) ? providerBody.features : []).flatMap((feature) => {
-    const types = Array.isArray(feature.place_type)
-      ? feature.place_type.filter((value): value is string => typeof value === "string")
-      : [];
-    const featureType = types.find((value) => ALLOWED_TYPES.has(value)) ?? types[0] ?? null;
-    if (!featureType || BROAD_TYPES.has(featureType) || !ALLOWED_TYPES.has(featureType)) return [];
-    const center = Array.isArray(feature.center) ? feature.center : feature.geometry?.coordinates;
-    const itemLongitude = center?.[0];
-    const itemLatitude = center?.[1];
-    if (!validCoordinate(itemLatitude, -90, 90) || !validCoordinate(itemLongitude, -180, 180)
-      || (itemLatitude === 0 && itemLongitude === 0)) return [];
-    const placeName = typeof feature.place_name === "string"
-      ? feature.place_name
-      : typeof feature.text === "string" ? feature.text : "";
-    if (!placeName) return [];
-    const confidence = featureType === "address" || featureType === "poi" || featureType === "street"
-      ? "high"
-      : "medium";
-    return [{
-      id: typeof feature.id === "string" ? feature.id : null,
-      provider_title: typeof feature.text === "string" ? feature.text : placeName,
-      place_name: placeName,
-      latitude: itemLatitude,
-      longitude: itemLongitude,
-      distance_meters: hasValidProximity ? Math.round(distanceMeters(latitude, longitude, itemLatitude, itemLongitude)) : null,
-      relevance: typeof feature.relevance === "number" && Number.isFinite(feature.relevance) ? feature.relevance : null,
-      feature_type: featureType,
-      category: typeof feature.properties?.category === "string" ? feature.properties.category : null,
-      match_confidence: confidence,
-      matched_query: query,
-      resolution_id: null,
-    }];
-  });
+  const results: SearchResult[] =
+    (Array.isArray(providerBody.items) ? providerBody.items : []).flatMap(
+      (item) => {
+        const title = typeof item.title === "string" ? item.title.trim() : "";
+        const itemLatitude = item.position?.lat;
+        const itemLongitude = item.position?.lng;
+        const resultType = typeof item.resultType === "string"
+          ? item.resultType
+          : "place";
+        if (
+          !title || !validCoordinate(itemLatitude, -90, 90) ||
+          !validCoordinate(itemLongitude, -180, 180) ||
+          (itemLatitude === 0 && itemLongitude === 0)
+        ) return [];
+        const category = Array.isArray(item.categories)
+          ? item.categories.find((entry) => entry?.primary === true)?.name ??
+            item.categories[0]?.name
+          : undefined;
+        return [{
+          id: typeof item.id === "string" ? item.id : null,
+          provider: "here" as const,
+          provider_title: title,
+          place_name: typeof item.address?.label === "string"
+            ? item.address.label
+            : title,
+          latitude: itemLatitude,
+          longitude: itemLongitude,
+          distance_meters:
+            typeof item.distance === "number" && Number.isFinite(item.distance)
+              ? item.distance
+              : hasValidProximity
+              ? Math.round(
+                distanceMeters(
+                  latitude,
+                  longitude,
+                  itemLatitude,
+                  itemLongitude,
+                ),
+              )
+              : null,
+          relevance: typeof item.scoring?.queryScore === "number" &&
+              Number.isFinite(item.scoring.queryScore)
+            ? item.scoring.queryScore
+            : null,
+          feature_type: resultType,
+          category: typeof category === "string" ? category : null,
+          match_confidence: confidenceFor(resultType),
+          matched_query: query,
+          resolution_id: null,
+        }];
+      },
+    );
 
   if (results.length > 0) {
     const { data: resolutions, error: resolutionError } = await supabase
@@ -168,7 +230,7 @@ Deno.serve(async (req: Request) => {
         user_id: auth.data.user.id,
         purpose,
         source: "geocoded_address",
-        provider: "mapbox",
+        provider: "here",
         provider_result_id: result.id,
         query,
         address_label: result.place_name,
@@ -177,6 +239,7 @@ Deno.serve(async (req: Request) => {
         accuracy_m: null,
         confidence: result.match_confidence,
         metadata: {
+          provider_title: result.provider_title,
           feature_type: result.feature_type,
           category: result.category,
           relevance: result.relevance,
@@ -186,23 +249,30 @@ Deno.serve(async (req: Request) => {
       })))
       .select("id,provider_result_id,latitude,longitude,address_label");
     if (resolutionError || !resolutions) {
-      console.error("location_resolution_persist_failed", resolutionError?.message ?? "empty_response");
+      console.error(
+        "location_resolution_persist_failed",
+        resolutionError?.message ?? "empty_response",
+      );
       return reply({ error: "location_resolution_persist_failed" }, 503);
     }
     const resolutionByKey = new Map<string, string>();
     for (const resolution of resolutions) {
-      const keyForResult = resolution.provider_result_id
-        ?? `${Number(resolution.latitude).toFixed(6)}:${Number(resolution.longitude).toFixed(6)}:${resolution.address_label}`;
-      resolutionByKey.set(keyForResult, resolution.id);
+      const key = resolution.provider_result_id ??
+        `${Number(resolution.latitude).toFixed(6)}:${
+          Number(resolution.longitude).toFixed(6)
+        }:${resolution.address_label}`;
+      resolutionByKey.set(key, resolution.id);
     }
     for (const result of results) {
-      const keyForResult = result.id
-        ?? `${result.latitude.toFixed(6)}:${result.longitude.toFixed(6)}:${result.place_name}`;
-      result.resolution_id = resolutionByKey.get(keyForResult) ?? null;
+      const key = result.id ??
+        `${result.latitude.toFixed(6)}:${
+          result.longitude.toFixed(6)
+        }:${result.place_name}`;
+      result.resolution_id = resolutionByKey.get(key) ?? null;
     }
   }
 
-  console.log("mapbox_geocoding_completed", {
+  console.log("here_discover_completed", {
     resultCount: results.length,
     proximityProvided: hasValidProximity,
     purpose,
@@ -213,12 +283,18 @@ Deno.serve(async (req: Request) => {
     query,
     interpreted_query: query,
     intent: "address_or_landmark",
+    locality: null,
+    neighborhood: null,
+    landmark: null,
     results,
-    search_method: "mapbox",
-    here_used: false,
-    mapbox_used: true,
+    search_method: "here_discover",
+    here_used: true,
+    mapbox_used: false,
+    gemini_interpretation_used: false,
+    google_maps_grounding_used: false,
+    gemini_ranking_used: false,
     candidates_count: results.length,
     attempted_queries: [query],
-    no_confident_match: results.every((result) => result.match_confidence !== "high"),
+    no_confident_match: results.length === 0,
   });
 });

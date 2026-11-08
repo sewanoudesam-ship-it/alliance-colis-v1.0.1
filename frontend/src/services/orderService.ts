@@ -10,8 +10,9 @@ export type CheckoutResult = {
 };
 
 export type GeocodedAddress = {
-  id: string | null;
-  resolution_id?: string | null;
+	id: string | null;
+	provider?: "here" | "mapbox";
+	resolution_id?: string | null;
   provider_title?: string;
   place_name: string;
   latitude: number;
@@ -39,8 +40,9 @@ export type GeocodeSearchMethod = "here_autocomplete" | "here_discover" | "here_
 
 type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown; provider_status?: unknown };
 type GeocodeCandidatePayload = {
-  id?: unknown;
-  resolution_id?: unknown;
+	id?: unknown;
+	provider?: unknown;
+	resolution_id?: unknown;
   provider_title?: unknown;
   place_name?: unknown;
   latitude?: unknown;
@@ -65,9 +67,10 @@ function parseGeocodeResults(value: unknown): GeocodedAddress[] {
   return value.flatMap((candidate: GeocodeCandidatePayload) => {
     if (typeof candidate?.place_name !== "string" || !candidate.place_name.trim()
       || !isValidGeocodeCoordinate(candidate.latitude, candidate.longitude)) return [];
-    return [{
-      id: typeof candidate.id === "string" ? candidate.id : null,
-      resolution_id: typeof candidate.resolution_id === "string" ? candidate.resolution_id : null,
+		return [{
+		  id: typeof candidate.id === "string" ? candidate.id : null,
+		  provider: candidate.provider === "here" || candidate.provider === "mapbox" ? candidate.provider : undefined,
+		  resolution_id: typeof candidate.resolution_id === "string" ? candidate.resolution_id : null,
       provider_title: typeof candidate.provider_title === "string" ? candidate.provider_title : undefined,
       place_name: candidate.place_name,
       latitude: candidate.latitude,
