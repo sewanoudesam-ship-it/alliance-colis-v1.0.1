@@ -41,6 +41,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | undefined>();
   const busyRef = useRef(false);
+  const mapAddressRequestRef = useRef(0);
 
   function useCurrentLocation() {
     if (!navigator.geolocation) {
@@ -110,6 +111,27 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setResolutionId(result.resolution_id ?? null);
     setLocationConfirmed(false);
     setNotice("Repère sélectionné. Vérifiez le lieu indiqué, puis confirmez-le.");
+  }
+
+  async function handleMapPointChange(nextLatitude: number, nextLongitude: number) {
+    const requestId = ++mapAddressRequestRef.current;
+    setLatitude(nextLatitude.toFixed(7));
+    setLongitude(nextLongitude.toFixed(7));
+    setAccuracyM(null);
+    setLocationSource("manual_confirmation");
+    setLocationConfirmed(false);
+    setResolutionId(null);
+    setGeocodeMetadata(null);
+    setAddress(`Position GPS ${nextLatitude.toFixed(6)}, ${nextLongitude.toFixed(6)}`);
+    setNotice("Point GPS sélectionné. Identification de l’adresse en cours…");
+    const reverseGeocode = await reverseGeocodeDeliveryLocation(nextLatitude, nextLongitude);
+    if (requestId !== mapAddressRequestRef.current) return;
+    if (reverseGeocode.success && reverseGeocode.address) {
+      setAddress(reverseGeocode.address);
+      setNotice("Adresse synchronisée avec le point GPS. Confirmez le point pour continuer.");
+    } else {
+      setNotice("Point GPS sélectionné. Vérifiez ou complétez l’adresse avant de confirmer.");
+    }
   }
 
   async function confirmCheckoutLocation(checked: boolean) {
@@ -343,17 +365,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             latitude={addressProximity?.latitude ?? 5.36}
             longitude={addressProximity?.longitude ?? -4.0}
             disabled={processing}
-              onChange={(nextLatitude, nextLongitude, metadata) => {
-              setLatitude(nextLatitude.toFixed(7));
-              setLongitude(nextLongitude.toFixed(7));
-              setAccuracyM(null);
-              setLocationSource("manual_confirmation");
-              setLocationConfirmed(false);
-              setResolutionId(null);
-              setGeocodeMetadata(null);
-              if (metadata?.address) setAddress(metadata.address);
-              setNotice("Point GPS déplacé. Confirmez-le à nouveau pour sécuriser la livraison.");
-              }}
+              onChange={(nextLatitude, nextLongitude) => { void handleMapPointChange(nextLatitude, nextLongitude); }}
           />
           <label className="ac-check ac-mb-8">
             <input type="checkbox" checked={locationConfirmed} onChange={(e) => { void confirmCheckoutLocation(e.target.checked); }} disabled={processing} />

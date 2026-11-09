@@ -41,8 +41,8 @@ jobs:
       - name: Format and lint payment and delivery guards
         working-directory: .
         run: |
-          deno fmt --check supabase/functions/geocode-delivery-address/index.ts supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/_shared/paymentReferenceGuard.ts supabase/functions/_shared/paymentReferenceGuard_test.ts supabase/functions/quote-delivery-request/index.ts supabase/functions/feexpay-create-payout/index.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/index.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
-          deno lint supabase/functions/geocode-delivery-address/index.ts supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/_shared/paymentReferenceGuard.ts supabase/functions/_shared/paymentReferenceGuard_test.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
+          deno fmt --check supabase/functions/geocode-delivery-address/index.ts supabase/functions/reverse-geocode-delivery-location/index.ts supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/_shared/paymentReferenceGuard.ts supabase/functions/_shared/paymentReferenceGuard_test.ts supabase/functions/quote-delivery-request/index.ts supabase/functions/feexpay-create-payout/index.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/index.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
+          deno lint supabase/functions/geocode-delivery-address/index.ts supabase/functions/reverse-geocode-delivery-location/index.ts supabase/functions/_shared/feexpay.ts supabase/functions/_shared/feexpay_test.ts supabase/functions/_shared/deliveryRequestGuards.ts supabase/functions/_shared/deliveryRequestGuards_test.ts supabase/functions/_shared/paidDeliveryFulfillment.ts supabase/functions/_shared/paidDeliveryFulfillment_test.ts supabase/functions/_shared/paymentReferenceGuard.ts supabase/functions/_shared/paymentReferenceGuard_test.ts supabase/functions/feexpay-create-payout/_shared/feexpay.ts supabase/functions/feexpay-payout-webhook/_shared/feexpay.ts supabase/functions/calculate-delivery-remaining-route/index.ts
 
       - name: Type-check modified Edge Functions
         working-directory: .
@@ -63,6 +63,7 @@ jobs:
           supabase/functions/quote-delivery-request/index.ts
           supabase/functions/calculate-delivery-remaining-route/index.ts
           supabase/functions/geocode-delivery-address/index.ts
+          supabase/functions/reverse-geocode-delivery-location/index.ts
 
       - name: Test payment and delivery guards
         working-directory: .
@@ -113,6 +114,7 @@ jobs:
           supabase functions deploy quote-delivery-request --project-ref "$SUPABASE_PROJECT_REF" --yes
           # HERE est la source de vérité de la recherche d’adresses; Mapbox reste réservé aux cartes et au routage.
           supabase functions deploy geocode-delivery-address --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy reverse-geocode-delivery-location --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy feexpay-create-delivery-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
           # FeexPay webhooks authenticate through their own provider-token validation.
           supabase functions deploy feexpay-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
