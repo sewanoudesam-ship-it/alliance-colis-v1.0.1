@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { edgeFunctionErrorMessage } from "./edgeFunctionErrors";
 import type { Order, OrderItemFulfillment, OrderItemFulfillmentStatus, OrderStatus, ShopPreparation } from "../types";
 
 export type CheckoutOrder = Pick<Order, "id" | "status" | "subtotal" | "delivery_fee" | "total_amount">;
@@ -207,7 +208,7 @@ export async function resolveLocation(input: {
       query: input.query ?? null,
     },
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: await edgeFunctionErrorMessage(error, "Le point n’a pas pu être préparé par le serveur. Vérifiez l’adresse ou le repère puis réessayez.") };
   if (!data?.success || typeof data.resolution_id !== "string") {
     return { success: false, error: data?.error ?? "La résolution serveur du point GPS a échoué." };
   }
@@ -230,7 +231,7 @@ export async function confirmLocation(input: {
   });
   if (error) {
     console.error("confirmLocation:", error.message);
-    return { success: false, error: error.message };
+    return { success: false, error: await edgeFunctionErrorMessage(error, "Le serveur n’a pas pu confirmer ce point. Vérifiez le repère puis réessayez.") };
   }
   if (!data?.success || typeof data.resolution_id !== "string") {
     return { success: false, error: data?.error ?? "La confirmation du point GPS a échoué." };
@@ -264,7 +265,7 @@ export async function reverseGeocodeDeliveryLocation(latitude: number, longitude
 	});
 	if (error) {
 		console.error("reverseGeocodeDeliveryLocation:", error.message);
-		return { success: false, error: error.message };
+		return { success: false, error: await edgeFunctionErrorMessage(error, "Le nom de l’adresse n’a pas pu être déterminé. Vous pouvez compléter l’adresse manuellement.") };
 	}
 	if (!data?.success || typeof data.address !== "string") {
 		return { success: false, error: data?.error ?? "Impossible de déterminer le nom de ce lieu." };

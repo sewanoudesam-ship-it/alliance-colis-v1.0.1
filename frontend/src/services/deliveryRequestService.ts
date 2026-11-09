@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import type { GeocodeMetadata } from "./orderService";
+import { edgeFunctionErrorMessage } from "./edgeFunctionErrors";
 
 export type DeliveryRequestMode = "L2" | "L3";
 
@@ -57,7 +58,7 @@ export async function quoteDeliveryRequest(requestId: string, metadata?: { picku
     delivery_accuracy_m: Number.isFinite(metadata?.deliveryAccuracyM) ? metadata?.deliveryAccuracyM : null,
     delivery_geocode: metadata?.deliveryGeocode ?? null,
   } });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: await edgeFunctionErrorMessage(error, "Le devis serveur n’a pas pu être calculé. Vos informations sont conservées; réessayez.") };
   if (!data?.success) return { success: false, error: data?.error ?? "Le devis de course est indisponible." };
   return {
     success: true,

@@ -293,7 +293,7 @@ Cette mise à jour remplace les hypothèses précédentes concernant la recherch
 3. **Présence GPS :** connecter un coursier Android, autoriser la position précise, vérifier `last_seen_at`, latitude, longitude, `accuracy_m` et `is_available` en base pendant au moins cinq minutes.
 4. **Dispatch :** créer une course de test, vérifier l’offre initiale, la notification push, l’acceptation, le refus, l’expiration à 180 secondes et la rotation.
 5. **Itinéraire live :** vérifier les mises à jour de position et de route dans les tableaux coursier et administrateur.
-6. **Régression :** exécuter L1, L2 et L3; aucun test de paiement réel ou de payout ne doit être ajouté à cette séquence sans réouverture de la Porte 4.
+6. **Régression :** exécuter L1, L2 et L3; pour L2/L3, parcourir les écrans distincts collecte → livraison → contacts → devis, vérifier que les confirmations de résolution serveur sont présentes avant création du brouillon, puis tester un devis refusé et son retry sur le même brouillon. Aucun test de paiement réel ou de payout ne doit être ajouté à cette séquence sans réouverture de la Porte 4.
 7. **Décision :** classer chaque scénario `PASS`, `FAIL`, `BLOCKED` ou `NOT RUN`; maintenir NO-GO dès qu’un scénario critique est bloqué ou non prouvé.
 
 ### 6.4 Statut actualisé des portes
@@ -309,3 +309,14 @@ Cette mise à jour remplace les hypothèses précédentes concernant la recherch
 - **Porte 8 — décision GO/NO-GO :** NO-GO maintenu jusqu’à la clôture des portes bloquantes.
 
 **Décision de release au 9 novembre 2026 : NO-GO contrôlé.** Le code cartographique et le dispatch serveur sont publiés et techniquement validés, mais la plateforme ne doit pas être déclarée prête pour la production commerciale avant la recette Android, la preuve push/acceptation/rotation et la clôture des portes sécurité, paiement et exploitation.
+
+## 7. Correctif UX course et devis — 9 novembre 2026
+
+- [x] **Diagnostic en lecture seule :** les journaux Edge de production montrent des réponses `422` Android à `quote-delivery-request` le 9 novembre vers 20:16–20:17 UTC. Deux demandes L2 sont restées en `draft`, sans devis enregistré ni frais calculés. Les logs ne contiennent pas le corps JSON de la réponse : le garde métier exact ne peut donc pas être affirmé à partir de ces seules traces. Aucun paiement n’a été lancé ni aucune donnée historique modifiée pendant l’audit.
+- [x] **Message d’erreur exploitable :** le frontend lit et traduit le JSON de refus des Edge Functions au lieu d’afficher « Edge Function returned a non-2xx status code ». Les cas d’absence/expiration de résolution, confirmation manquante, précision GPS insuffisante, géocodage de confiance faible et itinéraire introuvable disposent de consignes françaises.
+- [x] **Garde client avant création du brouillon :** une course L2/L3 ne peut pas demander un devis tant que les deux points n’ont pas une résolution serveur et une confirmation valide. Cela empêche de créer un nouveau brouillon lorsqu’une résolution de point manque.
+- [x] **Reprise sans duplication :** après création du brouillon, un retry de devis conserve et réutilise le même identifiant; le client ne recrée plus une demande à chaque tentative. Les exceptions réseau libèrent l’état de chargement.
+- [x] **UX multi-écran :** mode A→B ou Boutique→Client, collecte/boutique, livraison, contacts et devis/paiement sont désormais des écrans successifs avec progression, retour et résumé des points. La règle de paiement et le dispatch restent inchangés.
+- [x] **Validation locale :** `npm run lint` et `npm run build` réussis avec Node `v24.22.0`; le build annonce 22 assets versionnés. Aucun changement Edge Function, migration Supabase ou modification de règle financière n’est inclus dans ce correctif.
+- [ ] **Validation après publication :** contrôler la CI, le marqueur et les assets sur le domaine public; refaire les parcours L2 et L3 sur Android et confirmer qu’un 422 affiche le code métier traduit, que le retry réutilise le même brouillon et qu’aucun paiement n’est créé avant confirmation explicite du tarif.
+- [ ] **NO-GO conservé :** le build local ne prouve ni la réussite de production, ni la correction de la cause exacte des refus 422 observés; la recette Android et les portes déjà listées restent obligatoires.

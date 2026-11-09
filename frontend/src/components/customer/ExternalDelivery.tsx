@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { confirmLocation, resolveLocation, reverseGeocodeDeliveryLocation, type GeocodeMetadata, type GeocodedAddress } from "../../services/orderService";
 import { createDeliveryRequestDraft, quoteDeliveryRequest, setDeliveryRequestPayerPhone, type DeliveryRequestMode } from "../../services/deliveryRequestService";
 import { listDeliveryOriginShops } from "../../services/shopService";
@@ -9,24 +9,64 @@ import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 
-type Point = { address: string; latitude: string; longitude: string; confirmed: boolean; resolutionId: string | null; source: "gps" | "manual_confirmation" | "geocoded_address"; accuracyM: number | null; geocode: GeocodeMetadata | null };
-function emptyPoint(): Point { return { address: "", latitude: "", longitude: "", confirmed: false, resolutionId: null, source: "manual_confirmation", accuracyM: null, geocode: null }; }
+type Point = {
+  address: string;
+  latitude: string;
+  longitude: string;
+  confirmed: boolean;
+  resolutionId: string | null;
+  source: "gps" | "manual_confirmation" | "geocoded_address";
+  accuracyM: number | null;
+  geocode: GeocodeMetadata | null;
+};
+
+type FlowStep = "mode" | "pickup" | "destination" | "details" | "quote";
+const FLOW_LABELS = ["Parcours", "Collecte", "Livraison", "Contact", "Devis"] as const;
+
+function emptyPoint(): Point {
+  return {
+    address: "",
+    latitude: "",
+    longitude: "",
+    confirmed: false,
+    resolutionId: null,
+    source: "manual_confirmation",
+    accuracyM: null,
+    geocode: null,
+  };
+}
+
 function validCoordinates(latitude: number, longitude: number): boolean {
   return Number.isFinite(latitude) && Number.isFinite(longitude)
     && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
     && !(latitude === 0 && longitude === 0);
 }
+
+function pointError(point: Point, label: string): string | null {
+  const latitude = Number(point.latitude);
+  const longitude = Number(point.longitude);
+  if (!point.address.trim()) return `Ajoutez l’adresse du point ${label}.`;
+  if (!validCoordinates(latitude, longitude)) return `Choisissez un point ${label} valide sur la carte.`;
+  if (!point.resolutionId) return `Le point ${label} n’a pas encore reçu de confirmation serveur. Confirmez-le à nouveau sur la carte.`;
+  if (!point.confirmed) return `Confirmez le point ${label} sur la carte avant de continuer.`;
+  return null;
+}
+
 function validPoint(point: Point): boolean {
-  const latitude = Number(point.latitude); const longitude = Number(point.longitude);
-  return Boolean(point.address.trim()) && validCoordinates(latitude, longitude) && point.confirmed;
+  return pointError(point, "de course") === null;
 }
 
 export default function ExternalDelivery() {
   const [mode, setMode] = useState<DeliveryRequestMode>("L2");
+  const [step, setStep] = useState<FlowStep>("mode");
   const [shops, setShops] = useState<Shop[]>([]);
+  const [shopsLoading, setShopsLoading] = useState(false);
   const [originShopId, setOriginShopId] = useState("");
+  const [shopSelectionBusy, setShopSelectionBusy] = useState(false);
   const [pickup, setPickup] = useState<Point>(emptyPoint);
   const [destination, setDestination] = useState<Point>(emptyPoint);
+  const [locatingPoint, setLocatingPoint] = useState<"pickup" | "destination" | null>(null);
+  const [confirmingPoint, setConfirmingPoint] = useState<"pickup" | "destination" | null>(null);
   const [pickupContactPhone, setPickupContactPhone] = useState("");
   const [recipientPhone, setRecipientPhone] = useState("");
   const [payerPhone, setPayerPhone] = useState("");
@@ -42,67 +82,6 @@ export default function ExternalDelivery() {
   const [fulfillmentPending, setFulfillmentPending] = useState(false);
   const mapAddressRequestRef = useRef<Record<"pickup" | "destination", number>>({ pickup: 0, destination: 0 });
 
-  useEffect(() => { if (mode === "L3") void listDeliveryOriginShops().then(setShops); }, [mode]);
-
-  async function locatePoint(kind: "pickup" | "destination") {
-    if (!navigator.geolocation) { setError("La géolocalisation n’est pas disponible sur cet appareil."); return; }
-    setError(null);
-    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-      const reverse = await reverseGeocodeDeliveryLocation(coords.latitude, coords.longitude);
-      const next: Point = { address: reverse.address ?? "Position GPS actuelle", latitude: coords.latitude.toFixed(7), longitude: coords.longitude.toFixed(7), confirmed: false, resolutionId: null, source: "gps", accuracyM: Number.isFinite(coords.accuracy) ? Math.round(coords.accuracy) : null, geocode: null };
-      const resolution = await resolveLocation({ purpose: kind === "pickup" ? "pickup" : "dropoff", source: "gps", latitude: coords.latitude, longitude: coords.longitude, accuracyM: next.accuracyM, addressLabel: next.address });
-      if (resolution.success) next.resolutionId = resolution.resolutionId ?? null;
-      else { setError(resolution.error ?? "La position GPS n’a pas pu être sécurisée côté serveur."); return; }
-      updatePoint(kind, next);
-      setNotice("Position GPS récupérée. Vérifiez le lieu puis confirmez-le.");
-    }, () => setError("Position GPS indisponible. Autorisez la localisation, recherchez l’adresse ou choisissez le point sur la carte."), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-  }
-
-  async function submit() {
-    setError(null); setNotice(null); setQuote(null);
-    if (mode === "L3" && !originShopId) { setError("Sélectionnez une boutique d’origine pour une course L3."); return; }
-    if (!validPoint(pickup) || !validPoint(destination)) { setError("Les deux points doivent avoir une adresse, des coordonnées valides et une confirmation GPS."); return; }
-    if (mode === "L2" && !pickupContactPhone.trim()) { setError("Saisissez le numéro de la personne à appeler au point de récupération."); return; }
-    if (!payerPhone.trim()) { setError("Saisissez le numéro Mobile Money qui sera débité pour cette course."); return; }
-    setBusy(true);
-    const draft = await createDeliveryRequestDraft({ deliveryMode: mode, pickupAddress: pickup.address, pickupLatitude: Number(pickup.latitude), pickupLongitude: Number(pickup.longitude), deliveryAddress: destination.address, deliveryLatitude: Number(destination.latitude), deliveryLongitude: Number(destination.longitude), pickupContactPhone: mode === "L2" ? pickupContactPhone : undefined, recipientPhone, instructions, originShopId: mode === "L3" ? originShopId : undefined });
-    if (!draft.success || !draft.requestId) { setBusy(false); setError(draft.error ?? "La demande n’a pas pu être créée."); return; }
-    const payer = await setDeliveryRequestPayerPhone(draft.requestId, payerPhone);
-    if (!payer.success) { setBusy(false); setError(payer.error ?? "Le numéro Mobile Money du payeur n’a pas pu être enregistré."); return; }
-    const priced = await quoteDeliveryRequest(draft.requestId, {
-      pickupResolutionId: pickup.resolutionId,
-      deliveryResolutionId: destination.resolutionId,
-      pickupLocationSource: pickup.source,
-      pickupAccuracyM: pickup.accuracyM,
-      pickupGeocode: pickup.geocode,
-      deliveryLocationSource: destination.source,
-      deliveryAccuracyM: destination.accuracyM,
-      deliveryGeocode: destination.geocode,
-    });
-    setBusy(false);
-    if (!priced.success) { setRequestId(draft.requestId); setError(priced.error ?? "Le devis serveur est indisponible."); return; }
-    setRequestId(draft.requestId); setQuote(priced); setNotice("Devis serveur obtenu. Aucun dispatch n’est déclenché à cette étape.");
-  }
-
-  async function pay() {
-    if (!requestId || !quote || busy) return;
-    setBusy(true); setError(null); setNotice(null);
-    const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
-    setBusy(false);
-    setFulfillmentPending(Boolean(result.fulfillmentPending));
-    if (result.status) setPaymentStatus(result.status);
-    setPaymentReference(result.reference ?? null);
-    if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
-    setPaymentStatus(result.status ?? "pending");
-    setNotice(result.status === "paid"
-      ? result.fulfillmentPending
-        ? "Paiement confirmé, mais la création de la course est en reprise technique. Ne payez pas à nouveau; réessayez le suivi ou contactez le support."
-        : "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé."
-      : result.status === "reconciliation_pending"
-        ? result.error ?? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement et consultez le suivi."
-        : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
-  }
-
   function updatePoint(kind: "pickup" | "destination", patch: Partial<Point>) {
     const addressEdited = Object.prototype.hasOwnProperty.call(patch, "address")
       && !Object.prototype.hasOwnProperty.call(patch, "latitude")
@@ -115,13 +94,81 @@ export default function ExternalDelivery() {
     });
     if (kind === "pickup") setPickup(nextPoint); else setDestination(nextPoint);
     setQuote(null);
-    setRequestId(null);
     setError(null);
     setNotice(null);
   }
 
+  function chooseMode(nextMode: DeliveryRequestMode) {
+    if (nextMode !== mode) {
+      setMode(nextMode);
+      setOriginShopId("");
+      setPickup(emptyPoint());
+      setDestination(emptyPoint());
+      setPickupContactPhone("");
+      setRecipientPhone("");
+      setPayerPhone("");
+      setInstructions("");
+    }
+    setError(null);
+    setNotice(null);
+    if (nextMode === "L3" && shops.length === 0 && !shopsLoading) {
+      setShopsLoading(true);
+      void listDeliveryOriginShops()
+        .then(setShops)
+        .catch(() => setError("Les boutiques disponibles n’ont pas pu être chargées. Vérifiez votre connexion et réessayez."))
+        .finally(() => setShopsLoading(false));
+    }
+    setStep("pickup");
+  }
+
+  async function locatePoint(kind: "pickup" | "destination") {
+    if (!navigator.geolocation) {
+      setError("La géolocalisation n’est pas disponible sur cet appareil.");
+      return;
+    }
+    setError(null);
+    setLocatingPoint(kind);
+    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
+      try {
+        const reverse = await reverseGeocodeDeliveryLocation(coords.latitude, coords.longitude);
+        const next: Point = {
+          address: reverse.address ?? "Position GPS actuelle",
+          latitude: coords.latitude.toFixed(7),
+          longitude: coords.longitude.toFixed(7),
+          confirmed: false,
+          resolutionId: null,
+          source: "gps",
+          accuracyM: Number.isFinite(coords.accuracy) ? Math.round(coords.accuracy) : null,
+          geocode: null,
+        };
+        const resolution = await resolveLocation({
+          purpose: kind === "pickup" ? "pickup" : "dropoff",
+          source: "gps",
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyM: next.accuracyM,
+          addressLabel: next.address,
+        });
+        if (!resolution.success || !resolution.resolutionId) {
+          setError(resolution.error ?? "La position GPS n’a pas pu être sécurisée côté serveur.");
+          return;
+        }
+        next.resolutionId = resolution.resolutionId;
+        updatePoint(kind, next);
+        setNotice("Position GPS récupérée. Vérifiez le lieu puis confirmez-le.");
+      } catch {
+        setError("La position n’a pas pu être préparée. Vérifiez votre connexion et réessayez.");
+      } finally {
+        setLocatingPoint(null);
+      }
+    }, () => {
+      setLocatingPoint(null);
+      setError("Position GPS indisponible. Autorisez la localisation, recherchez l’adresse ou choisissez le point sur la carte.");
+    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }
+
   async function handleMapPointChange(kind: "pickup" | "destination", nextLatitude: number, nextLongitude: number) {
-    const requestId = ++mapAddressRequestRef.current[kind];
+    const requestSequence = ++mapAddressRequestRef.current[kind];
     updatePoint(kind, {
       latitude: nextLatitude.toFixed(7),
       longitude: nextLongitude.toFixed(7),
@@ -131,83 +178,432 @@ export default function ExternalDelivery() {
       geocode: null,
       confirmed: false,
     });
-    setNotice("Point GPS sélectionné. Identification de l’adresse en cours…");
+    setNotice("Point sélectionné. Recherche de l’adresse à proximité…");
     const reverseGeocode = await reverseGeocodeDeliveryLocation(nextLatitude, nextLongitude);
-    if (requestId !== mapAddressRequestRef.current[kind]) return;
+    if (requestSequence !== mapAddressRequestRef.current[kind]) return;
     if (reverseGeocode.success && reverseGeocode.address) {
       updatePoint(kind, {
         address: reverseGeocode.address,
         latitude: nextLatitude.toFixed(7),
         longitude: nextLongitude.toFixed(7),
       });
-      setNotice("Adresse synchronisée avec le point GPS. Confirmez le point pour continuer.");
+      setNotice("Adresse synchronisée avec le repère. Confirmez ce point pour continuer.");
     } else {
-      setNotice("Point GPS sélectionné. Vérifiez ou complétez l’adresse avant de confirmer.");
+      setNotice("Aucune adresse précise n’a été trouvée. Complétez l’adresse puis confirmez le repère.");
     }
   }
 
   async function confirmPoint(kind: "pickup" | "destination", checked: boolean) {
-    if (!checked) { updatePoint(kind, { confirmed: false }); return; }
+    if (!checked) {
+      updatePoint(kind, { confirmed: false, resolutionId: null });
+      return;
+    }
     const point = kind === "pickup" ? pickup : destination;
-    const latitude = Number(point.latitude); const longitude = Number(point.longitude);
-    if (!validCoordinates(latitude, longitude)) { setError("Utilisez votre position GPS ou sélectionnez un point sur la carte avant de confirmer."); return; }
-    const resolution = await resolveLocation({ purpose: kind === "pickup" ? "pickup" : "dropoff", source: "manual_pin", latitude, longitude, addressLabel: point.address });
-    if (!resolution.success || !resolution.resolutionId) { setError(resolution.error ?? "Le serveur n’a pas pu préparer ce point GPS."); return; }
-    const confirmed = await confirmLocation({ resolutionId: resolution.resolutionId, latitude, longitude, method: "manual_pin" });
-    if (!confirmed.success) { setError(confirmed.error ?? "Le serveur a refusé la confirmation de ce point GPS."); return; }
-    updatePoint(kind, { confirmed: true, resolutionId: confirmed.location?.resolutionId ?? resolution.resolutionId, source: "manual_confirmation" });
-    setNotice("Point GPS confirmé par le serveur.");
+    const latitude = Number(point.latitude);
+    const longitude = Number(point.longitude);
+    if (!validCoordinates(latitude, longitude)) {
+      setError("Utilisez votre position GPS ou sélectionnez un point sur la carte avant de confirmer.");
+      return;
+    }
+    setError(null);
+    setConfirmingPoint(kind);
+    try {
+      const resolution = await resolveLocation({
+        purpose: kind === "pickup" ? "pickup" : "dropoff",
+        source: "manual_pin",
+        latitude,
+        longitude,
+        addressLabel: point.address,
+      });
+      if (!resolution.success || !resolution.resolutionId) {
+        setError(resolution.error ?? "Le serveur n’a pas pu préparer ce point GPS.");
+        return;
+      }
+      const confirmed = await confirmLocation({
+        resolutionId: resolution.resolutionId,
+        latitude,
+        longitude,
+        method: "manual_pin",
+      });
+      if (!confirmed.success || !confirmed.location?.resolutionId) {
+        setError(confirmed.error ?? "Le serveur a refusé la confirmation de ce point GPS.");
+        return;
+      }
+      updatePoint(kind, {
+        confirmed: true,
+        resolutionId: confirmed.location.resolutionId,
+        source: "manual_confirmation",
+      });
+      setNotice("Point confirmé par le serveur.");
+    } catch {
+      setError("La confirmation serveur n’a pas abouti. Vérifiez votre connexion puis réessayez.");
+    } finally {
+      setConfirmingPoint(null);
+    }
   }
 
   async function selectShop(shopId: string) {
-    const shop = shops.find((item) => item.id === shopId);
     setOriginShopId(shopId);
-    if (!shopId) {
-      updatePoint("pickup", emptyPoint());
+    updatePoint("pickup", emptyPoint());
+    if (!shopId) return;
+    const shop = shops.find((item) => item.id === shopId);
+    if (!shop || shop.shop_lat == null || shop.shop_lng == null) {
+      setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
       return;
     }
-    if (shop?.shop_lat != null && shop.shop_lng != null) {
-      const latitude = Number(shop.shop_lat); const longitude = Number(shop.shop_lng);
-      if (!validCoordinates(latitude, longitude)) {
-        updatePoint("pickup", emptyPoint());
-        setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
+    const latitude = Number(shop.shop_lat);
+    const longitude = Number(shop.shop_lng);
+    if (!validCoordinates(latitude, longitude)) {
+      setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
+      return;
+    }
+    setShopSelectionBusy(true);
+    setError(null);
+    try {
+      const resolution = await resolveLocation({
+        purpose: "pickup",
+        source: "manual_pin",
+        latitude,
+        longitude,
+        addressLabel: shop.address?.trim() || shop.name.trim(),
+      });
+      if (!resolution.success || !resolution.resolutionId) {
+        setError(resolution.error ?? "L’origine boutique n’a pas pu être sécurisée côté serveur.");
         return;
       }
-      const resolution = await resolveLocation({ purpose: "pickup", source: "manual_pin", latitude, longitude, addressLabel: shop.address?.trim() || shop.name.trim() });
-      if (!resolution.success || !resolution.resolutionId) { updatePoint("pickup", emptyPoint()); setError(resolution.error ?? "L’origine boutique n’a pas pu être sécurisée côté serveur."); return; }
-      const confirmed = await confirmLocation({ resolutionId: resolution.resolutionId, latitude, longitude, method: "manual_pin" });
-      if (!confirmed.success) { updatePoint("pickup", emptyPoint()); setError(confirmed.error ?? "L’origine boutique n’a pas pu être confirmée côté serveur."); return; }
-      updatePoint("pickup", { address: shop.address?.trim() || shop.name.trim(), latitude: String(shop.shop_lat), longitude: String(shop.shop_lng), confirmed: true, resolutionId: confirmed.location?.resolutionId ?? resolution.resolutionId, source: "manual_confirmation", accuracyM: null, geocode: null });
-    } else {
-      updatePoint("pickup", emptyPoint());
-      setError("Cette boutique n’a pas de point GPS exploitable. Sélectionnez une autre boutique.");
+      const confirmed = await confirmLocation({
+        resolutionId: resolution.resolutionId,
+        latitude,
+        longitude,
+        method: "manual_pin",
+      });
+      if (!confirmed.success || !confirmed.location?.resolutionId) {
+        setError(confirmed.error ?? "L’origine boutique n’a pas pu être confirmée côté serveur.");
+        return;
+      }
+      updatePoint("pickup", {
+        address: shop.address?.trim() || shop.name.trim(),
+        latitude: String(shop.shop_lat),
+        longitude: String(shop.shop_lng),
+        confirmed: true,
+        resolutionId: confirmed.location.resolutionId,
+        source: "manual_confirmation",
+        accuracyM: null,
+        geocode: null,
+      });
+      setNotice("Boutique d’origine vérifiée et confirmée par le serveur.");
+    } catch {
+      setError("La boutique n’a pas pu être vérifiée. Réessayez ou choisissez une autre boutique.");
+    } finally {
+      setShopSelectionBusy(false);
     }
   }
 
-  function changeMode(nextMode: DeliveryRequestMode) {
-    if (nextMode === mode || busy || requestId || paymentStatus) return;
-    setMode(nextMode);
-    setOriginShopId("");
-    updatePoint("pickup", emptyPoint());
+  function continueFromPickup() {
+    const problem = pointError(pickup, mode === "L2" ? "de collecte" : "de la boutique");
+    if (problem) { setError(problem); return; }
+    setError(null);
+    setNotice(null);
+    setStep("destination");
   }
 
-  return <div>
-    <h1 className="ac-page-title">Course externe</h1>
-    <p className="ac-page-subtitle">Déplacez un colis d’un point A à un point B, sans passer par la Marketplace.</p>
-    <div className="ac-card ac-card--pad ac-mb-8">
-      <div className="ac-tabs"><button className={`ac-tab ${mode === "L2" ? "active" : ""}`} onClick={() => changeMode("L2")} disabled={busy || Boolean(requestId) || Boolean(paymentStatus)}>Course A → B</button><button className={`ac-tab ${mode === "L3" ? "active" : ""}`} onClick={() => changeMode("L3")} disabled={busy || Boolean(requestId) || Boolean(paymentStatus)}>Boutique → client</button></div>
-      <p className="ac-text-sm ac-mt-8">{mode === "L2" ? "Indiquez librement le point de récupération et le point de livraison." : "Sélectionnez une boutique approuvée et géolocalisée comme origine."}</p>
-      {requestId && !paymentStatus && <button type="button" className="ac-btn ac-btn--outline ac-mt-8" onClick={() => { setRequestId(null); setQuote(null); setError(null); setNotice("Vous pouvez modifier les informations; un nouveau devis sera requis."); }}>Modifier les informations de la demande</button>}
-      {mode === "L3" && <label className="ac-field ac-mt-8"><span className="ac-label">Boutique d’origine</span><select className="ac-input" value={originShopId} onChange={(event) => selectShop(event.target.value)} disabled={busy || Boolean(requestId) || Boolean(paymentStatus)}><option value="">Sélectionner une boutique</option>{shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}{shop.address ? ` · ${shop.address}` : ""}</option>)}</select></label>}
-      <PointForm label="Point de récupération" point={pickup} locked={mode === "L3" || Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("pickup", patch)} onConfirm={(checked) => void confirmPoint("pickup", checked)} onCurrent={() => void locatePoint("pickup")} onMapPointChange={(latitude, longitude) => { void handleMapPointChange("pickup", latitude, longitude); }} />
-      <PointForm label="Point de livraison" point={destination} locked={Boolean(requestId) || Boolean(paymentStatus)} busy={busy} onChange={(patch) => updatePoint("destination", patch)} onConfirm={(checked) => void confirmPoint("destination", checked)} onCurrent={() => void locatePoint("destination")} onMapPointChange={(latitude, longitude) => { void handleMapPointChange("destination", latitude, longitude); }} />
-      <div className="ac-form-grid">{mode === "L2" && <label className="ac-field"><span className="ac-label">Téléphone au point de récupération</span><input className="ac-input" type="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Le coursier appellera cette personne pour vous identifier au point A.</small></label>}<label className="ac-field"><span className="ac-label">Téléphone du destinataire</span><input className="ac-input" type="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small></label><label className="ac-field"><span className="ac-label">Numéro Mobile Money à débiter</span><input className="ac-input" value={payerPhone} onChange={(event) => setPayerPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /><small className="ac-help">Numéro du compte qui paie la course, selon l’opérateur choisi.</small></label></div><label className="ac-field ac-mt-8"><span className="ac-label">Instructions</span><input className="ac-input" value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" disabled={busy || Boolean(requestId) || Boolean(paymentStatus)} /></label>
-      {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
-      {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
-      <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || Boolean(requestId) || (mode === "L3" && !originShopId)} onClick={() => void submit()}>{busy ? "Calcul du devis…" : "Obtenir le devis serveur"}</button>
-      {quote && <div className="ac-card ac-card--pad ac-mt-8"><h2 className="ac-section-title">Devis de la course</h2><p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p><p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p><p className="ac-text-sm">Référence technique : {requestId?.slice(0, 8).toUpperCase()}</p><label className="ac-field ac-mt-8"><span className="ac-label">Opérateur Mobile Money</span><select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></label>{!paymentStatus && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}{paymentStatus && requestId && <PaymentStatusAnimation deliveryRequestId={requestId} amount={quote.deliveryFee ?? 0} initialStatus={paymentStatus} initialReference={paymentReference} onContinue={() => setNotice(fulfillmentPending ? "Paiement confirmé; la livraison reste en reprise technique. Ne payez pas à nouveau. Le dispatch demeure exclusivement administrateur." : "Le statut du paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.")} onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setFulfillmentPending(false); setNotice(null); window.setTimeout(() => void pay(), 0); }} continueLabel="Continuer" />}</div>}
-      {fulfillmentPending && paymentStatus === "paid" && <button type="button" className="ac-btn ac-btn--outline ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Reprise en cours…" : "Réessayer la création de la course (sans nouveau paiement)"}</button>}
-    </div>
+  function continueFromDestination() {
+    const problem = pointError(destination, "de livraison");
+    if (problem) { setError(problem); return; }
+    setError(null);
+    setNotice(null);
+    setStep("details");
+  }
+
+  function startOver() {
+    setMode("L2");
+    setStep("mode");
+    setOriginShopId("");
+    setPickup(emptyPoint());
+    setDestination(emptyPoint());
+    setPickupContactPhone("");
+    setRecipientPhone("");
+    setPayerPhone("");
+    setInstructions("");
+    setRequestId(null);
+    setQuote(null);
+    setPaymentStatus(null);
+    setPaymentReference(null);
+    setFulfillmentPending(false);
+    setError(null);
+    setNotice("Aucun paiement n’a été lancé. Vous pouvez recommencer le parcours.");
+  }
+
+  async function submitQuote() {
+    setError(null);
+    setNotice(null);
+    if (!validPoint(pickup) || !validPoint(destination)) {
+      setError("Les deux points doivent avoir une adresse, un repère confirmé par le serveur et une confirmation GPS.");
+      setStep(pointError(pickup, "de collecte") ? "pickup" : "destination");
+      return;
+    }
+    if (mode === "L2" && !pickupContactPhone.trim()) {
+      setError("Saisissez le numéro de la personne à appeler au point de collecte.");
+      setStep("details");
+      return;
+    }
+    if (!payerPhone.trim()) {
+      setError("Saisissez le numéro Mobile Money qui sera débité pour cette course.");
+      setStep("details");
+      return;
+    }
+
+    setBusy(true);
+    setStep("quote");
+    try {
+      let activeRequestId = requestId;
+      if (!activeRequestId) {
+        const draft = await createDeliveryRequestDraft({
+          deliveryMode: mode,
+          pickupAddress: pickup.address,
+          pickupLatitude: Number(pickup.latitude),
+          pickupLongitude: Number(pickup.longitude),
+          deliveryAddress: destination.address,
+          deliveryLatitude: Number(destination.latitude),
+          deliveryLongitude: Number(destination.longitude),
+          pickupContactPhone: mode === "L2" ? pickupContactPhone : undefined,
+          recipientPhone,
+          instructions,
+          originShopId: mode === "L3" ? originShopId : undefined,
+        });
+        if (!draft.success || !draft.requestId) {
+          setStep("details");
+          setError(draft.error ?? "La demande n’a pas pu être enregistrée. Vérifiez les informations puis réessayez.");
+          return;
+        }
+        activeRequestId = draft.requestId;
+        setRequestId(activeRequestId);
+      }
+
+      const payer = await setDeliveryRequestPayerPhone(activeRequestId, payerPhone);
+      if (!payer.success) {
+        setError(payer.error ?? "Le numéro Mobile Money n’a pas pu être enregistré. Réessayez sans recréer la demande.");
+        return;
+      }
+
+      const priced = await quoteDeliveryRequest(activeRequestId, {
+        pickupResolutionId: pickup.resolutionId,
+        deliveryResolutionId: destination.resolutionId,
+        pickupLocationSource: pickup.source,
+        pickupAccuracyM: pickup.accuracyM,
+        pickupGeocode: pickup.geocode,
+        deliveryLocationSource: destination.source,
+        deliveryAccuracyM: destination.accuracyM,
+        deliveryGeocode: destination.geocode,
+      });
+      if (!priced.success) {
+        setError(priced.error ?? "Le devis serveur est indisponible. Vos informations sont conservées; vous pouvez réessayer.");
+        return;
+      }
+      setQuote(priced);
+      setNotice("Devis serveur obtenu. Aucun dispatch n’est déclenché à cette étape.");
+    } catch {
+      setError("Le serveur n’a pas répondu. Vos informations sont conservées; réessayez le devis.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pay() {
+    if (!requestId || !quote || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
+      setFulfillmentPending(Boolean(result.fulfillmentPending));
+      if (result.status) setPaymentStatus(result.status);
+      setPaymentReference(result.reference ?? null);
+      if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
+      setPaymentStatus(result.status ?? "pending");
+      setNotice(result.status === "paid"
+        ? result.fulfillmentPending
+          ? "Paiement confirmé, mais la création de la course est en reprise technique. Ne payez pas à nouveau; réessayez le suivi ou contactez le support."
+          : "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé."
+        : result.status === "reconciliation_pending"
+          ? result.error ?? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement et consultez le suivi."
+          : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
+    } catch {
+      setError("La demande de paiement n’a pas abouti. Vérifiez son statut avant toute nouvelle tentative.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const stepNumber = step === "mode" ? 1 : step === "pickup" ? 2 : step === "destination" ? 3 : step === "details" ? 4 : 5;
+  const stepTitle = step === "mode" ? "Choisissez votre parcours"
+    : step === "pickup" ? mode === "L2" ? "Point de collecte" : "Boutique de départ"
+      : step === "destination" ? "Point de livraison"
+        : step === "details" ? "Contact et paiement" : "Devis et paiement";
+
+  return <main className="ac-delivery-wizard">
+    <h1 className="ac-page-title">Nouvelle course</h1>
+    <p className="ac-page-subtitle">Chaque étape s’affiche séparément. Vérifiez les points sur la carte avant de demander le devis.</p>
+
+    <nav className="ac-wizard-progress" aria-label="Étapes de la course">
+      {FLOW_LABELS.map((label, index) => {
+        const isCurrent = index === stepNumber - 1;
+        const isDone = index < stepNumber - 1;
+        return <div className={`ac-wizard-progress__step${isCurrent ? " is-current" : ""}${isDone ? " is-done" : ""}`} key={label} aria-current={isCurrent ? "step" : undefined}>
+          <span className="ac-wizard-progress__number">{isDone ? "✓" : index + 1}</span>
+          <span className="ac-wizard-progress__label">{label}</span>
+        </div>;
+      })}
+    </nav>
+
+    <section className="ac-card ac-card--pad ac-delivery-wizard__panel" aria-labelledby="delivery-step-title">
+      <div className="ac-delivery-wizard__heading">
+        <span className="ac-delivery-wizard__step-count">Étape {stepNumber} sur {FLOW_LABELS.length}</span>
+        <h2 id="delivery-step-title" className="ac-section-title">{stepTitle}</h2>
+      </div>
+
+      {step === "mode" && <div className="ac-delivery-mode-grid">
+        <button type="button" className="ac-card ac-delivery-mode" onClick={() => chooseMode("L2")}>
+          <span className="ac-delivery-mode__eyebrow">Course personnalisée</span>
+          <strong>Point A <span aria-hidden="true">→</span> Point B</strong>
+          <span>Vous indiquez le lieu de collecte et l’adresse de livraison.</span>
+          <span className="ac-delivery-mode__action">Choisir cette course <span aria-hidden="true">→</span></span>
+        </button>
+        <button type="button" className="ac-card ac-delivery-mode" onClick={() => chooseMode("L3")}>
+          <span className="ac-delivery-mode__eyebrow">Depuis une boutique</span>
+          <strong>Boutique <span aria-hidden="true">→</span> Client</strong>
+          <span>La boutique approuvée fournit le point de collecte.</span>
+          <span className="ac-delivery-mode__action">Choisir cette course <span aria-hidden="true">→</span></span>
+        </button>
+      </div>}
+
+      {step === "pickup" && <>
+        {mode === "L2"
+          ? <PointForm
+            label="Point A · collecte"
+            point={pickup}
+            busy={busy || locatingPoint === "pickup" || confirmingPoint === "pickup"}
+            onChange={(patch) => updatePoint("pickup", patch)}
+            onConfirm={(checked) => void confirmPoint("pickup", checked)}
+            onCurrent={() => void locatePoint("pickup")}
+            onMapPointChange={(latitude, longitude) => { void handleMapPointChange("pickup", latitude, longitude); }}
+          />
+          : <>
+            <p className="ac-text-sm">Choisissez une boutique approuvée. Son adresse et sa position enregistrées deviennent le point de collecte.</p>
+            <label className="ac-field ac-mt-8">
+              <span className="ac-label">Boutique d’origine</span>
+              <select className="ac-input" value={originShopId} onChange={(event) => void selectShop(event.target.value)} disabled={busy || shopSelectionBusy || shopsLoading}>
+                <option value="">{shopsLoading ? "Chargement des boutiques…" : "Sélectionner une boutique"}</option>
+                {shops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name}{shop.address ? ` · ${shop.address}` : ""}</option>)}
+              </select>
+              {!shopsLoading && shops.length === 0 && <small className="ac-help-text">Aucune boutique approuvée et géolocalisée n’est disponible actuellement.</small>}
+            </label>
+            {pickup.address && <PointForm
+              label="Point de collecte de la boutique"
+              point={pickup}
+              locked
+              busy={shopSelectionBusy}
+              onChange={() => undefined}
+              onConfirm={() => undefined}
+              onCurrent={() => undefined}
+              onMapPointChange={() => undefined}
+            />}
+            {shopSelectionBusy && <p className="ac-help-text" role="status">Vérification de la boutique et de sa position par le serveur…</p>}
+          </>}
+        <WizardActions onBack={() => setStep("mode")} onContinue={continueFromPickup} continueLabel="Continuer vers la livraison" disabled={busy || shopSelectionBusy} />
+      </>}
+
+      {step === "destination" && <>
+        <PointForm
+          label="Point B · livraison"
+          point={destination}
+          busy={busy || locatingPoint === "destination" || confirmingPoint === "destination"}
+          onChange={(patch) => updatePoint("destination", patch)}
+          onConfirm={(checked) => void confirmPoint("destination", checked)}
+          onCurrent={() => void locatePoint("destination")}
+          onMapPointChange={(latitude, longitude) => { void handleMapPointChange("destination", latitude, longitude); }}
+        />
+        <WizardActions onBack={() => setStep("pickup")} onContinue={continueFromDestination} continueLabel="Continuer vers les contacts" disabled={busy} />
+      </>}
+
+      {step === "details" && <>
+        <div className="ac-delivery-summary">
+          <div><span>Collecte</span><strong>{pickup.address}</strong></div>
+          <div><span>Livraison</span><strong>{destination.address}</strong></div>
+        </div>
+        <div className="ac-form-grid ac-mt-8">
+          {mode === "L2" && <label className="ac-field">
+            <span className="ac-label">Téléphone au point de collecte</span>
+            <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy} />
+            <small className="ac-help">Le coursier appellera cette personne pour vous identifier au point A.</small>
+          </label>}
+          <label className="ac-field">
+            <span className="ac-label">Téléphone du destinataire</span>
+            <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" disabled={busy} />
+            <small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small>
+          </label>
+          <label className="ac-field">
+            <span className="ac-label">Numéro Mobile Money à débiter</span>
+            <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={payerPhone} onChange={(event) => setPayerPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy} />
+            <small className="ac-help">Numéro du compte qui paie la course, selon l’opérateur choisi.</small>
+          </label>
+        </div>
+        <label className="ac-field ac-mt-8">
+          <span className="ac-label">Instructions (facultatif)</span>
+          <textarea className="ac-input" rows={3} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" disabled={busy} />
+        </label>
+        <p className="ac-help-text">Le devis sera calculé par le serveur. Aucun paiement ni dispatch n’est déclenché avant votre confirmation du tarif.</p>
+        <WizardActions onBack={() => setStep("destination")} onContinue={() => void submitQuote()} continueLabel="Calculer mon devis" disabled={busy} />
+      </>}
+
+      {step === "quote" && <>
+        <div className="ac-delivery-summary">
+          <div><span>Collecte</span><strong>{pickup.address}</strong></div>
+          <div><span>Livraison</span><strong>{destination.address}</strong></div>
+        </div>
+        {busy && <div className="ac-alert ac-alert--info ac-mt-8" role="status">Calcul sécurisé de l’itinéraire et du tarif en cours…</div>}
+        {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
+        {notice && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
+        {!quote && !busy && <div className="ac-delivery-wizard__actions">
+          {!requestId && <button type="button" className="ac-btn ac-btn--outline" onClick={() => setStep("details")}>← Modifier les contacts</button>}
+          <button type="button" className="ac-btn ac-btn--primary" disabled={busy} onClick={() => void submitQuote()}>{requestId ? "Réessayer le devis" : "Demander le devis"}</button>
+          {requestId && <button type="button" className="ac-btn ac-btn--ghost" onClick={startOver}>Corriger les points et recommencer</button>}
+        </div>}
+        {quote && <div className="ac-card ac-card--pad ac-mt-8">
+          <h3 className="ac-section-title">Votre devis de course</h3>
+          <p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p>
+          <p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p>
+          <p className="ac-text-sm">Référence : {requestId?.slice(0, 8).toUpperCase()}</p>
+          <label className="ac-field ac-mt-8">
+            <span className="ac-label">Opérateur Mobile Money</span>
+            <select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>
+              {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
+            </select>
+          </label>
+          {!paymentStatus && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}
+          {paymentStatus && requestId && <PaymentStatusAnimation
+            deliveryRequestId={requestId}
+            amount={quote.deliveryFee ?? 0}
+            initialStatus={paymentStatus}
+            initialReference={paymentReference}
+            onContinue={() => setNotice(fulfillmentPending ? "Paiement confirmé; la livraison reste en reprise technique. Ne payez pas à nouveau. Le dispatch demeure exclusivement administrateur." : "Le statut du paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.")}
+            onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setFulfillmentPending(false); setNotice(null); window.setTimeout(() => void pay(), 0); }}
+            continueLabel="Continuer"
+          />}
+        </div>}
+        {fulfillmentPending && paymentStatus === "paid" && <button type="button" className="ac-btn ac-btn--outline ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Reprise en cours…" : "Réessayer la création de la course (sans nouveau paiement)"}</button>}
+      </>}
+
+      {error && step !== "quote" && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
+      {notice && step !== "quote" && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice}</div>}
+    </section>
+  </main>;
+}
+
+function WizardActions({ onBack, onContinue, continueLabel, disabled = false }: { onBack: () => void; onContinue: () => void; continueLabel: string; disabled?: boolean }) {
+  return <div className="ac-delivery-wizard__actions">
+    <button type="button" className="ac-btn ac-btn--outline" onClick={onBack} disabled={disabled}>← Retour</button>
+    <button type="button" className="ac-btn ac-btn--primary" onClick={onContinue} disabled={disabled}>{continueLabel} →</button>
   </div>;
 }
 
@@ -215,16 +611,52 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCon
   const confirmationId = `confirm-gps-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   const latitude = Number(point.latitude);
   const longitude = Number(point.longitude);
-  const coordinatesValid = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
-    && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
-    && !(latitude === 0 && longitude === 0);
+  const coordinatesValid = validCoordinates(latitude, longitude);
   const searchProximity = coordinatesValid ? { latitude, longitude } : undefined;
   return <div className="ac-card ac-card--pad ac-mt-8">
-    <h2 className="ac-section-title">{label}</h2>
-    <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} purpose={label.includes("récupération") ? "pickup" : "dropoff"} onChange={(address) => onChange({ address })} onSelect={(result: GeocodedAddress) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false, resolutionId: result.resolution_id ?? null, source: "geocoded_address", accuracyM: null, geocode: { provider: result.provider ?? "here", result_id: result.id, feature_type: result.feature_type, relevance: result.relevance, query: result.matched_query, match_confidence: result.match_confidence, match_reason: result.match_reason } })} placeholder="Commune, quartier, repère…" proximity={searchProximity} />
+    <h3 className="ac-section-title">{label}</h3>
+    <AddressAutocompleteInput
+      label="Adresse ou repère"
+      value={point.address}
+      disabled={locked || busy}
+      purpose={label.toLowerCase().includes("collecte") || label.toLowerCase().includes("boutique") ? "pickup" : "dropoff"}
+      onChange={(address) => onChange({ address })}
+      onSelect={(result: GeocodedAddress) => onChange({
+        address: result.place_name,
+        latitude: result.latitude.toFixed(7),
+        longitude: result.longitude.toFixed(7),
+        confirmed: false,
+        resolutionId: result.resolution_id ?? null,
+        source: "geocoded_address",
+        accuracyM: null,
+        geocode: {
+          provider: result.provider ?? "here",
+          result_id: result.id,
+          feature_type: result.feature_type,
+          relevance: result.relevance,
+          query: result.matched_query,
+          match_confidence: result.match_confidence,
+          match_reason: result.match_reason,
+        },
+      })}
+      placeholder="Commune, quartier, repère…"
+      proximity={searchProximity}
+    />
     <small className="ac-help-text">Recherchez l’adresse, puis vérifiez ou ajustez le repère sur la carte avant de confirmer.</small>
-    {!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}
-    <DeliveryLocationMap purpose={label.includes("récupération") ? "pickup" : "dropoff"} latitude={coordinatesValid ? latitude : 5.36} longitude={coordinatesValid ? longitude : -4.0} label={point.address} disabled={locked || busy} onChange={(nextLatitude, nextLongitude) => { onMapPointChange(nextLatitude, nextLongitude); }} />
-    <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onConfirm(event.target.checked)} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
+    {!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8">
+      <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>{busy ? "Localisation…" : "Utiliser ma position GPS"}</button>
+    </div>}
+    <DeliveryLocationMap
+      purpose={label.toLowerCase().includes("collecte") || label.toLowerCase().includes("boutique") ? "pickup" : "dropoff"}
+      latitude={coordinatesValid ? latitude : 5.36}
+      longitude={coordinatesValid ? longitude : -4.0}
+      label={point.address}
+      disabled={locked || busy}
+      onChange={(nextLatitude, nextLongitude) => onMapPointChange(nextLatitude, nextLongitude)}
+    />
+    <div className="ac-checkbox ac-mt-8">
+      <input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onConfirm(event.target.checked)} />
+      <label className="ac-checkbox__label" htmlFor={confirmationId}>{point.confirmed ? "Point confirmé par le serveur" : "Je confirme précisément ce point GPS."}</label>
+    </div>
   </div>;
 }
