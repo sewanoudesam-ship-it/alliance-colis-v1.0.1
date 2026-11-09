@@ -319,5 +319,12 @@ Cette mise à jour remplace les hypothèses précédentes concernant la recherch
 - [x] **Garde anti-double-débit :** si FeexPay confirme le paiement mais que la création opérationnelle de la course reste en reprise technique, aucun bouton de l’écran ne rappelle l’initiation de paiement; l’interface invite à consulter le suivi ou le support.
 - [x] **UX multi-écran :** mode A→B ou Boutique→Client, collecte/boutique, livraison, contacts et devis/paiement sont désormais des écrans successifs avec progression, retour et résumé des points. La règle de paiement et le dispatch restent inchangés.
 - [x] **Validation locale :** `npm run lint` et `npm run build` réussis avec Node `v24.22.0`; le build annonce 22 assets versionnés. Aucun changement Edge Function, migration Supabase ou modification de règle financière n’est inclus dans ce correctif.
-- [ ] **Validation après publication :** contrôler la CI, le marqueur et les assets sur le domaine public; refaire les parcours L2 et L3 sur Android et confirmer qu’un 422 affiche le code métier traduit, que le retry réutilise le même brouillon et qu’aucun paiement n’est créé avant confirmation explicite du tarif.
-- [ ] **NO-GO conservé :** le build local ne prouve ni la réussite de production, ni la correction de la cause exacte des refus 422 observés; la recette Android et les portes déjà listées restent obligatoires.
+- [ ] **Recette terrain Android :** refaire les parcours L2 et L3 et confirmer sur appareil qu’un 422 affiche son motif traduit, que le retry réutilise le même brouillon et qu’aucun paiement n’est créé avant confirmation explicite du tarif.
+- [ ] **NO-GO conservé :** le déploiement web est vérifié, mais la cause métier exacte des 422 observés n’a pas pu être extraite des anciens logs; la recette Android et les portes de production déjà listées restent obligatoires.
+
+### 7.1 Preuve de publication — commit `615134b` (9 novembre 2026)
+
+- [x] Le run GitHub Actions `42696377908` est terminé en succès : frontend, déploiement navigation coursier et déploiement des endpoints L2/L3.
+- [x] Le marqueur public Cloudflare retourne HTTP 200 et identifie exactement `615134bbba2423f06344b0d1fadea8deb7f184d1` sur `master`.
+- [x] Le service worker public référence 20 assets JavaScript versionnés; les 20 retournent HTTP 200. Le wizard, les messages d’erreur traduits et l’absence du bouton de nouvel appel de paiement après paiement confirmé ont été vérifiés dans les bundles servis.
+- [ ] Les parcours réels L2/L3 sur Android restent à exécuter par l’équipe terrain; cette vérification HTTP ne certifie pas le comportement sur appareil.
