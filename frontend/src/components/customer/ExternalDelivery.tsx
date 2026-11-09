@@ -586,7 +586,15 @@ export default function ExternalDelivery() {
             amount={quote.deliveryFee ?? 0}
             initialStatus={paymentStatus}
             initialReference={paymentReference}
-            onContinue={() => setNotice(fulfillmentPending ? "Paiement confirmé; la livraison reste en reprise technique. Ne payez pas à nouveau. Le dispatch demeure exclusivement administrateur." : "Le statut du paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.")}
+            onContinue={(serverStatus) => {
+              if (serverStatus !== "paid") {
+                setNotice("Le paiement n’est pas encore confirmé par le serveur. Ne le relancez pas; son statut continue d’être vérifié.");
+                return;
+              }
+              setNotice(fulfillmentPending
+                ? "Paiement confirmé; la livraison reste en reprise technique. Ne payez pas à nouveau. Le dispatch demeure exclusivement administrateur."
+                : "Le paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.");
+            }}
             onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setFulfillmentPending(false); setNotice(null); window.setTimeout(() => void pay(), 0); }}
             continueLabel="Continuer"
           />}

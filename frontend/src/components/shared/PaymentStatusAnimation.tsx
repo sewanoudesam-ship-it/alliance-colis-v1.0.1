@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Payment, PaymentStatus } from "../../types";
 import { getPaymentForDeliveryRequest, getPaymentForOrder } from "../../services/paymentService";
+import { supabase } from "../../lib/supabase";
 import { formatFCFA } from "../../utils/format";
 
 type Props = {
@@ -9,7 +10,7 @@ type Props = {
   amount: number;
   initialStatus?: string | null;
   initialReference?: string | null;
-  onContinue: () => void;
+  onContinue: (serverStatus: PaymentStatus | undefined) => void;
   onRetry?: () => void;
   continueLabel?: string;
 };
@@ -33,37 +34,73 @@ export default function PaymentStatusAnimation({
 }: Props) {
   const [payment, setPayment] = useState<Payment | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
+  const readSequence = useRef(0);
+
+  const loadLatestPayment = useCallback(async (countAttempt = false) => {
+    const sequence = ++readSequence.current;
+    const current = orderId
+      ? await getPaymentForOrder(orderId)
+      : deliveryRequestId
+        ? await getPaymentForDeliveryRequest(deliveryRequestId)
+        : null;
+    if (sequence !== readSequence.current) return;
+
+    setPayment((previous) => {
+      // A transient read failure must not replace a known payment with stale initial state.
+      if (!current) return previous ?? null;
+      // Ignore a stale pending read that completes after the same payment was confirmed.
+      if (previous?.id === current.id && previous.status === "paid" && current.status !== "refunded") {
+        return previous;
+      }
+      return current;
+    });
+    if (countAttempt) setAttempt((value) => value + 1);
+  }, [deliveryRequestId, orderId]);
 
   useEffect(() => {
+    if (!orderId && !deliveryRequestId) return;
+
     let active = true;
-    async function load() {
-      const current = orderId
-        ? await getPaymentForOrder(orderId)
-        : deliveryRequestId
-          ? await getPaymentForDeliveryRequest(deliveryRequestId)
-          : null;
-      if (!active) return;
-      setPayment(current);
-      setAttempt((value) => value + 1);
+    const filter = orderId
+      ? `order_id=eq.${orderId}`
+      : `delivery_request_id=eq.${deliveryRequestId}`;
+    const scope = orderId ? `order-${orderId}` : `delivery-${deliveryRequestId}`;
+    const channel = supabase
+      .channel(`payment-status-${scope}`)
+      .on("postgres_changes", {
+        event: "UPDATE",
+        schema: "public",
+        table: "payments",
+        filter,
+      }, () => {
+        if (active) void loadLatestPayment();
+      })
+      .subscribe((status) => {
+        if (!active) return;
+        // Re-read after joining so a status change between the first SELECT and SUBSCRIBED is not missed.
+        if (status === "SUBSCRIBED") void loadLatestPayment();
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.warn("Payment status Realtime unavailable; polling fallback remains active.");
+        }
+      });
+
+    async function loadInitialPayment() {
+      await loadLatestPayment(true);
     }
-    void load();
-    return () => { active = false; };
-  }, [orderId, deliveryRequestId]);
+    void loadInitialPayment();
+    return () => {
+      active = false;
+      readSequence.current += 1;
+      void supabase.removeChannel(channel);
+    };
+  }, [deliveryRequestId, loadLatestPayment, orderId]);
 
   useEffect(() => {
     const currentStatus = payment?.status ?? (isPaymentStatus(initialStatus) ? initialStatus : undefined);
     if (TERMINAL_STATUSES.has(currentStatus as PaymentStatus) || attempt >= 15) return;
-    const timer = window.setTimeout(async () => {
-      const current = orderId
-        ? await getPaymentForOrder(orderId)
-        : deliveryRequestId
-          ? await getPaymentForDeliveryRequest(deliveryRequestId)
-          : null;
-      setPayment(current);
-      setAttempt((value) => value + 1);
-    }, 2000);
+    const timer = window.setTimeout(() => { void loadLatestPayment(true); }, 2000);
     return () => window.clearTimeout(timer);
-  }, [attempt, deliveryRequestId, initialStatus, orderId, payment]);
+  }, [attempt, deliveryRequestId, initialStatus, orderId, payment, loadLatestPayment]);
 
   const status = payment?.status ?? (isPaymentStatus(initialStatus) ? initialStatus : undefined);
   const reference = payment?.transaction_reference ?? initialReference ?? undefined;
@@ -110,7 +147,7 @@ export default function PaymentStatusAnimation({
         {reference && <div><span>Référence</span><strong>{reference.slice(0, 12)}…</strong></div>}
       </div>
       <div className="ac-flex ac-gap-8 ac-justify-center ac-flex-wrap">
-        <button type="button" className="ac-btn ac-btn--primary" onClick={onContinue}>{continueLabel}</button>
+        <button type="button" className="ac-btn ac-btn--primary" onClick={() => onContinue(payment?.status)}>{continueLabel}</button>
         {isFailure && onRetry && <button type="button" className="ac-btn ac-btn--outline" onClick={onRetry}>Réessayer le paiement</button>}
       </div>
     </section>
