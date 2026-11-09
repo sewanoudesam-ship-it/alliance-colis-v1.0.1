@@ -99,7 +99,7 @@ export default function AddressAutocompleteInput({
         setResults(response.success ? response.results : []);
         setError(response.success ? null : response.error ?? "La recherche de lieu est indisponible.");
         setWarning(response.success && response.noConfidentMatch && response.results.length > 0
-          ? "Le lieu n’a pas pu être confirmé automatiquement. Vérifiez les coordonnées avant de continuer."
+          ? "Le lieu n’a pas pu être confirmé automatiquement. Vérifiez le repère sur la carte avant de continuer."
           : null);
       }).catch(() => {
         if (requestSequence.current !== sequence) return;
@@ -188,10 +188,9 @@ export default function AddressAutocompleteInput({
         {result.match_confidence && <small className="ac-help-text" style={{ display: "block", color: result.match_confidence === "low" ? "#b42318" : undefined }}>
           {result.match_confidence === "high" ? "Point précis" : result.match_confidence === "medium" ? "À confirmer sur la carte" : "Zone trop générale — déplacez le repère"}
         </small>}
-        <small className="ac-help-text" style={{ display: "block" }}>
-          {result.latitude.toFixed(6)}, {result.longitude.toFixed(6)}
-          {result.distance_meters != null ? ` · ${result.distance_meters >= 1000 ? `${(result.distance_meters / 1000).toFixed(1)} km` : `${Math.round(result.distance_meters)} m`} du point de référence` : ""}
-                </small>
+        {result.distance_meters != null && <small className="ac-help-text" style={{ display: "block" }}>
+          {result.distance_meters >= 1000 ? `${(result.distance_meters / 1000).toFixed(1)} km` : `${Math.round(result.distance_meters)} m`} du point de référence
+        </small>}
               </button>
             </li>
           ))}

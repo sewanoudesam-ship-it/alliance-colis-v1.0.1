@@ -45,7 +45,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 
   function useCurrentLocation() {
     if (!navigator.geolocation) {
-      setError("La géolocalisation n'est pas disponible sur cet appareil. Saisissez les coordonnées GPS manuellement.");
+      setError("La géolocalisation n'est pas disponible sur cet appareil. Recherchez votre adresse ou choisissez le point sur la carte.");
       return;
     }
     setError(null);
@@ -83,7 +83,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 		},
       () => {
         setLocating(false);
-        setError("Position GPS indisponible. Autorisez la localisation ou saisissez latitude et longitude manuellement.");
+        setError("Position GPS indisponible. Autorisez la localisation, recherchez votre adresse ou choisissez le point sur la carte.");
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
     );
@@ -122,7 +122,6 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     setLocationConfirmed(false);
     setResolutionId(null);
     setGeocodeMetadata(null);
-    setAddress(`Position GPS ${nextLatitude.toFixed(6)}, ${nextLongitude.toFixed(6)}`);
     setNotice("Point GPS sélectionné. Identification de l’adresse en cours…");
     const reverseGeocode = await reverseGeocodeDeliveryLocation(nextLatitude, nextLongitude);
     if (requestId !== mapAddressRequestRef.current) return;
@@ -142,7 +141,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     const lat = Number(latitude);
     const lng = Number(longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
-      setError("Saisissez une position GPS réelle avant de confirmer la destination.");
+      setError("Utilisez votre position GPS ou sélectionnez un point sur la carte avant de confirmer la destination.");
       return;
     }
     setError(null);
@@ -174,7 +173,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     const lat = Number(latitude);
     const lng = Number(longitude);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat === 0 && lng === 0)) {
-      setError("Saisissez une position GPS réelle avant de confirmer la destination.");
+      setError("Utilisez votre position GPS ou sélectionnez un point sur la carte avant de confirmer la destination.");
       return false;
     }
     if (!locationConfirmed) {
@@ -349,16 +348,6 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             <button type="button" className="ac-btn ac-btn--outline" onClick={useCurrentLocation} disabled={processing || locating}>
               {locating ? "Localisation…" : "Utiliser ma position GPS"}
             </button>
-          </div>
-          <div className="ac-grid-2">
-            <div className="ac-field">
-              <label className="ac-label" htmlFor="checkout-latitude">Latitude</label>
-              <input id="checkout-latitude" className="ac-input" inputMode="decimal" value={latitude} onChange={(e) => { setLatitude(e.target.value); setLocationSource("manual_confirmation"); setGeocodeMetadata(null); setLocationConfirmed(false); }} placeholder="Ex : 5.359951" disabled={processing} />
-            </div>
-            <div className="ac-field">
-              <label className="ac-label" htmlFor="checkout-longitude">Longitude</label>
-              <input id="checkout-longitude" className="ac-input" inputMode="decimal" value={longitude} onChange={(e) => { setLongitude(e.target.value); setLocationSource("manual_confirmation"); setGeocodeMetadata(null); setLocationConfirmed(false); }} placeholder="Ex : -4.008256" disabled={processing} />
-            </div>
           </div>
           <DeliveryLocationMap
             key={locationSource}

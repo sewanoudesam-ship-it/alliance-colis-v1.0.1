@@ -21,6 +21,14 @@ Le contrat backend actif réserve les fonds et crée d’abord une demande; le c
 
 **Prochaine action :** aligner le code source Git sur les migrations et Edge Functions déjà actives, corriger le paramètre du frontend en `mode: "automatic"`, puis faire passer CI. Après cela, effectuer une seule preuve contrôlée de payout Sandbox avec un compte de test autorisé, puis couvrir séparément les trois canaux, les états de succès/échec/attente, le webhook répété et le timeout sans second envoi. Avant toute preuve ou activation Live, confirmer que `FEEXPAY_ENVIRONMENT` est `sandbox` et utiliser uniquement des bénéficiaires de test. Sources : [API payout FeexPay](https://docs.feexpay.me/?section=payout&version=v2) et [Sandbox FeexPay](https://docs.feexpay.me/?section=sandbox&version=v2).
 
+### Mise à jour du 9 novembre 2026 — champs de coordonnées du frontend
+
+Les champs de saisie manuelle Latitude/Longitude ont été retirés du checkout client et du formulaire de course externe (points de récupération et de livraison). L’affichage des coordonnées brutes dans les suggestions d’adresse et les textes temporaires du formulaire a également été supprimé. Les seules saisies numériques de coordonnées conservées sont celles de l’administration pour les entrepôts et des boutiques pour leur localisation.
+
+Cette réduction porte uniquement sur l’interface de saisie : la géolocalisation navigateur, l’autocomplete/géocodage, le repère déplaçable, le reverse-geocoding, l’état React des coordonnées, la résolution et confirmation serveur, les devis, les créations de commande/course, les positions coursier et le dispatch restent en place. Aucun service/RPC Supabase, schéma, règle financière ou historique n’a été modifié.
+
+**Validation locale :** Node `v24.22.0`; `npm run lint` et `npm run build` passent, y compris le type-check TypeScript. La compilation régénère 22 assets PWA pré-cachés. Le build signale toujours le gros chunk Mapbox (avertissement non bloquant). La validation réelle sur Android et les scénarios terrain de commande/course restent à exécuter; cette modification ne lève donc pas le **NO-GO** ni ne remplace la recette opérationnelle.
+
 ## 1. Règles de gouvernance à préserver
 
 - [ ] Garder le cahier des charges V1.0.1 comme référence métier unique. En cas de divergence entre une implémentation, un ancien document ou une règle codée en dur et le cahier, ouvrir une correction traçable; ne pas modifier la règle par interprétation technique.

@@ -55,7 +55,7 @@ export default function ExternalDelivery() {
       else { setError(resolution.error ?? "La position GPS n’a pas pu être sécurisée côté serveur."); return; }
       updatePoint(kind, next);
       setNotice("Position GPS récupérée. Vérifiez le lieu puis confirmez-le.");
-    }, () => setError("Position GPS indisponible. Autorisez la localisation ou saisissez les coordonnées manuellement."), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    }, () => setError("Position GPS indisponible. Autorisez la localisation, recherchez l’adresse ou choisissez le point sur la carte."), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   }
 
   async function submit() {
@@ -123,7 +123,6 @@ export default function ExternalDelivery() {
   async function handleMapPointChange(kind: "pickup" | "destination", nextLatitude: number, nextLongitude: number) {
     const requestId = ++mapAddressRequestRef.current[kind];
     updatePoint(kind, {
-      address: `Position GPS ${nextLatitude.toFixed(6)}, ${nextLongitude.toFixed(6)}`,
       latitude: nextLatitude.toFixed(7),
       longitude: nextLongitude.toFixed(7),
       resolutionId: null,
@@ -151,7 +150,7 @@ export default function ExternalDelivery() {
     if (!checked) { updatePoint(kind, { confirmed: false }); return; }
     const point = kind === "pickup" ? pickup : destination;
     const latitude = Number(point.latitude); const longitude = Number(point.longitude);
-    if (!validCoordinates(latitude, longitude)) { setError("Saisissez une position GPS réelle avant de confirmer le point."); return; }
+    if (!validCoordinates(latitude, longitude)) { setError("Utilisez votre position GPS ou sélectionnez un point sur la carte avant de confirmer."); return; }
     const resolution = await resolveLocation({ purpose: kind === "pickup" ? "pickup" : "dropoff", source: "manual_pin", latitude, longitude, addressLabel: point.address });
     if (!resolution.success || !resolution.resolutionId) { setError(resolution.error ?? "Le serveur n’a pas pu préparer ce point GPS."); return; }
     const confirmed = await confirmLocation({ resolutionId: resolution.resolutionId, latitude, longitude, method: "manual_pin" });
@@ -223,12 +222,8 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCon
   return <div className="ac-card ac-card--pad ac-mt-8">
     <h2 className="ac-section-title">{label}</h2>
     <AddressAutocompleteInput label="Adresse ou repère" value={point.address} disabled={locked || busy} purpose={label.includes("récupération") ? "pickup" : "dropoff"} onChange={(address) => onChange({ address })} onSelect={(result: GeocodedAddress) => onChange({ address: result.place_name, latitude: result.latitude.toFixed(7), longitude: result.longitude.toFixed(7), confirmed: false, resolutionId: result.resolution_id ?? null, source: "geocoded_address", accuracyM: null, geocode: { provider: result.provider ?? "here", result_id: result.id, feature_type: result.feature_type, relevance: result.relevance, query: result.matched_query, match_confidence: result.match_confidence, match_reason: result.match_reason } })} placeholder="Commune, quartier, repère…" proximity={searchProximity} />
-    <small className="ac-help-text">Les coordonnées saisies servent de point de référence pour la recherche. Si elles sont vides, le point de référence par défaut est Abidjan.</small>
+    <small className="ac-help-text">Recherchez l’adresse, puis vérifiez ou ajustez le repère sur la carte avant de confirmer.</small>
     {!locked && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={onCurrent} disabled={busy}>Utiliser ma position</button></div>}
-    <div className="ac-form-grid ac-mt-8">
-      <label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label>
-      <label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked || busy} onChange={(event) => onChange({ longitude: event.target.value })} /></label>
-    </div>
     <DeliveryLocationMap purpose={label.includes("récupération") ? "pickup" : "dropoff"} latitude={coordinatesValid ? latitude : 5.36} longitude={coordinatesValid ? longitude : -4.0} label={point.address} disabled={locked || busy} onChange={(nextLatitude, nextLongitude) => { onMapPointChange(nextLatitude, nextLongitude); }} />
     <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onConfirm(event.target.checked)} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
   </div>;
