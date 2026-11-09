@@ -365,6 +365,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             latitude={addressProximity?.latitude ?? 5.36}
             longitude={addressProximity?.longitude ?? -4.0}
             disabled={processing}
+            label={address}
               onChange={(nextLatitude, nextLongitude) => { void handleMapPointChange(nextLatitude, nextLongitude); }}
           />
           <label className="ac-check ac-mb-8">

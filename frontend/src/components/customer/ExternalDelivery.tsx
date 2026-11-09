@@ -229,7 +229,7 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCon
       <label className="ac-field"><span className="ac-label">Latitude</span><input className="ac-input" inputMode="decimal" value={point.latitude} disabled={locked || busy} onChange={(event) => onChange({ latitude: event.target.value })} /></label>
       <label className="ac-field"><span className="ac-label">Longitude</span><input className="ac-input" inputMode="decimal" value={point.longitude} disabled={locked || busy} onChange={(event) => onChange({ longitude: event.target.value })} /></label>
     </div>
-    <DeliveryLocationMap purpose={label.includes("récupération") ? "pickup" : "dropoff"} latitude={coordinatesValid ? latitude : 5.36} longitude={coordinatesValid ? longitude : -4.0} disabled={locked || busy} onChange={(nextLatitude, nextLongitude) => { onMapPointChange(nextLatitude, nextLongitude); }} />
+    <DeliveryLocationMap purpose={label.includes("récupération") ? "pickup" : "dropoff"} latitude={coordinatesValid ? latitude : 5.36} longitude={coordinatesValid ? longitude : -4.0} label={point.address} disabled={locked || busy} onChange={(nextLatitude, nextLongitude) => { onMapPointChange(nextLatitude, nextLongitude); }} />
     <div className="ac-checkbox ac-mt-8"><input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onConfirm(event.target.checked)} /><label className="ac-checkbox__label" htmlFor={confirmationId}>Je confirme précisément ce point GPS.</label></div>
   </div>;
 }

@@ -12,6 +12,7 @@ type Props = {
   referenceLongitude?: number;
   disabled?: boolean;
   purpose?: "customer_delivery" | "pickup" | "dropoff";
+  label?: string;
   onChange: (latitude: number, longitude: number, metadata?: { resolutionId: string | null; address?: string; source: "manual_confirmation" }) => void;
 };
 
@@ -54,11 +55,13 @@ export default function MapboxLocationMap({
   referenceLatitude,
   referenceLongitude,
   disabled = false,
+  label = "",
   onChange,
 }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markerRef = useRef<mapboxgl.Marker | null>(null);
+  const popupRef = useRef<mapboxgl.Popup | null>(null);
   const referenceRef = useRef({
     latitude: referenceLatitude ?? latitude,
     longitude: referenceLongitude ?? longitude,
@@ -90,6 +93,11 @@ export default function MapboxLocationMap({
       .setLngLat([longitude, latitude])
       .addTo(map);
     markerRef.current = marker;
+    const popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 22 })
+      .setLngLat([longitude, latitude])
+      .setText(label.trim() || "Point GPS sélectionné")
+      .addTo(map);
+    popupRef.current = popup;
     const circleId = "alliance-delivery-radius";
     const sourceData = {
       type: "Feature" as const,
@@ -112,6 +120,8 @@ export default function MapboxLocationMap({
     return () => {
       marker.remove();
       markerRef.current = null;
+      popup.remove();
+      popupRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -125,6 +135,10 @@ export default function MapboxLocationMap({
     if (!marker || !map) return;
     marker.setLngLat([longitude, latitude]);
     marker.setDraggable(!disabled);
+    const popup = popupRef.current;
+    if (popup) {
+      popup.setLngLat([longitude, latitude]).setText(label.trim() || "Point GPS sélectionné");
+    }
     map.easeTo({ center: [longitude, latitude], duration: 180 });
     const source = map.getSource("alliance-delivery-radius") as mapboxgl.GeoJSONSource | undefined;
     if (source) {
@@ -134,7 +148,7 @@ export default function MapboxLocationMap({
         properties: {},
       });
     }
-  }, [latitude, longitude, referenceLatitude, referenceLongitude, disabled]);
+  }, [latitude, longitude, referenceLatitude, referenceLongitude, disabled, label]);
 
   const hasToken = Boolean(import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN?.trim());
   return (
