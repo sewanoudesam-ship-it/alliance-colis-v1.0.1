@@ -591,7 +591,6 @@ export default function ExternalDelivery() {
             continueLabel="Continuer"
           />}
         </div>}
-        {fulfillmentPending && paymentStatus === "paid" && <button type="button" className="ac-btn ac-btn--outline ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Reprise en cours…" : "Réessayer la création de la course (sans nouveau paiement)"}</button>}
       </>}
 
       {error && step !== "quote" && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
