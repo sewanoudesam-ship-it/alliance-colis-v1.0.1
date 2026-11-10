@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { confirmLocation, resolveLocation, reverseGeocodeDeliveryLocation, type GeocodeMetadata, type GeocodedAddress } from "../../services/orderService";
+import { GeolocationAcquisitionError, GPS_MAX_AUTO_ACCURACY_M, getPreciseCurrentPosition, geolocationAcquisitionMessage, type BrowserLocationFix } from "../../services/geolocationService";
 import { createDeliveryRequestDraft, quoteDeliveryRequest, setDeliveryRequestPayerPhone, type DeliveryRequestMode } from "../../services/deliveryRequestService";
 import { listDeliveryOriginShops } from "../../services/shopService";
 import { formatFCFA } from "../../utils/format";
@@ -128,44 +129,86 @@ export default function ExternalDelivery() {
       return;
     }
     setError(null);
+    setNotice("Recherche de votre position GPS précise…");
     setLocatingPoint(kind);
-    navigator.geolocation.getCurrentPosition(async ({ coords }) => {
-      try {
-        const reverse = await reverseGeocodeDeliveryLocation(coords.latitude, coords.longitude);
-        const next: Point = {
-          address: reverse.address ?? "Position GPS actuelle",
-          latitude: coords.latitude.toFixed(7),
-          longitude: coords.longitude.toFixed(7),
-          confirmed: false,
-          resolutionId: null,
-          source: "gps",
-          accuracyM: Number.isFinite(coords.accuracy) ? Math.round(coords.accuracy) : null,
-          geocode: null,
-        };
-        const resolution = await resolveLocation({
-          purpose: kind === "pickup" ? "pickup" : "dropoff",
-          source: "gps",
-          latitude: coords.latitude,
-          longitude: coords.longitude,
-          accuracyM: next.accuracyM,
-          addressLabel: next.address,
-        });
-        if (!resolution.success || !resolution.resolutionId) {
-          setError(resolution.error ?? "La position GPS n’a pas pu être sécurisée côté serveur.");
-          return;
-        }
-        next.resolutionId = resolution.resolutionId;
-        updatePoint(kind, next);
-        setNotice("Position GPS récupérée. Vérifiez le lieu puis confirmez-le.");
-      } catch {
-        setError("La position n’a pas pu être préparée. Vérifiez votre connexion et réessayez.");
-      } finally {
-        setLocatingPoint(null);
+    const applyFixToMap = (fix: BrowserLocationFix) => {
+      updatePoint(kind, {
+        address: "",
+        latitude: fix.latitude.toFixed(7),
+        longitude: fix.longitude.toFixed(7),
+        confirmed: false,
+        resolutionId: null,
+        source: "gps",
+        accuracyM: Math.round(fix.accuracyM),
+        geocode: null,
+      });
+      setNotice(`Position GPS en cours d’amélioration… précision estimée ±${Math.round(fix.accuracyM)} m.`);
+    };
+
+    const applyReverseGeocode = async (fix: BrowserLocationFix) => {
+      const reverse = await reverseGeocodeDeliveryLocation(fix.latitude, fix.longitude);
+      const address = reverse.success ? reverse.address ?? "" : "";
+      updatePoint(kind, {
+        address,
+        latitude: fix.latitude.toFixed(7),
+        longitude: fix.longitude.toFixed(7),
+        confirmed: false,
+        resolutionId: null,
+        source: "gps",
+        accuracyM: Math.round(fix.accuracyM),
+        geocode: null,
+      });
+      return address;
+    };
+
+    try {
+      const fix = await getPreciseCurrentPosition({ onBestFix: applyFixToMap });
+      const address = await applyReverseGeocode(fix);
+      if (!address) {
+        setNotice("Le repère GPS est placé, mais le nom du quartier n’a pas pu être trouvé. Complétez l’adresse avant de continuer.");
       }
-    }, () => {
+      const accuracyM = Math.round(fix.accuracyM);
+      const resolution = await resolveLocation({
+        purpose: kind === "pickup" ? "pickup" : "dropoff",
+        source: "gps",
+        latitude: fix.latitude,
+        longitude: fix.longitude,
+        accuracyM,
+        addressLabel: address || null,
+      });
+      if (!resolution.success || !resolution.resolutionId) {
+        setError(resolution.error ?? "La position GPS n’a pas pu être sécurisée côté serveur.");
+        return;
+      }
+      updatePoint(kind, {
+        address,
+        latitude: fix.latitude.toFixed(7),
+        longitude: fix.longitude.toFixed(7),
+        confirmed: false,
+        resolutionId: resolution.resolutionId,
+        source: "gps",
+        accuracyM,
+        geocode: null,
+      });
+      setNotice(address
+        ? `Position GPS sécurisée par le serveur (précision estimée ±${accuracyM} m). Vérifiez le repère puis confirmez-le.`
+        : "Position GPS sécurisée par le serveur. Ajoutez le nom du quartier puis confirmez ce point.");
+    } catch (error) {
+      if (error instanceof GeolocationAcquisitionError) {
+        if (error.bestFix) {
+          try {
+            await applyReverseGeocode(error.bestFix);
+          } catch {
+            // Keep the best coordinates on the map even if reverse geocoding is unavailable.
+          }
+        }
+        setError(geolocationAcquisitionMessage(error));
+      } else {
+        setError("La position a été détectée, mais son adresse ou sa validation serveur n’a pas abouti. Vérifiez la connexion puis relancez la localisation; ce point n’est pas confirmé.");
+      }
+    } finally {
       setLocatingPoint(null);
-      setError("Position GPS indisponible. Autorisez la localisation, recherchez l’adresse ou choisissez le point sur la carte.");
-    }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+    }
   }
 
   async function handleMapPointChange(kind: "pickup" | "destination", nextLatitude: number, nextLongitude: number) {
@@ -209,22 +252,34 @@ export default function ExternalDelivery() {
     setError(null);
     setConfirmingPoint(kind);
     try {
-      const resolution = await resolveLocation({
-        purpose: kind === "pickup" ? "pickup" : "dropoff",
-        source: "manual_pin",
-        latitude,
-        longitude,
-        addressLabel: point.address,
-      });
-      if (!resolution.success || !resolution.resolutionId) {
-        setError(resolution.error ?? "Le serveur n’a pas pu préparer ce point GPS.");
-        return;
+      const isGpsPoint = point.source === "gps";
+      let confirmedResolutionId: string;
+      if (isGpsPoint) {
+        const gpsResolutionId = point.resolutionId;
+        if (!gpsResolutionId || point.accuracyM === null || point.accuracyM > GPS_MAX_AUTO_ACCURACY_M) {
+          setError("La position GPS n’est pas encore suffisamment précise ou sécurisée. Réessayez le GPS précis ou ajustez le repère manuellement.");
+          return;
+        }
+        confirmedResolutionId = gpsResolutionId;
+      } else {
+        const resolution = await resolveLocation({
+          purpose: kind === "pickup" ? "pickup" : "dropoff",
+          source: "manual_pin",
+          latitude,
+          longitude,
+          addressLabel: point.address,
+        });
+        if (!resolution.success || !resolution.resolutionId) {
+          setError(resolution.error ?? "Le serveur n’a pas pu préparer ce point GPS.");
+          return;
+        }
+        confirmedResolutionId = resolution.resolutionId;
       }
       const confirmed = await confirmLocation({
-        resolutionId: resolution.resolutionId,
+        resolutionId: confirmedResolutionId,
         latitude,
         longitude,
-        method: "manual_pin",
+        method: isGpsPoint ? "exact_match" : "manual_pin",
       });
       if (!confirmed.success || !confirmed.location?.resolutionId) {
         setError(confirmed.error ?? "Le serveur a refusé la confirmation de ce point GPS.");
@@ -623,6 +678,10 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCon
   const latitude = Number(point.latitude);
   const longitude = Number(point.longitude);
   const coordinatesValid = validCoordinates(latitude, longitude);
+  const gpsResolutionReady = point.source !== "gps" || (
+    Boolean(point.resolutionId) && point.accuracyM !== null &&
+    point.accuracyM <= GPS_MAX_AUTO_ACCURACY_M
+  );
   const searchProximity = coordinatesValid ? { latitude, longitude } : undefined;
   return <div className="ac-card ac-card--pad ac-mt-8">
     <h3 className="ac-section-title">{label}</h3>
@@ -662,11 +721,13 @@ function PointForm({ label, point, locked = false, busy = false, onChange, onCon
       latitude={coordinatesValid ? latitude : 5.36}
       longitude={coordinatesValid ? longitude : -4.0}
       label={point.address}
+      gpsAccuracyM={point.accuracyM}
       disabled={locked || busy}
       onChange={(nextLatitude, nextLongitude) => onMapPointChange(nextLatitude, nextLongitude)}
     />
+    {point.accuracyM !== null && <small className="ac-help-text">Précision GPS estimée : ±{Math.round(point.accuracyM)} m. Le cercle bleu visualise cette marge; le repère rouge suit automatiquement la meilleure mesure.</small>}
     <div className="ac-checkbox ac-mt-8">
-      <input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy} onChange={(event) => onConfirm(event.target.checked)} />
+      <input id={confirmationId} className="ac-checkbox__input" type="checkbox" checked={point.confirmed} disabled={locked || busy || !gpsResolutionReady} onChange={(event) => onConfirm(event.target.checked)} />
       <label className="ac-checkbox__label" htmlFor={confirmationId}>{point.confirmed ? "Point confirmé par le serveur" : "Je confirme précisément ce point GPS."}</label>
     </div>
   </div>;
