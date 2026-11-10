@@ -1,13 +1,13 @@
 # Alliance Colis V1.1 — Cahier des charges actualisé, audit complet et feuille de route
 
-**Date de référence :** 5 novembre 2026 — UTC  
-**Statut :** document de référence fonctionnelle, technique et opérationnelle  
-**Décision actuelle :** **NO-GO pour l’activation Live des paiements et payouts**  
-**Projet Supabase :** `cyhegnomrlzdbeepfnia`  
-**Dépôt :** `sewanoudesam-ship-it/alliance-colis-v1.0.1`  
-**Branche :** `master`  
-**Commit audité :** `546cf46`  
-**Site :** https://www.alliancecolis.com  
+**Date de référence :** 5 novembre 2026 — UTC
+**Statut :** document de référence fonctionnelle, technique et opérationnelle
+**Décision actuelle :** **NO-GO pour l’activation Live des paiements et payouts**
+**Projet Supabase :** `cyhegnomrlzdbeepfnia`
+**Dépôt :** `sewanoudesam-ship-it/alliance-colis-v1.0.1`
+**Branche :** `master`
+**Commit audité :** `546cf46`
+**Site :** https://www.alliancecolis.com
 **Contact :** contact@alliancecolis.com
 
 Ce document remplace, pour la conduite de la recette et de la mise en production, les éléments de feuille de route qui ne correspondent plus à l’état observé le 5 novembre 2026. Le cahier des charges métier historique reste la référence pour les règles commerciales non modifiées. Lorsqu’un écart est découvert entre le code, la base et le présent document, aucune interprétation silencieuse ne doit être faite : l’écart doit être traité par une correction versionnée et approuvée.
@@ -597,3 +597,50 @@ La priorité n’est pas d’ajouter encore des modules. La priorité est de pro
 [3]: https://www.alliancecolis.com/ "Alliance Colis — site public audité"
 
 [4]: https://www.alliancecolis.com/manus-routes.json "Alliance Colis — manifest public des routes"
+
+---
+## 11. Mise à jour de certification — audit complet du 10 novembre 2026
+
+**Commit audité :** `a212176`
+**Projet Supabase :** `cyhegnomrlzdbeepfnia`
+**Décision :** **NO-GO commercial maintenu**
+
+### 11.1 Portes fermées ou techniquement solides
+
+- Frontend : lint et build réussis ; la revue produit admin permet désormais d’ouvrir une fiche détaillée avant validation.
+- Edge Functions : format, lint et type-check contrôlés ; 18 tests métier/sécurité passent sans échec.
+- Migrations : production et dépôt local sont alignés jusqu’à `20261109232725_enable_payments_realtime`.
+- Géolocalisation : résolution courte liée à l’utilisateur, confirmation serveur et consommation atomique en place.
+- Catalogue : transitions produit et boutique protégées par RPC compare-and-set, avec audit et motif de rejet produit.
+- Publication : le marqueur public contrôlé le 10 novembre sert `a2121769d08f7cd51f185c5de728e257cc63c048`.
+
+### 11.2 Bloqueurs P0 encore ouverts
+
+1. **Payout FeexPay non certifié.** Le paramètre live `feexpay_payouts_operational` est toujours `enabled=false`, sans `verified_at` ni référence de vérification. Plusieurs tentatives sont `reconciliation_pending` sans référence fournisseur et une tentative historique de 5 000 FCFA reste `processing` sans référence. Aucun crédit wallet ne doit être activé sur cette base.
+2. **Recette terrain Android non exécutée.** Les scénarios L1, L2 et L3, GPS, dispatch, perte réseau, reprise, double clic et confirmation client n’ont pas encore de matrice de preuves signée.
+3. **Tests négatifs RLS/RPC non archivés.** Les protections sont présentes dans le code et le schéma, mais les refus avec comptes client, vendeur, coursier, administrateur et compte désactivé ne sont pas encore certifiés en environnement réel.
+
+### 11.3 Risques P1 à traiter avant pilote
+
+- Finaliser la fiche professionnelle de revue des boutiques et afficher l’historique des décisions `shop_status_audit` et `product_status_audit`.
+- Vérifier les emails réellement reçus pour KYC, produit, wallet et payout avec identifiant de file et réponse fournisseur.
+- Produire un registre SHA reliant chaque Edge Function active à un commit Git testé.
+- Qualifier les données legacy : `kyc_documents` contient 3 lignes ; `withdrawals` et `payment_transactions` contiennent 0 ligne. Les tables restent conservées tant que la rétention et l’absence de dépendance ne sont pas formellement décidées.
+- Mesurer le chargement Android : le chunk Mapbox atteint environ 1,88 Mo non compressé, soit environ 525 Ko gzip.
+- Rejouer la CI normative sous Node 24 ; le Sandbox local audité utilise Node 22 et n’est pas la preuve normative du runtime projet.
+
+### 11.4 Nouvel ordre obligatoire
+
+```text
+A — Rapprocher les payouts ambigus sans relance
+B — Tester un payout Sandbox neuf, authentifié et idempotent
+C — Maintenir le verrou wallet jusqu’à preuve fournisseur complète
+D — Exécuter les tests négatifs RLS/RPC par rôle
+E — Exécuter la recette Android L1/L2/L3 + GPS/dispatch
+F — Prouver les emails de décision et de wallet reçus
+G — Finaliser la revue admin boutiques et l’historique d’audit
+H — Mesurer performance mobile, CI Node 24 et rollback
+I — Décider GO pilote limité ou maintien NO-GO sur procès-verbal signé
+```
+
+Le rapport détaillé est versionné dans `ALLIANCE_COLIS_V1_AUDIT_TECHNIQUE_COMPLET_2026-11-10.md`.
