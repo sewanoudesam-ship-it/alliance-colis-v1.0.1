@@ -66,6 +66,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
     <div>
       <PaymentStatusAnimation
         orderId={order?.id ?? orderId}
+        paymentId={payment?.id}
         amount={order?.total_amount ?? 0}
         initialStatus={payment?.status}
         initialReference={payment?.transaction_reference}

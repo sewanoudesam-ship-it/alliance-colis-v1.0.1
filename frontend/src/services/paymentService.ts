@@ -105,6 +105,15 @@ export async function getPaymentForOrder(orderId: string): Promise<Payment | nul
   return data as Payment | null;
 }
 
+export async function getPaymentById(paymentId: string): Promise<Payment | null> {
+  const { data, error } = await supabase.from("payments")
+    .select("*")
+    .eq("id", paymentId)
+    .maybeSingle();
+  if (error) { console.error("getPaymentById:", error.message); return null; }
+  return data as Payment | null;
+}
+
 export async function getPaymentForDeliveryRequest(deliveryRequestId: string): Promise<Payment | null> {
   const { data, error } = await supabase.from("payments")
     .select("*")

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Payment, PaymentStatus } from "../../types";
-import { getPaymentForDeliveryRequest, getPaymentForOrder } from "../../services/paymentService";
+import { getPaymentById, getPaymentForDeliveryRequest, getPaymentForOrder } from "../../services/paymentService";
 import { supabase } from "../../lib/supabase";
 import { formatFCFA } from "../../utils/format";
 
 type Props = {
   orderId?: string;
   deliveryRequestId?: string;
+  paymentId?: string;
   amount: number;
   initialStatus?: string | null;
   initialReference?: string | null;
@@ -17,14 +18,22 @@ type Props = {
 
 const TERMINAL_STATUSES = new Set<PaymentStatus>(["paid", "failed", "cancelled", "refunded"]);
 const FAILURE_STATUSES = new Set<PaymentStatus>(["failed", "cancelled", "refunded"]);
+const MAX_AUTO_POLL_MS = 10 * 60 * 1000;
 
 function isPaymentStatus(value: string | null | undefined): value is PaymentStatus {
   return value === "pending" || value === "processing" || value === "reconciliation_pending" || TERMINAL_STATUSES.has(value as PaymentStatus);
 }
 
+function pollingDelay(elapsedMs: number): number {
+  if (elapsedMs < 30_000) return 2_000;
+  if (elapsedMs < 120_000) return 5_000;
+  return 15_000;
+}
+
 export default function PaymentStatusAnimation({
   orderId,
   deliveryRequestId,
+  paymentId,
   amount,
   initialStatus,
   initialReference,
@@ -34,16 +43,26 @@ export default function PaymentStatusAnimation({
 }: Props) {
   const [payment, setPayment] = useState<Payment | null | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
+  const [realtimeConnected, setRealtimeConnected] = useState<boolean | null>(null);
+  const [checkingNow, setCheckingNow] = useState(false);
   const readSequence = useRef(0);
+  const pollingStartedAt = useRef(0);
 
-  const loadLatestPayment = useCallback(async (countAttempt = false) => {
+  const loadLatestPayment = useCallback(async (countAttempt = false): Promise<PaymentStatus | undefined> => {
     const sequence = ++readSequence.current;
-    const current = orderId
-      ? await getPaymentForOrder(orderId)
-      : deliveryRequestId
-        ? await getPaymentForDeliveryRequest(deliveryRequestId)
-        : null;
-    if (sequence !== readSequence.current) return;
+    let current: Payment | null = null;
+    try {
+      current = paymentId
+        ? await getPaymentById(paymentId)
+        : orderId
+          ? await getPaymentForOrder(orderId)
+          : deliveryRequestId
+            ? await getPaymentForDeliveryRequest(deliveryRequestId)
+            : null;
+    } catch (error) {
+      console.warn("Payment status read failed; automatic retry remains active.", error);
+    }
+    if (sequence !== readSequence.current) return undefined;
 
     setPayment((previous) => {
       // A transient read failure must not replace a known payment with stale initial state.
@@ -55,16 +74,27 @@ export default function PaymentStatusAnimation({
       return current;
     });
     if (countAttempt) setAttempt((value) => value + 1);
-  }, [deliveryRequestId, orderId]);
+    return current?.status;
+  }, [deliveryRequestId, orderId, paymentId]);
+
+  const status = payment?.status ?? (isPaymentStatus(initialStatus) ? initialStatus : undefined);
+  const databaseTerminal = payment != null && TERMINAL_STATUSES.has(payment.status);
 
   useEffect(() => {
-    if (!orderId && !deliveryRequestId) return;
+    pollingStartedAt.current = Date.now();
+    if (!paymentId && !orderId && !deliveryRequestId) return;
 
     let active = true;
-    const filter = orderId
-      ? `order_id=eq.${orderId}`
-      : `delivery_request_id=eq.${deliveryRequestId}`;
-    const scope = orderId ? `order-${orderId}` : `delivery-${deliveryRequestId}`;
+    const filter = paymentId
+      ? `id=eq.${paymentId}`
+      : orderId
+        ? `order_id=eq.${orderId}`
+        : `delivery_request_id=eq.${deliveryRequestId}`;
+    const scope = paymentId
+      ? `payment-${paymentId}`
+      : orderId
+        ? `order-${orderId}`
+        : `delivery-${deliveryRequestId}`;
     const channel = supabase
       .channel(`payment-status-${scope}`)
       .on("postgres_changes", {
@@ -75,12 +105,15 @@ export default function PaymentStatusAnimation({
       }, () => {
         if (active) void loadLatestPayment();
       })
-      .subscribe((status) => {
+      .subscribe((channelStatus) => {
         if (!active) return;
-        // Re-read after joining so a status change between the first SELECT and SUBSCRIBED is not missed.
-        if (status === "SUBSCRIBED") void loadLatestPayment();
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.warn("Payment status Realtime unavailable; polling fallback remains active.");
+        if (channelStatus === "SUBSCRIBED") {
+          setRealtimeConnected(true);
+          // Re-read after joining so a status change between the first SELECT and SUBSCRIBED is not missed.
+          void loadLatestPayment();
+        } else if (channelStatus === "CHANNEL_ERROR" || channelStatus === "TIMED_OUT" || channelStatus === "CLOSED") {
+          setRealtimeConnected(false);
+          console.warn("Payment status Realtime unavailable; automatic and manual refresh remain active.");
         }
       });
 
@@ -93,17 +126,31 @@ export default function PaymentStatusAnimation({
       readSequence.current += 1;
       void supabase.removeChannel(channel);
     };
-  }, [deliveryRequestId, loadLatestPayment, orderId]);
+  }, [deliveryRequestId, loadLatestPayment, orderId, paymentId]);
 
   useEffect(() => {
-    const currentStatus = payment?.status ?? (isPaymentStatus(initialStatus) ? initialStatus : undefined);
-    if (TERMINAL_STATUSES.has(currentStatus as PaymentStatus) || attempt >= 15) return;
-    const timer = window.setTimeout(() => { void loadLatestPayment(true); }, 2000);
+    if (databaseTerminal) return;
+    const elapsedMs = Date.now() - pollingStartedAt.current;
+    if (elapsedMs >= MAX_AUTO_POLL_MS) return;
+    const timer = window.setTimeout(() => { void loadLatestPayment(true); }, pollingDelay(elapsedMs));
     return () => window.clearTimeout(timer);
-  }, [attempt, deliveryRequestId, initialStatus, orderId, payment, loadLatestPayment]);
+  }, [attempt, databaseTerminal, loadLatestPayment, status]);
 
-  const status = payment?.status ?? (isPaymentStatus(initialStatus) ? initialStatus : undefined);
-  const reference = payment?.transaction_reference ?? initialReference ?? undefined;
+  useEffect(() => {
+    if (databaseTerminal) return;
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") void loadLatestPayment();
+    };
+    window.addEventListener("focus", refreshWhenActive);
+    window.addEventListener("online", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      window.removeEventListener("focus", refreshWhenActive);
+      window.removeEventListener("online", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, [databaseTerminal, loadLatestPayment, status]);
+
   const confirmedFromDatabase = payment?.status === "paid";
   const isFailure = FAILURE_STATUSES.has(status as PaymentStatus);
   const phase = confirmedFromDatabase ? "success" : isFailure ? "failure" : "pending";
@@ -116,20 +163,41 @@ export default function PaymentStatusAnimation({
         : payment?.status === "refunded"
           ? "La transaction a été remboursée."
           : "La transaction n’a pas été validée par le prestataire de paiement."
-      : payment === null && attempt >= 15
-        ? "Le statut serveur n’a pas pu être confirmé. Ne relancez pas le paiement sans vérifier votre suivi."
-        : "Nous attendons la confirmation sécurisée du webhook. Ne fermez pas la page et ne relancez pas le paiement.";
+      : "Nous vérifions la confirmation sécurisée. Ne relancez pas le paiement; le suivi continue automatiquement.";
   const statusLabel = status === "reconciliation_pending"
     ? "Rapprochement sécurisé"
     : status === "pending" || status === "processing"
       ? "En attente du webhook"
-      : status === "paid"
-        ? "Confirmé par le serveur"
-        : status
-          ? "Refusé par le serveur"
-          : "Statut serveur en cours de lecture";
+      : status === "paid" && !confirmedFromDatabase
+        ? "Confirmation reçue, synchronisation en cours"
+        : status === "paid"
+          ? "Confirmé par le serveur"
+          : status
+            ? "Refusé par le serveur"
+            : "Statut serveur en cours de lecture";
+  const reference = payment?.transaction_reference ?? initialReference ?? undefined;
+
+  async function handlePrimaryAction() {
+    if (phase !== "pending") {
+      onContinue(payment?.status);
+      return;
+    }
+    if (checkingNow) return;
+    setCheckingNow(true);
+    try {
+      const latestStatus = await loadLatestPayment(true);
+      onContinue(latestStatus);
+    } finally {
+      setCheckingNow(false);
+    }
+  }
 
   const ariaLabel = useMemo(() => `${title}. ${message}`, [message, title]);
+  const realtimeMessage = realtimeConnected === true
+    ? "Suivi en temps réel connecté."
+    : realtimeConnected === false
+      ? "Le suivi en direct est indisponible; les vérifications automatiques restent actives."
+      : "Connexion au suivi en temps réel en cours.";
 
   return (
     <section className={`ac-payment-status ac-payment-status--${phase}`} role="status" aria-live="polite" aria-label={ariaLabel}>
@@ -141,13 +209,16 @@ export default function PaymentStatusAnimation({
       <span className="ac-eyebrow ac-payment-status__eyebrow">{phase === "success" ? "Validation sécurisée" : phase === "failure" ? "Décision du webhook" : "Confirmation sécurisée"}</span>
       <h2>{title}</h2>
       <p className="ac-payment-status__lead">{message}</p>
+      {phase === "pending" && <p className="ac-text-sm ac-text-center" aria-live="polite">{realtimeMessage}</p>}
       <div className="ac-payment-status__summary">
         <div><span>Montant</span><strong>{formatFCFA(payment?.amount ?? amount)}</strong></div>
         <div><span>Statut serveur</span><strong>{statusLabel}</strong></div>
         {reference && <div><span>Référence</span><strong>{reference.slice(0, 12)}…</strong></div>}
       </div>
       <div className="ac-flex ac-gap-8 ac-justify-center ac-flex-wrap">
-        <button type="button" className="ac-btn ac-btn--primary" onClick={() => onContinue(payment?.status)}>{continueLabel}</button>
+        <button type="button" className="ac-btn ac-btn--primary" onClick={() => void handlePrimaryAction()} disabled={checkingNow}>
+          {checkingNow ? "Vérification…" : phase === "pending" ? "Vérifier le statut" : continueLabel}
+        </button>
         {isFailure && onRetry && <button type="button" className="ac-btn ac-btn--outline" onClick={onRetry}>Réessayer le paiement</button>}
       </div>
     </section>

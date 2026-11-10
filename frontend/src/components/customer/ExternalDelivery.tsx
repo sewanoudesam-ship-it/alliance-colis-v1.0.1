@@ -79,6 +79,7 @@ export default function ExternalDelivery() {
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | null>(null);
+  const [paymentId, setPaymentId] = useState<string | null>(null);
   const [fulfillmentPending, setFulfillmentPending] = useState(false);
   const mapAddressRequestRef = useRef<Record<"pickup" | "destination", number>>({ pickup: 0, destination: 0 });
 
@@ -329,6 +330,7 @@ export default function ExternalDelivery() {
     setQuote(null);
     setPaymentStatus(null);
     setPaymentReference(null);
+    setPaymentId(null);
     setFulfillmentPending(false);
     setError(null);
     setNotice("Aucun paiement n’a été lancé. Vous pouvez recommencer le parcours.");
@@ -417,6 +419,7 @@ export default function ExternalDelivery() {
     try {
       const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
       setFulfillmentPending(Boolean(result.fulfillmentPending));
+      setPaymentId(result.paymentId ?? null);
       if (result.status) setPaymentStatus(result.status);
       setPaymentReference(result.reference ?? null);
       if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
@@ -583,6 +586,7 @@ export default function ExternalDelivery() {
           {!paymentStatus && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}
           {paymentStatus && requestId && <PaymentStatusAnimation
             deliveryRequestId={requestId}
+            paymentId={paymentId ?? undefined}
             amount={quote.deliveryFee ?? 0}
             initialStatus={paymentStatus}
             initialReference={paymentReference}
@@ -595,7 +599,7 @@ export default function ExternalDelivery() {
                 ? "Paiement confirmé; la livraison reste en reprise technique. Ne payez pas à nouveau. Le dispatch demeure exclusivement administrateur."
                 : "Le paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.");
             }}
-            onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setFulfillmentPending(false); setNotice(null); window.setTimeout(() => void pay(), 0); }}
+            onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setPaymentId(null); setFulfillmentPending(false); setNotice(null); window.setTimeout(() => void pay(), 0); }}
             continueLabel="Continuer"
           />}
         </div>}
