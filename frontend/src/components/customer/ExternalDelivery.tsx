@@ -9,6 +9,7 @@ import { createFeexPayDeliveryPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } f
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
+import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
 
 type Point = {
   address: string;
@@ -638,7 +639,7 @@ export default function ExternalDelivery() {
               {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
             </select>
           </label>
-          {!paymentStatus && <button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button>}
+          {!paymentStatus && <><PaymentProtectionNotice /><button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button></>}
           {paymentStatus && requestId && <PaymentStatusAnimation
             deliveryRequestId={requestId}
             paymentId={paymentId ?? undefined}

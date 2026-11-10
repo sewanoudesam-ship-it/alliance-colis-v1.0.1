@@ -8,6 +8,7 @@ import type { CartItem } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
+import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
 
 type Props = {
   userId: string;
@@ -432,7 +433,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
                     </select>
                     <span className="ac-help-text">{FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à cet opérateur.</span>
                   </div>
-                  <div className="ac-alert ac-alert--info ac-mb-8"><strong>Paiement protégé :</strong> vos fonds restent sécurisés jusqu’à la confirmation de réception de votre colis. Après votre validation, vous recevrez une confirmation de paiement.</div>
+                  <PaymentProtectionNotice />
                   <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>
                   {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}
                   {!paymentLocked && <button className="ac-btn ac-btn--danger" disabled={processing} onClick={() => void handleCancel()}>Annuler ma commande</button>}
