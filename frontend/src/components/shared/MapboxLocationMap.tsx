@@ -10,6 +10,7 @@ type Props = {
   longitude: number;
   referenceLatitude?: number;
   referenceLongitude?: number;
+  gpsAccuracyM?: number | null;
   disabled?: boolean;
   purpose?: "customer_delivery" | "pickup" | "dropoff";
   label?: string;
@@ -36,6 +37,38 @@ function circleCoordinates(latitude: number, longitude: number, radiusKm: number
   return coordinates;
 }
 
+const GPS_ACCURACY_SOURCE_ID = "alliance-gps-accuracy";
+const MAX_VISUAL_GPS_ACCURACY_M = 5_000;
+
+function syncGpsAccuracyLayer(map: mapboxgl.Map, latitude: number, longitude: number, accuracyM: number | null) {
+  const fillLayerId = `${GPS_ACCURACY_SOURCE_ID}-fill`;
+  const lineLayerId = `${GPS_ACCURACY_SOURCE_ID}-line`;
+  if (
+    accuracyM === null || !Number.isFinite(accuracyM) || accuracyM <= 0 ||
+    accuracyM > MAX_VISUAL_GPS_ACCURACY_M
+  ) {
+    if (map.getLayer(fillLayerId)) map.removeLayer(fillLayerId);
+    if (map.getLayer(lineLayerId)) map.removeLayer(lineLayerId);
+    if (map.getSource(GPS_ACCURACY_SOURCE_ID)) map.removeSource(GPS_ACCURACY_SOURCE_ID);
+    return;
+  }
+
+  const data = {
+    type: "Feature" as const,
+    geometry: { type: "Polygon" as const, coordinates: [circleCoordinates(latitude, longitude, accuracyM / 1000)] },
+    properties: {},
+  };
+  const source = map.getSource(GPS_ACCURACY_SOURCE_ID) as mapboxgl.GeoJSONSource | undefined;
+  if (source) {
+    source.setData(data);
+    return;
+  }
+
+  map.addSource(GPS_ACCURACY_SOURCE_ID, { type: "geojson", data });
+  map.addLayer({ id: fillLayerId, type: "fill", source: GPS_ACCURACY_SOURCE_ID, paint: { "fill-color": "#2563eb", "fill-opacity": 0.14 } });
+  map.addLayer({ id: lineLayerId, type: "line", source: GPS_ACCURACY_SOURCE_ID, paint: { "line-color": "#1d4ed8", "line-width": 2 } });
+}
+
 function createMarkerElement() {
   const marker = document.createElement("div");
   marker.setAttribute("aria-label", "Position de livraison");
@@ -54,6 +87,7 @@ export default function MapboxLocationMap({
   longitude,
   referenceLatitude,
   referenceLongitude,
+  gpsAccuracyM = null,
   disabled = false,
   label = "",
   onChange,
@@ -66,10 +100,12 @@ export default function MapboxLocationMap({
     latitude: referenceLatitude ?? latitude,
     longitude: referenceLongitude ?? longitude,
   });
+  const gpsAccuracyRef = useRef(gpsAccuracyM);
   const onChangeRef = useRef(onChange);
   const disabledRef = useRef(disabled);
   useEffect(() => { onChangeRef.current = onChange; }, [onChange]);
   useEffect(() => { disabledRef.current = disabled; }, [disabled]);
+  useEffect(() => { gpsAccuracyRef.current = gpsAccuracyM; }, [gpsAccuracyM]);
 
   useEffect(() => {
     if (referenceLatitude !== undefined && referenceLongitude !== undefined) {
@@ -105,10 +141,12 @@ export default function MapboxLocationMap({
       properties: {},
     };
     map.on("load", () => {
-      if (map.getSource(circleId)) return;
-      map.addSource(circleId, { type: "geojson", data: sourceData });
-      map.addLayer({ id: `${circleId}-fill`, type: "fill", source: circleId, paint: { "fill-color": "#f97316", "fill-opacity": 0.08 } });
-      map.addLayer({ id: `${circleId}-line`, type: "line", source: circleId, paint: { "line-color": "#f97316", "line-width": 2, "line-dasharray": [2, 2] } });
+      if (!map.getSource(circleId)) {
+        map.addSource(circleId, { type: "geojson", data: sourceData });
+        map.addLayer({ id: `${circleId}-fill`, type: "fill", source: circleId, paint: { "fill-color": "#f97316", "fill-opacity": 0.08 } });
+        map.addLayer({ id: `${circleId}-line`, type: "line", source: circleId, paint: { "line-color": "#f97316", "line-width": 2, "line-dasharray": [2, 2] } });
+      }
+      syncGpsAccuracyLayer(map, latitude, longitude, gpsAccuracyRef.current);
     });
     const selectPoint = (next: mapboxgl.LngLat) => {
       if (!disabledRef.current) {
@@ -140,6 +178,7 @@ export default function MapboxLocationMap({
       popup.setLngLat([longitude, latitude]).setText(label.trim() || "Point GPS sélectionné");
     }
     map.easeTo({ center: [longitude, latitude], duration: 180 });
+    if (map.isStyleLoaded()) syncGpsAccuracyLayer(map, latitude, longitude, gpsAccuracyM);
     const source = map.getSource("alliance-delivery-radius") as mapboxgl.GeoJSONSource | undefined;
     if (source) {
       source.setData({
@@ -148,12 +187,12 @@ export default function MapboxLocationMap({
         properties: {},
       });
     }
-  }, [latitude, longitude, referenceLatitude, referenceLongitude, disabled, label]);
+  }, [latitude, longitude, referenceLatitude, referenceLongitude, gpsAccuracyM, disabled, label]);
 
   const hasToken = Boolean(import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN?.trim());
   return (
     <section className="ac-mt-8" aria-label="Carte Mapbox de confirmation du point GPS">
-      <p className="ac-help-text">Carte Mapbox · marqueur rouge · cercle de repérage de 3 km. La distance finale est calculée séparément par le routage.</p>
+      <p className="ac-help-text">Carte Mapbox · marqueur rouge · cercle orange de repérage de 3 km. {gpsAccuracyM !== null && gpsAccuracyM !== undefined ? gpsAccuracyM <= MAX_VISUAL_GPS_ACCURACY_M ? `Le halo bleu représente la précision GPS estimée (±${Math.ceil(gpsAccuracyM)} m).` : `Précision GPS estimée : ±${Math.ceil(gpsAccuracyM)} m; trop large pour afficher le halo.` : "Le repère rouge se recale automatiquement lorsque votre position GPS est détectée."} La distance finale est calculée séparément par le routage.</p>
       {!hasToken && <div className="ac-alert ac-alert--danger" role="alert">La carte Mapbox n’est pas configurée pour cet environnement. Le point GPS reste soumis à la validation serveur.</div>}
       <div ref={containerRef} className="ac-card" style={{ overflow: "hidden", height: 280 }} />
     </section>
