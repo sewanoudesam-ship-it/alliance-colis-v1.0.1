@@ -46,6 +46,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [rejectComment, setRejectComment] = useState("");
   const [rejectingProductId, setRejectingProductId] = useState<string | null>(null);
   const [rejectProductComment, setRejectProductComment] = useState("");
+  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(() => new URLSearchParams(window.location.search).get("order_id"));
@@ -300,7 +301,40 @@ export default function AdminDashboard({ tab }: Props) {
 
       {!loading && tab === "shops" && <div className="ac-list">{shops.map((shop) => <div key={shop.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{shop.name}</span><span className="ac-row__meta">{formatDateShort(shop.created_at)}</span></div><select className="ac-select" value={shop.status} disabled={busyId === shop.id} onChange={(e) => handleShopStatus(shop, e.target.value as Shop["status"])}><option value="pending">En attente</option><option value="approved">Approuvée</option><option value="rejected">Rejetée</option><option value="suspended">Suspendue</option></select></div>)}</div>}
 
-      {!loading && tab === "products" && <div className="ac-list">{products.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📦</div><div className="ac-empty__title">Aucun produit en attente</div></div>}{products.map((product) => <div key={product.id} className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-mb-8"><div><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {product.shops?.name}</span></div>{rejectingProductId !== product.id && <div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === product.id} onClick={() => setRejectingProductId(product.id)}>Refuser</button><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === product.id} onClick={() => handleApproveProduct(product)}>Valider</button></div>}</div>{rejectingProductId === product.id && <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Note obligatoire : elle sera envoyée au propriétaire par email" value={rejectProductComment} onChange={(e) => setRejectProductComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => { setRejectingProductId(null); setRejectProductComment(""); }}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === product.id || !rejectProductComment.trim()} onClick={() => handleRejectProduct(product)}>Refuser et envoyer l'email</button></div></div>}</div>)}</div>}
+      {!loading && tab === "products" && <div className="ac-list">
+        {products.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📦</div><div className="ac-empty__title">Aucun produit en attente</div></div>}
+        {products.map((product) => {
+          const expanded = expandedProductId === product.id;
+          const available = Math.max(0, Number(product.stock_quantity ?? 0) - Number(product.reserved_quantity ?? 0));
+          const attributes = product.attributes && Object.entries(product.attributes).filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== "");
+          return <article key={product.id} className="ac-card ac-card--pad">
+            <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+              <div className="ac-row__main"><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {product.shops?.name ?? "Boutique non renseignée"}</span></div>
+              <div className="ac-flex ac-gap-8 ac-items-center">
+                <span className="ac-badge ac-badge--warning">À contrôler</span>
+                <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" aria-expanded={expanded} onClick={() => setExpandedProductId(expanded ? null : product.id)}>{expanded ? "Masquer la fiche" : "Vérifier le produit"}</button>
+              </div>
+            </div>
+            {expanded && <div className="ac-product-detail ac-mt-16">
+              <div className="ac-product-detail__photo">{product.image_url ? <img src={product.image_url} alt={`Aperçu de ${product.name}`} loading="lazy" decoding="async" /> : "📦"}</div>
+              <div>
+                <span className="ac-product-card__shop">{product.shops?.name ?? "Boutique non renseignée"}</span>
+                <h2 className="ac-mt-8">{product.name}</h2>
+                <p className="ac-product-card__price ac-mt-8">{formatFCFA(product.price)}</p>
+                <p className="ac-text-sm ac-mt-8">{product.description?.trim() || "Aucune description fournie par la boutique."}</p>
+                <div className="ac-detail-grid">
+                  <div><span className="ac-detail-label">Catégorie</span><strong>{product.categories?.name ?? product.category ?? "Non renseignée"}</strong></div>
+                  <div><span className="ac-detail-label">Stock disponible</span><strong>{available} · {product.reserved_quantity ?? 0} réservé(s)</strong></div>
+                  <div><span className="ac-detail-label">Soumis le</span><strong>{formatDateShort(product.created_at)}</strong></div>
+                </div>
+                {attributes && attributes.length > 0 && <div className="ac-mt-16"><span className="ac-detail-label">Attributs déclarés</span><div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8">{attributes.map(([key, value]) => <span className="ac-badge ac-badge--neutral" key={key}>{key} : {typeof value === "object" ? JSON.stringify(value) : String(value)}</span>)}</div></div>}
+              </div>
+            </div>}
+            {expanded && rejectingProductId !== product.id && <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === product.id} onClick={() => setRejectingProductId(product.id)}>Refuser</button><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === product.id} onClick={() => handleApproveProduct(product)}>Valider ce produit</button></div>}
+            {rejectingProductId === product.id && <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire et précis : il sera envoyé au propriétaire par email" value={rejectProductComment} onChange={(e) => setRejectProductComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => { setRejectingProductId(null); setRejectProductComment(""); }}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === product.id || !rejectProductComment.trim()} onClick={() => handleRejectProduct(product)}>Refuser et envoyer l’email</button></div></div>}
+          </article>;
+        })}
+      </div>}
 
       {!loading && tab === "users" && <div className="ac-list">
         <div className="ac-alert ac-alert--info">Les rôles vendeur et coursier sont attribués exclusivement par la décision KYC enregistrée.</div>
