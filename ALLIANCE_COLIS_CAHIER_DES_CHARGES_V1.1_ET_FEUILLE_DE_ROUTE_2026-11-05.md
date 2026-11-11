@@ -644,3 +644,30 @@ I — Décider GO pilote limité ou maintien NO-GO sur procès-verbal signé
 ```
 
 Le rapport détaillé est versionné dans `ALLIANCE_COLIS_V1_AUDIT_TECHNIQUE_COMPLET_2026-11-10.md`.
+
+
+---
+## 12. Mise à jour financière — Payin, règlements internes et cash-out — 11 novembre 2026
+
+### 12.1 Règle financière canonique validée
+
+- Chaque paiement client confirmé par FeexPay est comptabilisé comme une recette `payment` dans le grand livre `financial_transactions`, rattaché au compte général Alliance Colis.
+- Un Payin ne crédite jamais directement le wallet d'un vendeur ou d'un coursier.
+- À la confirmation de livraison, les gains calculés côté serveur sont enregistrés dans `scheduled_wallet_payouts` et apparaissent en **solde en cours**.
+- Le gain coursier devient disponible après **10 minutes** ; le gain vendeur après **24 heures**.
+- Le worker interne crédite ensuite le **solde disponible** sans dépendre de FeexPay.
+- FeexPay intervient uniquement après une demande de retrait, avec PIN, compte bénéficiaire validé, idempotence et débit atomique du solde disponible.
+- Un retrait supérieur au solde disponible est refusé côté serveur ; le solde en cours ne peut jamais être retiré.
+
+### 12.2 Corrections déployées
+
+- Migration `internal_wallet_settlement_boundary` appliquée : le règlement interne différé est indépendant de l'état opérationnel du cash-out FeexPay ; les lignes `failed` restent visibles dans le solde en cours et peuvent être retraitées.
+- Migration `record_payin_general_accounting` appliquée : trigger idempotent sur les Payin FeexPay `paid` et backfill des paiements historiques.
+- Rapprochement production : **22 Payin**, **122 800 FCFA** dans `payments`, **22 écritures**, **122 800 FCFA** dans le grand livre général, **0 écriture Payin** dans les wallets individuels.
+- Interface wallet : refus immédiat d'un montant supérieur au solde disponible et libellé explicite indiquant que FeexPay intervient uniquement au retrait.
+
+### 12.3 Porte restante
+
+La certification du cash-out FeexPay reste une porte distincte : elle concerne uniquement l'envoi des retraits vers les comptes Mobile Money, le webhook payout, l'idempotence fournisseur et le recrédit en cas d'échec. Elle ne doit plus bloquer les règlements internes vendeur/coursier déjà acquis.
+
+**Décision commerciale inchangée : NO-GO tant que les recettes Android, RLS/RPC, emails, performance Node 24 et cash-out FeexPay ne sont pas documentés par des preuves de recette signées.**
