@@ -1327,6 +1327,18 @@ a { color: inherit; }
 .ac-wallet-account__main span { overflow: hidden; color: var(--ink-faint); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .ac-wallet__account-form { display: grid; gap: 8px; padding-top: 4px; border-top: 1px dashed var(--line); }
 .ac-wallet__security { padding: 14px; border: 1px solid rgba(228,89,15,.2); border-radius: 14px; background: #fff8f2; }
+.ac-wallet__settings-button { position: relative; }
+.ac-wallet__settings { gap: 18px; border: 1px solid rgba(38,86,164,.16); background: linear-gradient(180deg, #fffdf9 0%, #f7f8fc 100%); box-shadow: 0 16px 36px rgba(32,27,57,.08); }
+.ac-wallet__settings-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.ac-wallet__eyebrow--dark { display: inline-block; color: var(--accent); opacity: 1; }
+.ac-wallet__settings-icon { display: grid; place-items: center; flex: 0 0 42px; width: 42px; height: 42px; border: 1px solid rgba(38,86,164,.18); border-radius: 14px; color: var(--accent); background: var(--accent-tint); font-size: 20px; }
+.ac-wallet__settings-section { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,.78); }
+.ac-wallet__settings-section + .ac-wallet__settings-section { margin-top: 0; }
+.ac-wallet__settings-section-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.ac-wallet__settings-section-title h4 { margin: 0 0 4px; color: var(--ink); font-size: 15px; }
+.ac-status-pill { display: inline-flex; align-items: center; min-height: 26px; padding: 4px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+.ac-status-pill--success { color: var(--success); background: var(--success-tint); }
+.ac-status-pill--warning { color: var(--warning); background: var(--warning-tint); }
 .ac-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .ac-wallet .ac-section-title { margin: 0; }
 .ac-wallet .ac-text-xs { color: var(--ink-faint); font-size: 11px; }
@@ -1338,6 +1350,8 @@ a { color: inherit; }
   .ac-wallet-account { align-items: flex-start; flex-wrap: wrap; }
   .ac-wallet-account__main { min-width: calc(100% - 100px); }
   .ac-wallet-account .ac-btn { margin-left: 40px; }
+  .ac-wallet__settings-head, .ac-wallet__settings-section-title { flex-direction: column; }
+  .ac-wallet__settings-icon { align-self: flex-end; }
 }
 
 
