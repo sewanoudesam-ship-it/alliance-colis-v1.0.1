@@ -671,3 +671,13 @@ Le rapport détaillé est versionné dans `ALLIANCE_COLIS_V1_AUDIT_TECHNIQUE_COM
 La certification du cash-out FeexPay reste une porte distincte : elle concerne uniquement l'envoi des retraits vers les comptes Mobile Money, le webhook payout, l'idempotence fournisseur et le recrédit en cas d'échec. Elle ne doit plus bloquer les règlements internes vendeur/coursier déjà acquis.
 
 **Décision commerciale inchangée : NO-GO tant que les recettes Android, RLS/RPC, emails, performance Node 24 et cash-out FeexPay ne sont pas documentés par des preuves de recette signées.**
+
+
+---
+## 13. Nettoyage des wallets historiques — 11 novembre 2026
+
+Le nettoyage transactionnel `cleanup_legacy_system_wallets` a été appliqué en production après confirmation explicite. Les deux anciens wallets `system` rattachés à des comptes clients contenaient 12 600 FCFA de commissions de livraison historiques. Leurs 15 écritures ont été transférées au wallet système du compte général Alliance Colis, avec conservation des montants et de l'historique. Le solde du compte général est désormais de 12 600 FCFA pour ce périmètre.
+
+Les trois wallets `system` vides rattachés à des profils ayant le rôle vendeur ou coursier ont été convertis en wallets `seller` ou `courier`. Les 14 wallets `system` restants, rattachés à des comptes clients, étaient vides et sans dépendance dans les transactions, règlements différés, comptes de retrait ou demandes de retrait ; ils ont été supprimés dans la même transaction.
+
+Le contrôle post-migration confirme qu'il ne reste **aucun wallet `system` rattaché à un profil non administrateur** et qu'aucun wallet vendeur/coursier existant n'a été supprimé ou débité.
