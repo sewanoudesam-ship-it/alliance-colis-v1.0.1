@@ -127,8 +127,7 @@ export default function PublicApp() {
   }
 
   function openReferral() {
-    const professional = profile?.roles.some((role) => role === "seller" || role === "courier") ?? false;
-    navigateWithParams({ workspace: professional ? "professional" : "customer", tab: "home", section: "referral", order_id: undefined });
+    navigateWithParams({ workspace: "customer", tab: "home", section: "referral", order_id: undefined });
     setSection("referral");
     setMenuOpen(false);
   }
@@ -136,8 +135,7 @@ export default function PublicApp() {
   useEffect(() => {
     if (!referralWindowResolved || section !== "referral" || !profile) return;
     if (referralEligible && referralCampaignWindow) return;
-    const professional = profile.roles.some((role) => role === "seller" || role === "courier");
-    navigateWithParams({ workspace: professional ? "professional" : "customer", section: undefined }, "replace");
+    navigateWithParams({ workspace: "customer", section: undefined }, "replace");
   }, [profile, referralCampaignWindow, referralEligible, referralWindowResolved, section]);
 
   function clearPaymentReturnParams() {
@@ -197,7 +195,7 @@ export default function PublicApp() {
   }
 
   return (
-    <div className="ac-app ac-customer-app">
+    <div className={`ac-app ${workspace === "professional" ? "ac-professional-app" : "ac-customer-app"}`}>
       <header className="ac-header ac-header--public">
         <div className="ac-header__bar">
           <button
@@ -242,7 +240,7 @@ export default function PublicApp() {
       )}
 
       <main className="ac-main">
-        {referralCampaignWindow && profile && referralEligible && workspace === "professional" && section !== "referral" && !isPaymentReturn && !isPaymentCancelled && profile.roles.some((role) => role === "seller" || role === "courier") && (
+        {referralCampaignWindow && profile && referralEligible && workspace === "customer" && section !== "referral" && !isPaymentReturn && !isPaymentCancelled && profile.roles.some((role) => role === "seller" || role === "courier") && (
           <section className="ac-card ac-card--pad ac-mb-8" aria-label="Programme de parrainage">
             <p className="ac-eyebrow">{referralCampaignWindow.is_open ? "Programme de parrainage actif" : "Programme de parrainage programmé"}</p>
             <h2 className="ac-section-title">{referralCampaignWindow.campaign_name}</h2>
@@ -311,7 +309,7 @@ export default function PublicApp() {
         <Footer onOpenTerms={() => setLegalView("terms")} onOpenPrivacy={() => setLegalView("privacy")} />
       )}
 
-      {profile && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
+      {profile && workspace === "customer" && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
         <nav className="ac-tabbar">
           {TABS.map((t) => (
             <button

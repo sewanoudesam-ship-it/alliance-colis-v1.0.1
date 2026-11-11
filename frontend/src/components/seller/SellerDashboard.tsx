@@ -16,11 +16,11 @@ import WalletPanel from "../shared/WalletPanel";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
 type Props = { userId: string };
-type Tab = "shop" | "products" | "orders" | "wallet";
-const SELLER_TABS = new Set<Tab>(["shop", "products", "orders", "wallet"]);
+type Tab = "products" | "orders" | "wallet" | "settings";
+const SELLER_TABS = new Set<Tab>(["products", "orders", "wallet", "settings"]);
 function readSellerTab(): Tab {
   const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
-  return value && SELLER_TABS.has(value) ? value : "products";
+  return value && SELLER_TABS.has(value) ? value : "orders";
 }
 
 /**
@@ -182,6 +182,12 @@ export default function SellerDashboard({ userId }: Props) {
     return <CreateShop ownerId={userId} onCreated={loadShop} />;
   }
 
+  const orderStats = {
+    total: orders.length,
+    active: orders.filter((order) => ["paid", "preparing", "waiting_courier", "courier_assigned", "picked_up", "in_delivery"].includes(order.status)).length,
+    completed: orders.filter((order) => ["delivered", "completed"].includes(order.status)).length,
+  };
+
   return (
     <div className="ac-professional-dashboard ac-professional-dashboard--seller">
       <h1 className="ac-page-title">{shop.name}</h1>
@@ -197,14 +203,28 @@ export default function SellerDashboard({ userId }: Props) {
 
       <Toast toast={toast} />
 
-      <div className="ac-tabs">
-        <button className={`ac-tab ${tab === "shop" ? "active" : ""}`} onClick={() => selectTab("shop")}>Boutique</button>
-        <button className={`ac-tab ${tab === "products" ? "active" : ""}`} onClick={() => selectTab("products")}>Produits</button>
-        <button className={`ac-tab ${tab === "orders" ? "active" : ""}`} onClick={() => selectTab("orders")}>Commandes</button>
-        <button className={`ac-tab ${tab === "wallet" ? "active" : ""}`} onClick={() => selectTab("wallet")}>Portefeuille</button>
-      </div>
+      <nav className="ac-seller-nav" aria-label="Navigation espace vendeur">
+        <button className={`ac-seller-nav__primary ${tab === "orders" ? "is-active" : ""}`} onClick={() => selectTab("orders")}>
+          <span className="ac-seller-nav__icon" aria-hidden="true">▤</span>
+          <span><strong>Commandes</strong><small>Préparer et suivre</small></span>
+          {orders.length > 0 && <span className="ac-seller-nav__count">{orders.length}</span>}
+        </button>
+        <div className="ac-seller-nav__secondary">
+          <button className={`ac-seller-nav__item ${tab === "products" ? "is-active" : ""}`} onClick={() => selectTab("products")}><span aria-hidden="true">◈</span> Produits</button>
+          <button className={`ac-seller-nav__item ${tab === "wallet" ? "is-active" : ""}`} onClick={() => selectTab("wallet")}><span aria-hidden="true">◌</span> Portefeuille</button>
+          <button className={`ac-seller-nav__item ${tab === "settings" ? "is-active" : ""}`} onClick={() => selectTab("settings")}><span aria-hidden="true">⚙</span> Paramètres</button>
+        </div>
+      </nav>
 
-      {tab === "shop" && <ShopLocationSettings key={`${shop.shop_lat ?? ""}:${shop.shop_lng ?? ""}`} shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Localisation de la boutique enregistrée."); }} />}
+      {tab === "settings" && (
+        <section className="ac-seller-settings">
+          <div className="ac-card ac-card--pad ac-seller-settings__intro">
+            <div><p className="ac-eyebrow">Configuration de la boutique</p><h2 className="ac-section-title">Paramètres vendeur</h2><p className="ac-text-sm">Gérez l’identité et la localisation utilisées pour vos livraisons. Les commandes restent dans leur espace prioritaire.</p></div>
+            <span className={`ac-badge ${shop.status === "approved" ? "ac-badge--success" : "ac-badge--warning"}`}>{shop.status === "approved" ? "Boutique active" : "Validation en cours"}</span>
+          </div>
+          <ShopLocationSettings key={`${shop.shop_lat ?? ""}:${shop.shop_lng ?? ""}`} shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Localisation de la boutique enregistrée."); }} />
+        </section>
+      )}
 
       {tab === "products" && (
         <>
@@ -268,7 +288,16 @@ export default function SellerDashboard({ userId }: Props) {
       )}
 
       {tab === "orders" && (
-        <div className="ac-list">
+        <>
+          <div className="ac-seller-order-summary" aria-label="Résumé des commandes">
+            <div className="ac-seller-order-summary__intro"><p className="ac-eyebrow">Centre opérationnel</p><h2 className="ac-section-title">Vos commandes</h2><p className="ac-text-sm">Traitez d’abord les commandes actives, puis consultez l’historique.</p></div>
+            <div className="ac-seller-order-summary__stats">
+              <div><strong>{orderStats.active}</strong><span>À traiter</span></div>
+              <div><strong>{orderStats.completed}</strong><span>Terminées</span></div>
+              <div><strong>{orderStats.total}</strong><span>Total affiché</span></div>
+            </div>
+          </div>
+          <div className="ac-list">
           {orders.length === 0 && (
             <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande reçue</div></div>
           )}
@@ -295,7 +324,8 @@ export default function SellerDashboard({ userId }: Props) {
               {preparations.filter((preparation) => preparation.order_id === o.id).map((preparation) => <span key={preparation.id} className={`ac-badge ${preparation.status === "ready" ? "ac-badge--success" : "ac-badge--warning"}`}>{preparation.status === "ready" ? "Boutique prête" : "Préparation en cours"}</span>)}
             </div>;
           })}
-        </div>
+          </div>
+        </>
       )}
 
       {tab === "wallet" && <WalletPanel wallet={wallet} transactions={transactions} loading={walletLoading} error={walletError} onRetry={() => void loadWallet()} />}
