@@ -14,7 +14,7 @@ import PaymentReturn from "./components/customer/PaymentReturn";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
-import PublicLanding from "./components/public/PublicLanding";
+import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
 import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
@@ -23,6 +23,7 @@ import type { TabType } from "./types";
 import logo from "./assets/logo.webp";
 
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
+const Marketplace = lazy(() => import("./components/customer/Marketplace"));
 
 function DeferredScreen({ label = "Chargement…" }: { label?: string }) {
   return <div className="ac-card ac-card--pad ac-text-center" role="status" aria-live="polite"><div className="ac-skeleton" style={{ height: 120 }} /><p className="ac-text-sm ac-mt-8">{label}</p></div>;
@@ -180,6 +181,7 @@ export default function PublicApp() {
   // restauration évite de laisser l’écran vide sans exposer de données privées.
   if (initializing || !user) {
     if (showAuth) return <AuthGate />;
+    if (tab === "market") return <PublicMarketplaceView onRequestAuth={() => setShowAuth(true)} onBack={() => navigateWithParams({ workspace: undefined, tab: undefined, section: undefined, q: undefined, shop_id: undefined }, "replace")} Marketplace={Marketplace} />;
     return <PublicLanding onRequestAuth={() => setShowAuth(true)} onExploreMarketplace={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined })} />;
   }
 

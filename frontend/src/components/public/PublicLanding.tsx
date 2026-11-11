@@ -1,3 +1,5 @@
+import { Suspense, type ComponentType } from "react";
+
 type PublicLandingProps = {
   onRequestAuth: () => void;
   onExploreMarketplace: () => void;
@@ -79,4 +81,28 @@ export default function PublicLanding({ onRequestAuth, onExploreMarketplace }: P
       <footer className="ac-public-landing__footer"><a className="ac-public-landing__brand" href="#top"><img src="/visuals/alliance-colis-v2/compact-symbol.webp" alt="" width="30" height="30" /><span>Alliance <b>Colis</b></span></a><span>Le commerce local, livré avec attention.</span><button className="ac-public-link" type="button" onClick={onRequestAuth}>Accéder à mon espace ↗</button></footer>
     </div>
   );
+}
+
+type PublicMarketplaceViewProps = {
+  onRequestAuth: () => void;
+  onBack: () => void;
+  Marketplace: ComponentType<{ onRequestAuth: () => void }>;
+};
+
+export function PublicMarketplaceView({ onRequestAuth, onBack, Marketplace }: PublicMarketplaceViewProps) {
+  return <div className="ac-app ac-public-marketplace ac-customer-app">
+    <header className="ac-header ac-header--public">
+      <div className="ac-header__bar">
+        <button className="ac-public-marketplace__back" type="button" onClick={onBack} aria-label="Retourner à l’accueil">← <span>Accueil</span></button>
+        <div className="ac-header__brand"><img src="/visuals/alliance-colis-v2/compact-symbol.webp" alt="" width={42} height={42} /><span>Alliance Colis</span></div>
+        <button className="ac-btn ac-btn--primary ac-btn--sm" type="button" onClick={onRequestAuth}>Se connecter</button>
+      </div>
+      <div className="ac-diamond-strip" />
+    </header>
+    <main className="ac-main">
+      <Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la Marketplace…</div>}>
+        <Marketplace onRequestAuth={onRequestAuth} />
+      </Suspense>
+    </main>
+  </div>;
 }
