@@ -1192,7 +1192,8 @@ a { color: inherit; }
 .ac-public-partner-banner { display: grid; grid-template-columns: 1fr .7fr; gap: 50px; align-items: end; max-width: 1200px; margin: 0 auto 80px; padding: 58px clamp(20px, 4vw, 64px); border-radius: 28px; color: #fff; background: var(--landing-ink); }
 .ac-public-partner-banner h2 { color: #fff; }
 .ac-public-partner-banner p { max-width: 360px; margin-bottom: 26px; color: rgba(255,255,255,.66); font-size: 13px; line-height: 1.6; }
-.ac-public-landing__footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: 1320px; margin: 0 auto; padding: 28px clamp(20px, 4vw, 64px); border-top: 1px solid #e6ded4; color: var(--landing-muted); font-size: 10px; }
+.ac-public-landing__footer { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; max-width: 1320px; margin: 0 auto; padding: 34px clamp(20px, 4vw, 64px); border-top: 1px solid #e6ded4; color: var(--landing-muted); font-size: 10px; text-align: center; }
+.ac-public-landing__footer small { color: #9a939b; font-size: 10px; }
 .ac-public-marketplace__back { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 11px; border: 1px solid rgba(25,24,39,.1); border-radius: 12px; color: var(--ink); background: rgba(255,255,255,.7); font: inherit; font-size: 12px; font-weight: 800; cursor: pointer; }
 .ac-public-marketplace__back:first-letter { color: var(--brand); font-size: 18px; }
 .ac-public-marketplace__back:hover { border-color: rgba(240,106,24,.3); background: var(--brand-tint); }
@@ -1224,7 +1225,7 @@ a { color: inherit; }
   .ac-public-landing__section { padding-block: 80px; }
   .ac-public-process { padding-bottom: 80px; }
   .ac-public-partner-banner { margin: 0 20px 60px; padding: 34px 24px; }
-  .ac-public-landing__footer { align-items: flex-start; flex-direction: column; }
+  .ac-public-landing__footer { align-items: center; flex-direction: column; text-align: center; }
 }
 .ac-product-card__body { padding: 13px; }
 .ac-product-card__shop { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; letter-spacing: .05em; }

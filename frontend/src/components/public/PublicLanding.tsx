@@ -78,7 +78,7 @@ export default function PublicLanding({ onRequestAuth, onExploreMarketplace }: P
         <section className="ac-public-partner-banner" id="partenaires" aria-labelledby="partner-title"><div><span className="ac-public-kicker">Vous avez une boutique ou du temps à partager ?</span><h2 id="partner-title">Faites partie de<br /><em>l’élan local.</em></h2></div><div><p>Alliance Colis donne aux vendeurs et aux coursiers les outils pour développer leur activité et servir leur communauté.</p><button className="ac-public-button" type="button" onClick={onRequestAuth}>Rejoindre le réseau <span aria-hidden="true">↗</span></button></div></section>
       </main>
 
-      <footer className="ac-public-landing__footer"><a className="ac-public-landing__brand" href="#top"><img src="/visuals/alliance-colis-v2/compact-symbol.webp" alt="" width="30" height="30" /><span>Alliance <b>Colis</b></span></a><span>Le commerce local, livré avec attention.</span><button className="ac-public-link" type="button" onClick={onRequestAuth}>Accéder à mon espace ↗</button></footer>
+      <footer className="ac-public-landing__footer"><a className="ac-public-landing__brand" href="#top"><img src="/visuals/alliance-colis-v2/compact-symbol.webp" alt="" width="30" height="30" /><span>Alliance <b>Colis</b></span></a><span>Le commerce local, livré avec attention.</span><button className="ac-public-link" type="button" onClick={onRequestAuth}>Accéder à mon espace ↗</button><small>© Alliance Colis 2026</small></footer>
     </div>
   );
 }
