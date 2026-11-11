@@ -24,6 +24,14 @@
 - [x] Réserver le changement d’espace au menu hamburger, sans mélange des parcours client et professionnel.
 - [ ] Vérifier visuellement sur Android réel le nouveau cockpit vendeur et confirmer le commit public servi.
 
+## Intégrité des ventes finalisées — P0
+
+- [x] Interdire côté serveur toute modification vendeur après `served`, départ colis, livraison, terminaison, remboursement ou annulation.
+- [x] Rendre l’état `served` terminal pour le vendeur; les corrections passent par l’administration et restent auditées.
+- [x] Bloquer l’édition, le masquage et la suppression vendeur d’un produit ayant une vente finalisée.
+- [x] Désactiver visuellement les contrôles de fulfillment verrouillés dans l’espace vendeur.
+- [ ] Ajouter un scénario de recette négatif avec tentative de rejouer une ancienne mutation vendeur après livraison.
+
 ## Console administrateur professionnelle
 
 - [x] Remplacer les onglets horizontaux par un shell admin responsive avec bouton hamburger, sections dépliables et sous-rubriques : Vue d’ensemble, Opérations, Catalogue, Comptes et conformité, Finance en lecture contrôlée, Support et Paramètres.
