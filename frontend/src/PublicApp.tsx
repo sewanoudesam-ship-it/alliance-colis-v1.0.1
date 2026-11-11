@@ -14,6 +14,7 @@ import PaymentReturn from "./components/customer/PaymentReturn";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
+import PublicLanding from "./components/public/PublicLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
 import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
@@ -22,7 +23,6 @@ import type { TabType } from "./types";
 import logo from "./assets/logo.webp";
 
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
-const Marketplace = lazy(() => import("./components/customer/Marketplace"));
 
 function DeferredScreen({ label = "Chargement…" }: { label?: string }) {
   return <div className="ac-card ac-card--pad ac-text-center" role="status" aria-live="polite"><div className="ac-skeleton" style={{ height: 120 }} /><p className="ac-text-sm ac-mt-8">{label}</p></div>;
@@ -180,7 +180,7 @@ export default function PublicApp() {
   // restauration évite de laisser l’écran vide sans exposer de données privées.
   if (initializing || !user) {
     if (showAuth) return <AuthGate />;
-    return <PublicMarketplace onRequestAuth={() => setShowAuth(true)} />;
+    return <PublicLanding onRequestAuth={() => setShowAuth(true)} onExploreMarketplace={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined })} />;
   }
 
   if (profile?.roles.includes("admin")) {
@@ -328,46 +328,6 @@ export default function PublicApp() {
           ))}
         </nav>
       )}
-    </div>
-  );
-}
-
-
-function PublicMarketplace({ onRequestAuth }: { onRequestAuth: () => void }) {
-  return (
-    <div className="ac-app ac-public-marketplace ac-customer-app">
-      <header className="ac-header ac-header--public">
-        <div className="ac-header__bar">
-          <div className="ac-header__brand">
-            <img src={logo} alt="Alliance Colis" width={42} height={42} />
-            <span>Alliance Colis</span>
-          </div>
-          <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={onRequestAuth}>
-            Se connecter
-          </button>
-        </div>
-        <div className="ac-diamond-strip" />
-      </header>
-      <main className="ac-main">
-        <section className="ac-public-hero" aria-labelledby="public-marketplace-title">
-          <div>
-            <span className="ac-eyebrow ac-eyebrow--light">Marketplace local · Abidjan</span>
-            <h1 id="public-marketplace-title">Le meilleur du commerce local, livré simplement.</h1>
-            <p>Explorez les produits approuvés de nos boutiques partenaires sans créer de compte.</p>
-          </div>
-          <div className="ac-public-hero__mark" aria-hidden="true">AC<span>+</span></div>
-        </section>
-        <Suspense fallback={<DeferredScreen label="Chargement de la marketplace…" />}>
-          <Marketplace onRequestAuth={onRequestAuth} />
-        </Suspense>
-        <section className="ac-public-cta" aria-labelledby="public-cta-title">
-          <span className="ac-eyebrow">Votre prochaine livraison commence ici</span>
-          <h2 id="public-cta-title">Prêt à faire partie de l’aventure ?</h2>
-          <p>Découvrez, achetez, vendez et participez au développement du commerce avec Alliance Colis.</p>
-          <button className="ac-btn ac-btn--primary" onClick={onRequestAuth}>Faire l’aventure avec Alliance Colis 📦</button>
-        </section>
-      </main>
-      <Footer onOpenTerms={() => {}} onOpenPrivacy={() => {}} />
     </div>
   );
 }
