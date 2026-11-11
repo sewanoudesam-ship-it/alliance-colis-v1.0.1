@@ -165,7 +165,11 @@ export default function SellerDashboard({ userId }: Props) {
     const result = await updateOrderItemFulfillment(item.id, status, status === "served" ? item.quantity_ordered : 0, reason);
     setBusyId(null);
     if (!result.success) {
-      flashError(result.error?.includes("unavailable_reason_required") ? "Le motif d'indisponibilité est obligatoire." : "Impossible de mettre à jour cet article.");
+      flashError(result.error?.includes("unavailable_reason_required")
+        ? "Le motif d'indisponibilité est obligatoire."
+        : result.error?.includes("fulfillment_already_served") || result.error?.includes("fulfillment_locked_after_dispatch")
+          ? "Cet article est verrouillé : il a déjà été servi ou la commande a quitté la préparation."
+          : "Impossible de mettre à jour cet article.");
       return;
     }
     flashSuccess(status === "served" ? "Article marqué comme servi." : "Statut de l'article mis à jour.");
@@ -313,9 +317,10 @@ export default function SellerDashboard({ userId }: Props) {
                 {orderItems.map((orderItem) => {
                   const item = itemRows.find((candidate) => candidate.order_item_id === orderItem.id);
                   if (!item) return <div key={orderItem.id} className="ac-alert ac-alert--warning">Article non initialisé côté fulfillment : {orderItem.product_name}</div>;
+                  const itemLocked = item.status === "served" || ["in_delivery", "delivered", "completed", "refunded", "cancelled"].includes(o.status);
                   return <div key={item.id} className="ac-row">
-                    <div className="ac-row__main"><span className="ac-row__title">{orderItem.product_name} × {item.quantity_ordered}</span><span className="ac-row__meta">{item.status === "served" ? "Servi" : item.status === "unavailable" ? `Indisponible : ${item.unavailable_reason}` : item.status === "cancelled" ? "Annulé" : "En préparation"}</span></div>
-                    <select className="ac-select" value={item.status} disabled={busyId === item.id} onChange={(event) => void handleItemStatus(item, event.target.value as "preparing" | "served" | "unavailable" | "cancelled")}>
+                    <div className="ac-row__main"><span className="ac-row__title">{orderItem.product_name} × {item.quantity_ordered}</span><span className="ac-row__meta">{item.status === "served" ? "Servi — état final vendeur" : item.status === "unavailable" ? `Indisponible : ${item.unavailable_reason}` : item.status === "cancelled" ? "Annulé" : itemLocked ? "Commande verrouillée après départ" : "En préparation"}</span></div>
+                    <select className="ac-select" value={item.status} disabled={busyId === item.id || itemLocked} aria-label={`${orderItem.product_name} — statut${itemLocked ? " verrouillé" : ""}`} onChange={(event) => void handleItemStatus(item, event.target.value as "preparing" | "served" | "unavailable" | "cancelled")}>
                       <option value="preparing">En préparation</option><option value="served">Servi</option><option value="unavailable">Indisponible</option><option value="cancelled">Annulé</option>
                     </select>
                   </div>;

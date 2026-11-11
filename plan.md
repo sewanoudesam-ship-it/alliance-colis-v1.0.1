@@ -65,6 +65,8 @@ La navigation principale utilise une carte d’action sombre pour Commandes, un 
 
 Le shell applicatif distingue aussi explicitement `customer` et `professional`. Dans l’espace professionnel, la barre basse client et les entrées de parcours client ne sont pas rendues. Le changement d’espace se fait uniquement depuis le menu hamburger via « Espace client » ou « Espace vendeur/coursier ».
 
+Les états de fulfillment `served` et les commandes ayant quitté la préparation sont des états protégés. Une RPC vendeur ne peut plus réécrire une ligne servie, expédiée, livrée, terminée, remboursée ou annulée. Les produits ayant une vente finalisée ne peuvent plus être édités, masqués ou supprimés par le vendeur; toute correction exceptionnelle relève d’un workflow administrateur audité.
+
 ## Structure métier
 
 - `frontend/src/AdminApp.tsx` : protection admin et shell global.
