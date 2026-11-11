@@ -308,9 +308,9 @@ export default function SellerDashboard({ userId }: Props) {
           {orders.map((o) => {
             const orderItems = (o.order_items ?? []).filter((orderItem) => orderItem.shop_id === shop.id);
             const itemRows = itemFulfillments.filter((item) => item.order_id === o.id && item.shop_id === shop.id);
-            return <div key={o.id} className="ac-card ac-card--pad">
-              <div className="ac-flex ac-justify-between ac-items-center ac-mb-8">
-                <div><span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · Articles de votre boutique uniquement</span></div>
+            return <div key={o.id} className="ac-card ac-card--pad ac-seller-order-card">
+              <div className="ac-seller-order-card__head">
+                <div><span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · {orderItems.length} article(s)</span></div>
                 <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[o.status]}</span>
               </div>
               <div className="ac-list">
@@ -318,9 +318,9 @@ export default function SellerDashboard({ userId }: Props) {
                   const item = itemRows.find((candidate) => candidate.order_item_id === orderItem.id);
                   if (!item) return <div key={orderItem.id} className="ac-alert ac-alert--warning">Article non initialisé côté fulfillment : {orderItem.product_name}</div>;
                   const itemLocked = item.status === "served" || ["in_delivery", "delivered", "completed", "refunded", "cancelled"].includes(o.status);
-                  return <div key={item.id} className="ac-row">
+                  return <div key={item.id} className="ac-row ac-seller-order-item">
                     <div className="ac-row__main"><span className="ac-row__title">{orderItem.product_name} × {item.quantity_ordered}</span><span className="ac-row__meta">{item.status === "served" ? "Servi — état final vendeur" : item.status === "unavailable" ? `Indisponible : ${item.unavailable_reason}` : item.status === "cancelled" ? "Annulé" : itemLocked ? "Commande verrouillée après départ" : "En préparation"}</span></div>
-                    <select className="ac-select" value={item.status} disabled={busyId === item.id || itemLocked} aria-label={`${orderItem.product_name} — statut${itemLocked ? " verrouillé" : ""}`} onChange={(event) => void handleItemStatus(item, event.target.value as "preparing" | "served" | "unavailable" | "cancelled")}>
+                    <select className="ac-select ac-seller-order-select" value={item.status} disabled={busyId === item.id || itemLocked} aria-label={`${orderItem.product_name} — statut${itemLocked ? " verrouillé" : ""}`} onChange={(event) => void handleItemStatus(item, event.target.value as "preparing" | "served" | "unavailable" | "cancelled")}>
                       <option value="preparing">En préparation</option><option value="served">Servi</option><option value="unavailable">Indisponible</option><option value="cancelled">Annulé</option>
                     </select>
                   </div>;
