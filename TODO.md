@@ -13,6 +13,17 @@
 - [x] Le build frontend de production passe.
 - [ ] Le déploiement Cloudflare/production doit être vérifié visuellement après publication du commit `master`.
 
+## Espace vendeur — commandes prioritaires
+
+- [x] Ouvrir l’espace vendeur sur l’écran Commandes plutôt que Produits.
+- [x] Présenter Commandes comme action primaire avec résumé « à traiter / terminées / total affiché ».
+- [x] Séparer Produits et Portefeuille comme espaces secondaires sans modifier leurs services métier.
+- [x] Regrouper boutique et localisation dans un espace Paramètres dédié.
+- [x] Adapter la navigation au mobile Android avec une hiérarchie verticale lisible.
+- [x] Masquer la barre basse client dans l’espace professionnel vendeur et coursier.
+- [x] Réserver le changement d’espace au menu hamburger, sans mélange des parcours client et professionnel.
+- [ ] Vérifier visuellement sur Android réel le nouveau cockpit vendeur et confirmer le commit public servi.
+
 ## Console administrateur professionnelle
 
 - [x] Remplacer les onglets horizontaux par un shell admin responsive avec bouton hamburger, sections dépliables et sous-rubriques : Vue d’ensemble, Opérations, Catalogue, Comptes et conformité, Finance en lecture contrôlée, Support et Paramètres.

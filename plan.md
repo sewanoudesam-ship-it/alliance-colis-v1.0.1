@@ -57,6 +57,14 @@ Space Grotesk est utilisé pour les titres et chiffres ; Inter pour les données
 - Aucun service métier ni aucune mutation financière n’est dupliqué dans le frontend.
 - Le lint et le build frontend doivent rester verts avant chaque publication.
 
+## Refonte UX vendeur — commandes en priorité
+
+L’espace vendeur adopte une architecture opérationnelle à deux niveaux : les **Commandes** deviennent l’écran d’entrée et l’action principale; **Produits**, **Portefeuille** et **Paramètres** sont des espaces secondaires. La boutique et sa localisation ne sont plus mélangées à la navigation métier quotidienne : elles sont regroupées dans Paramètres.
+
+La navigation principale utilise une carte d’action sombre pour Commandes, un compteur de commandes chargées et une navigation secondaire compacte. L’écran Commandes affiche un résumé « à traiter / terminées / total affiché » avant les cartes de commande. Le mobile conserve une hiérarchie verticale lisible, avec trois accès secondaires compacts et sans changement des contrats backend, des statuts, des RPC ou des règles financières.
+
+Le shell applicatif distingue aussi explicitement `customer` et `professional`. Dans l’espace professionnel, la barre basse client et les entrées de parcours client ne sont pas rendues. Le changement d’espace se fait uniquement depuis le menu hamburger via « Espace client » ou « Espace vendeur/coursier ».
+
 ## Structure métier
 
 - `frontend/src/AdminApp.tsx` : protection admin et shell global.
