@@ -1316,8 +1316,14 @@ a { color: inherit; }
 .ac-wallet-balance small { color: var(--ink-faint); font-size: 11px; }
 .ac-wallet-balance--pending { border-top: 4px solid #d99a22; }
 .ac-wallet-balance--available { border-top: 4px solid var(--success); }
-.ac-wallet__actions { display: flex; gap: 8px; overflow-x: auto; padding: 4px; border: 1px solid var(--line); border-radius: 15px; background: rgba(255,255,255,.7); }
-.ac-wallet__actions .ac-btn { flex: 1; min-width: 150px; }
+.ac-wallet__workspace { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; align-items: start; }
+.ac-wallet__navigation { position: sticky; top: 18px; display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255,255,255,.78); box-shadow: var(--shadow-sm); }
+.ac-wallet__navigation-label { padding: 4px 8px 2px; color: var(--ink-faint); font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+.ac-wallet__actions { display: grid; gap: 7px; }
+.ac-wallet__actions .ac-btn { display: grid; justify-items: start; gap: 3px; width: 100%; min-height: 64px; padding: 11px 12px; border-radius: 13px; text-align: left; }
+.ac-wallet__nav-title { font-size: 13px; font-weight: 800; }
+.ac-wallet__nav-help { font-size: 11px; font-weight: 500; opacity: .72; }
+.ac-wallet__workspace-main { display: grid; min-width: 0; gap: 16px; }
 .ac-wallet__accounts, .ac-wallet__withdraw { display: grid; gap: 14px; }
 .ac-wallet__account-list { display: grid; gap: 8px; }
 .ac-wallet-account { display: flex; align-items: center; gap: 11px; min-height: 58px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 13px; background: #fff; }
@@ -1347,6 +1353,9 @@ a { color: inherit; }
   .ac-wallet__hero .ac-btn { width: 100%; }
   .ac-wallet__balances { grid-template-columns: 1fr; }
   .ac-form-grid { grid-template-columns: 1fr; }
+  .ac-wallet__workspace { grid-template-columns: 1fr; gap: 12px; }
+  .ac-wallet__navigation { position: static; }
+  .ac-wallet__actions { grid-template-columns: 1fr; }
   .ac-wallet-account { align-items: flex-start; flex-wrap: wrap; }
   .ac-wallet-account__main { min-width: calc(100% - 100px); }
   .ac-wallet-account .ac-btn { margin-left: 40px; }

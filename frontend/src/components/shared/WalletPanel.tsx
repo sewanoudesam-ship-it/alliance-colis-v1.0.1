@@ -244,7 +244,9 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
       <div className="ac-wallet-balance ac-wallet-balance--available"><span>Solde disponible</span><strong>{formatFCFA(available)}</strong><small>Montant retirable maintenant</small></div>
     </div>
     {financialPolicy && <div className="ac-alert ac-alert--info ac-mt-8" role="note"><strong>Règles de rémunération</strong><p className="ac-text-sm ac-mt-8">{financialPolicy}</p></div>}
-    <div className="ac-wallet__actions" role="tablist" aria-label="Sections du portefeuille"><button type="button" role="tab" aria-selected={panel === "overview"} className={`ac-btn ${panel === "overview" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("overview")}>Vue d’ensemble</button><button type="button" role="tab" aria-selected={panel === "withdraw"} className={`ac-btn ${panel === "withdraw" ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => setPanel("withdraw")}>Retirer mes gains</button><button type="button" role="tab" aria-selected={panel === "settings"} className={`ac-btn ac-wallet__settings-button ${panel === "settings" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("settings")}>Paramètres</button></div>
+    <div className="ac-wallet__workspace">
+      <aside className="ac-wallet__navigation" aria-label="Navigation du portefeuille"><div className="ac-wallet__navigation-label">Espace financier</div><div className="ac-wallet__actions" role="tablist" aria-label="Sections du portefeuille"><button type="button" role="tab" aria-selected={panel === "overview"} className={`ac-btn ${panel === "overview" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("overview")}><span className="ac-wallet__nav-title">Vue d’ensemble</span><span className="ac-wallet__nav-help">Soldes et activité</span></button><button type="button" role="tab" aria-selected={panel === "withdraw"} className={`ac-btn ${panel === "withdraw" ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => setPanel("withdraw")}><span className="ac-wallet__nav-title">Retirer mes gains</span><span className="ac-wallet__nav-help">Demander un versement</span></button><button type="button" role="tab" aria-selected={panel === "settings"} className={`ac-btn ac-wallet__settings-button ${panel === "settings" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("settings")}><span className="ac-wallet__nav-title">Paramètres</span><span className="ac-wallet__nav-help">PIN et comptes de réception</span></button></div></aside>
+      <main className="ac-wallet__workspace-main">
     {notice && <div className={`ac-alert ac-alert--${notice.type}`} role="status">{notice.text}{conflictingRequestId && <button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => { try { window.sessionStorage.removeItem(`alliance-colis:withdrawal-idempotency:${wallet.id}`); setConflictingRequestId(null); setNotice({ type: "success", text: "Vous avez confirmé avoir vérifié la demande existante. Une nouvelle demande nécessitera une nouvelle confirmation." }); } catch { setNotice({ type: "danger", text: "Impossible de réinitialiser la clé de session; aucune nouvelle demande ne sera autorisée." }); } }}>J’ai vérifié la demande; permettre une nouvelle demande</button>}</div>}
 
     {panel === "withdraw" && <div className="ac-wallet__withdraw ac-card ac-card--pad">
@@ -282,5 +284,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
         </details>)}</div>
       </div>
     </>}
+      </main>
+    </div>
   </div>;
 }

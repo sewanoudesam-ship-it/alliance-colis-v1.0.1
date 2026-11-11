@@ -1,4 +1,4 @@
 Alliance Colis V1 frontend deployment marker
 Source branch: local
 Source commit: local-uncommitted
-Created: 2026-11-11T13:21:44.182Z
+Created: 2026-11-11T13:46:12.157Z
