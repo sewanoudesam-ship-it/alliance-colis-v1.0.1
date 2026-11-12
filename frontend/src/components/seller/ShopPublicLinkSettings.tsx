@@ -4,9 +4,10 @@ import type { ShopPublicLink } from "../../types";
 
 type Props = { shopId: string };
 type Message = { type: "success" | "danger" | "info"; text: string } | null;
+const PUBLIC_ORIGIN = "https://www.alliancecolis.com";
 
 function publicUrl(slug: string | null) {
-  return slug ? `${window.location.origin}/boutique/${encodeURIComponent(slug)}` : "";
+  return slug ? `${PUBLIC_ORIGIN}/boutique/${encodeURIComponent(slug)}` : "";
 }
 
 export default function ShopPublicLinkSettings({ shopId }: Props) {
@@ -35,6 +36,10 @@ export default function ShopPublicLinkSettings({ shopId }: Props) {
     setChecking(true);
     setMessage({ type: "info", text: "Vérification de la disponibilité…" });
     try {
+      if (link?.slug === normalized) {
+        setMessage({ type: "success", text: "Cet identifiant est déjà le lien actuel de votre boutique." });
+        return;
+      }
       const result = await checkShopPublicSlug(normalized);
       setMessage(result.available
         ? { type: "success", text: `L’identifiant « ${result.normalized_slug} » est disponible.` }
@@ -95,8 +100,11 @@ export default function ShopPublicLinkSettings({ shopId }: Props) {
       <form onSubmit={(event) => void save(event)}>
         <label className="ac-field">
           <span className="ac-text-sm">Identifiant personnalisé</span>
-          <span className="ac-input-group"><span className="ac-input-group__prefix">{window.location.origin}/boutique/</span><input className="ac-input" value={slug} onChange={(event) => { setSlug(event.target.value.toLowerCase()); setMessage(null); }} placeholder="ma-boutique" minLength={3} maxLength={50} pattern="[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])?" required /></span>
-          <small className="ac-help">Minuscules, chiffres et tirets uniquement. Les anciens liens restent réservés et redirigent vers le nouveau lien.</small>
+          <div className="ac-public-link-input">
+            <span className="ac-public-link-input__origin">{PUBLIC_ORIGIN}/boutique/</span>
+            <input className="ac-input ac-public-link-input__field" value={slug} onChange={(event) => { setSlug(event.target.value.toLowerCase()); setMessage(null); }} placeholder="ma-boutique" minLength={3} maxLength={50} pattern="[a-z0-9](?:[a-z0-9-]{1,48}[a-z0-9])?" aria-describedby="shop-public-link-help" required />
+          </div>
+          <small id="shop-public-link-help" className="ac-help-text">Vous pouvez modifier cet identifiant autant de fois que nécessaire. Chaque ancien lien reste conservé et redirige vers le lien actuel.</small>
         </label>
         <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8">
           <button type="button" className="ac-btn ac-btn--outline" onClick={() => void verify()} disabled={checking || saving || !normalized}>{checking ? "Vérification…" : "Vérifier la disponibilité"}</button>
