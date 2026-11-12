@@ -12,6 +12,7 @@ import CreateShop from "./CreateShop";
 import AddProduct from "./AddProduct";
 import EditProduct from "./EditProduct";
 import ShopLocationSettings from "./ShopLocationSettings";
+import ShopPublicLinkSettings from "./ShopPublicLinkSettings";
 import WalletPanel from "../shared/WalletPanel";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
@@ -226,6 +227,7 @@ export default function SellerDashboard({ userId }: Props) {
             <div><p className="ac-eyebrow">Configuration de la boutique</p><h2 className="ac-section-title">Paramètres vendeur</h2><p className="ac-text-sm">Gérez l’identité et la localisation utilisées pour vos livraisons. Les commandes restent dans leur espace prioritaire.</p></div>
             <span className={`ac-badge ${shop.status === "approved" ? "ac-badge--success" : "ac-badge--warning"}`}>{shop.status === "approved" ? "Boutique active" : "Validation en cours"}</span>
           </div>
+          <ShopPublicLinkSettings shopId={shop.id} />
           <ShopLocationSettings key={`${shop.shop_lat ?? ""}:${shop.shop_lng ?? ""}`} shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Localisation de la boutique enregistrée."); }} />
         </section>
       )}

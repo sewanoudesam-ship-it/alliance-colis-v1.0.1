@@ -16,6 +16,7 @@ import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
 import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
+import PublicShopPage from "./components/customer/PublicShopPage";
 import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
@@ -87,6 +88,8 @@ export default function PublicApp() {
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
+  const publicShopMatch = window.location.pathname.match(/^\/boutique\/([^/]+)\/?$/);
+  const publicShopSlug = publicShopMatch ? decodeURIComponent(publicShopMatch[1]) : undefined;
   useEffect(() => subscribeToNavigation(() => {
     const next = readPublicNavigation();
     setTab(next.tab);
@@ -172,6 +175,11 @@ export default function PublicApp() {
   // Le lien Supabase de récupération doit toujours rester dans AuthGate,
   // même si Supabase a déjà restauré une session de récupération.
   if (isPasswordResetRoute) return <AuthGate />;
+
+  if (publicShopSlug) {
+    if (showAuth) return <AuthGate />;
+    return <PublicShopPage slug={publicShopSlug} userId={user?.id} onRequestAuth={() => setShowAuth(true)} />;
+  }
 
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
   // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
