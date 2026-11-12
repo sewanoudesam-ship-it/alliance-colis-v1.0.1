@@ -111,3 +111,14 @@ L’activation serveur d’une campagne déclenche une notification in-app `syst
 ## Boucle actuelle — Mapbox et précision d’adresse
 
 Cette boucle est développée sur `feat/mapbox-precise-location`. Elle remplace les cartes Leaflet/OpenStreetMap par Mapbox GL JS, utilise Mapbox Geocoding côté serveur pour les villes, quartiers, rues, pharmacies, hôtels, ruelles et POI, refuse les résultats trop larges et ajoute une garde serveur de 3 km autour de l’entrepôt de référence du checkout marketplace. Les migrations GPS déjà appliquées dans Supabase seront réconciliées avant fusion, sans réapplication aveugle.
+
+
+## Extension Alliance Colis Digital — première vague du 12 novembre 2026
+
+La branche `alliancecolisdigital` part du `origin/master` actuel. La première vague est strictement additive : elle prépare le modèle Digital, son Storage privé et ses RLS sans toucher aux tables, triggers ou flux physiques. Les paiements, wallets et téléchargements effectifs restent désactivés jusqu’à validation des RPC serveur dédiées.
+
+Migration préparée : `supabase/migrations/20261112235000_digital_foundation_rls.sql`.
+
+## Preuves d’exécution de la vague D1
+
+La migration `digital_foundation_rls_20261112` a été appliquée dans Supabase Sandbox le 12 novembre 2026, puis durcie par `harden_digital_product_mutations_20261112`. Les tables Digital ont le RLS actif, les buckets `digital-files` et `digital-previews` sont privés, et la policy vendeur interdit désormais la publication directe depuis PostgREST. Le lint et le build frontend passent sur la branche. Les alertes Supabase consultées ne signalent pas de nouvelle alerte liée aux objets Digital ; les alertes existantes du projet restent hors périmètre de cette vague.

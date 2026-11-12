@@ -123,3 +123,14 @@
 - [ ] Ajouter la garde SQL à la consommation du devis.
 - [ ] Valider lint, type-check et build sous Node 24.
 - [ ] Réconcilier les migrations Supabase du 7–8 novembre avant fusion.
+
+
+## Alliance Colis Digital — vague 1 D1
+
+- [ ] Créer les tables Digital isolées des commandes physiques.
+- [ ] Garantir par RLS qu’un client ne lit que ses commandes et achats numériques.
+- [ ] Garantir par RLS qu’un vendeur ne gère que ses produits et sa boutique.
+- [ ] Créer les buckets privés `digital-files` et `digital-previews` sans modifier les buckets physiques.
+- [ ] Bloquer les écritures directes client sur achats, téléchargements, finances et payouts.
+- [ ] Préparer l’idempotence par contraintes uniques.
+- [ ] Appliquer et vérifier la migration D1 uniquement dans Supabase Sandbox.
