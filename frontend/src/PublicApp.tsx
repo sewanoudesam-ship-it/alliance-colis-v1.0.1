@@ -89,7 +89,14 @@ export default function PublicApp() {
   const isPaymentCancelled = params.has("payment_cancelled");
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
   const publicShopMatch = window.location.pathname.match(/^\/boutique\/([^/]+)\/?$/);
-  const publicShopSlug = publicShopMatch ? decodeURIComponent(publicShopMatch[1]) : undefined;
+  let publicShopSlug: string | undefined;
+  if (publicShopMatch) {
+    try {
+      publicShopSlug = decodeURIComponent(publicShopMatch[1]);
+    } catch {
+      publicShopSlug = publicShopMatch[1];
+    }
+  }
   useEffect(() => subscribeToNavigation(() => {
     const next = readPublicNavigation();
     setTab(next.tab);
