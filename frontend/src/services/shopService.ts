@@ -1,6 +1,6 @@
 import { supabase } from "../lib/supabase";
 
-import type { Shop, ShopStatus } from "../types";
+import type { PublicShopPage, Shop, ShopPublicLink, ShopStatus } from "../types";
 
 
 
@@ -242,4 +242,28 @@ export async function listDeliveryOriginShops(): Promise<Shop[]> {
     return [];
   }
   return (data ?? []) as Shop[];
+}
+
+export async function getShopPublicLink(shopId: string): Promise<ShopPublicLink> {
+  const { data, error } = await supabase.rpc("get_shop_public_link", { p_shop_id: shopId });
+  if (error) throw new Error(error.message);
+  return (data ?? { shop_id: shopId, slug: null }) as ShopPublicLink;
+}
+
+export async function checkShopPublicSlug(slug: string): Promise<{ available: boolean; normalized_slug: string; reason?: string | null }> {
+  const { data, error } = await supabase.rpc("check_shop_public_slug", { p_slug: slug });
+  if (error) throw new Error(error.message);
+  return data as { available: boolean; normalized_slug: string; reason?: string | null };
+}
+
+export async function setShopPublicSlug(shopId: string, slug: string): Promise<{ success: boolean; slug: string; previous_slug?: string | null }> {
+  const { data, error } = await supabase.rpc("set_shop_public_slug", { p_shop_id: shopId, p_slug: slug });
+  if (error) throw new Error(error.message);
+  return data as { success: boolean; slug: string; previous_slug?: string | null };
+}
+
+export async function getPublicShopBySlug(slug: string): Promise<PublicShopPage> {
+  const { data, error } = await supabase.rpc("get_public_shop_by_slug", { p_slug: slug });
+  if (error) throw new Error(error.message);
+  return (data ?? { found: false, reason: "not_found" }) as PublicShopPage;
 }

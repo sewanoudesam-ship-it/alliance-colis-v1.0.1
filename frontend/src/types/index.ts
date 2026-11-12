@@ -89,6 +89,47 @@ export type Shop = {
   updated_at: string;
 };
 
+export type ShopPublicLink = {
+  shop_id: string;
+  slug: string | null;
+};
+
+export type PublicShopProduct = {
+  id: string;
+  shop_id: string;
+  name: string;
+  description?: string | null;
+  image_url?: string | null;
+  price: number;
+  stock_quantity: number;
+  reserved_quantity: number;
+  category_id?: string | null;
+  attributes?: Record<string, unknown> | null;
+  rating_average?: number | null;
+  rating_count?: number | null;
+};
+
+export type PublicShop = {
+  id: string;
+  slug: string;
+  name: string;
+  description?: string | null;
+  logo_url?: string | null;
+  banner_url?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  status: "approved";
+};
+
+export type PublicShopPage = {
+  found: boolean;
+  shop?: PublicShop;
+  products?: PublicShopProduct[];
+  is_canonical?: boolean;
+  canonical_slug?: string;
+  reason?: string;
+};
+
 export type ProductStatus = "draft" | "pending" | "approved" | "rejected" | "hidden" | "deleted";
 
 export type ProductCategory = {
