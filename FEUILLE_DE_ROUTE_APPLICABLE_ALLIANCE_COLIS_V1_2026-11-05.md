@@ -1,8 +1,8 @@
 # Alliance Colis V1 — Feuille de route applicable
 
-**Date de référence :** 8 novembre 2026 — mise à jour post-recette PWA HERE/Mapbox
+**Date de référence :** 13 novembre 2026 — mise à jour après déploiement du chantier produits digitaux
 **Branche :** `master`  
-**Commit fonctionnel de référence vérifié :** `df7a364` (permissions `location_resolutions` appliquées en production; frontend public et migration alignés)
+**Commit fonctionnel de référence vérifié :** `d018c73` (détails admin, visuels et aperçu digital sécurisé publiés; CI push réussie)
 **Décision actuelle :** **NO-GO Live financier**  
 **Mode de travail :** préproduction contrôlée, changements versionnés et réversibles
 
@@ -779,3 +779,76 @@ Payin Sandbox               = preuves E2E restantes
 Payout Sandbox              = rapprochement et webhook restants
 Paiement Live               = NO-GO
 ```
+
+
+---
+
+## 22. Mise à jour du 13 novembre 2026 — modération des produits digitaux
+
+**Priorité : P1 — chantier administratif**
+**État : CORRIGÉ, TESTÉ ET PUBLIÉ SUR `master`.**
+
+Le chantier produits digitaux est maintenant raccordé de bout en bout entre l’interface vendeur, les tables Supabase, les fonctions Edge et l’interface d’administration. La file admin ne se limite plus à un nom, un statut et un identifiant : l’administrateur peut examiner le contenu avant de prendre une décision.
+
+### Fonctionnalités livrées
+
+- consultation des détails complets du produit avant validation ou refus ;
+- affichage de la couverture ou du visuel fourni par le vendeur ;
+- affichage de la description, du prix, du type de fichier et de la catégorie ;
+- affichage du nom du fichier, du type MIME, de la taille et de l’empreinte SHA-256 lorsqu’elle existe ;
+- affichage du nombre de pages de l’aperçu et de la date de mise à jour ;
+- ouverture d’un aperçu PDF sécurisé depuis l’administration ;
+- URL d’aperçu signée et temporaire, sans exposition publique du bucket privé ;
+- accès à l’aperçu réservé au propriétaire ou à un administrateur actif ;
+- maintien des transitions contrôlées : publication, refus, suspension et archivage ;
+- motif obligatoire pour un refus, une suspension ou un archivage ;
+- conservation de l’historique des décisions, de l’administrateur et du motif ;
+- notification métier du vendeur après une décision administrative.
+
+### Contrôles de sécurité
+
+La fonction `digital-preview-url` vérifie désormais l’authentification, le compte actif, le rôle administrateur ou la propriété du produit, l’existence de l’aperçu courant et la génération d’une URL signée limitée à 600 secondes. Le fichier digital source demeure dans un bucket privé et n’est pas rendu téléchargeable par la simple consultation de la file admin.
+
+### Preuves techniques
+
+- commit frontend et Edge Functions : `d018c73` ;
+- commit fonctionnel précédent du module digital : `17f6379` ;
+- commit de formatage upload : `f70d096` ;
+- build frontend : PASS ;
+- lint frontend : PASS ;
+- formatage et lint Deno : PASS ;
+- type-check des quatre fonctions digitales : PASS ;
+- tests CI paiement/livraison : PASS ;
+- run CI push production : `43416253850` — SUCCESS ;
+- fonctions déployées par le workflow : `admin-digital-products`, `digital-preview-url`, `digital-upload-init`, `digital-upload-finalize` ;
+- dépôt local : propre et aligné avec `origin/master`.
+
+### Recette fonctionnelle restant à exécuter
+
+1. ouvrir `/admin` après vidage contrôlé du cache PWA ;
+2. ouvrir **Administration → Produits Digital** ;
+3. vérifier qu’un produit soumis apparaît dans la file ;
+4. ouvrir **Détails** et confirmer la présence de la couverture, de la description et des métadonnées ;
+5. ouvrir **Voir l’aperçu** et confirmer l’ouverture du PDF signé ;
+6. confirmer qu’un compte non administrateur ne peut pas ouvrir l’aperçu d’un produit qui ne lui appartient pas ;
+7. tester un refus avec motif et vérifier la transition, l’audit et la notification vendeur ;
+8. tester une publication et vérifier que le produit apparaît ensuite dans le catalogue public ;
+9. conserver les identifiants du produit, l’heure UTC et le résultat PASS/FAIL dans le procès-verbal de recette.
+
+### Décision de la feuille de route
+
+Le chantier produits digitaux passe de **fonctionnalité partielle** à **TECHNIQUEMENT LIVRÉE — RECETTE ADMINISTRATIVE À CONFIRMER**. Cette livraison ne clôt pas les portes financières ni la décision générale de mise en production.
+
+```text
+Produits digitaux admin       = détails, visuels et aperçu sécurisé publiés
+Historique de modération      = actif et conservé
+Upload et aperçu privé        = contrôlés par fonctions Edge
+Payin Sandbox                 = portes E2E restantes
+Payout Sandbox                = rapprochement/webhook restant
+GPS et livraison Android     = recette terrain restante
+Paiement Live                = NO-GO maintenu
+```
+
+### Prochaine action prioritaire
+
+Effectuer la recette administrative digitale décrite ci-dessus, puis reprendre dans l’ordre les portes P0 non clôturées : rapprochement payout, webhook payout, Payin Sandbox multi-réseaux, RLS/legacy, GPS/dispatch Android et rollback/publication vérifiable.
