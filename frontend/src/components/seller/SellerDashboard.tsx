@@ -13,12 +13,13 @@ import AddProduct from "./AddProduct";
 import EditProduct from "./EditProduct";
 import ShopLocationSettings from "./ShopLocationSettings";
 import ShopPublicLinkSettings from "./ShopPublicLinkSettings";
+import DigitalCatalog from "./DigitalCatalog";
 import WalletPanel from "../shared/WalletPanel";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
 type Props = { userId: string };
-type Tab = "products" | "orders" | "wallet" | "settings";
-const SELLER_TABS = new Set<Tab>(["products", "orders", "wallet", "settings"]);
+type Tab = "products" | "digital" | "orders" | "wallet" | "settings";
+const SELLER_TABS = new Set<Tab>(["products", "digital", "orders", "wallet", "settings"]);
 function readSellerTab(): Tab {
   const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
   return value && SELLER_TABS.has(value) ? value : "orders";
@@ -216,10 +217,13 @@ export default function SellerDashboard({ userId }: Props) {
         </button>
         <div className="ac-seller-nav__secondary">
           <button className={`ac-seller-nav__item ${tab === "products" ? "is-active" : ""}`} onClick={() => selectTab("products")}><span aria-hidden="true">◈</span> Produits</button>
+          <button className={`ac-seller-nav__item ${tab === "digital" ? "is-active" : ""}`} onClick={() => selectTab("digital")}><span aria-hidden="true">▧</span> Digital</button>
           <button className={`ac-seller-nav__item ${tab === "wallet" ? "is-active" : ""}`} onClick={() => selectTab("wallet")}><span aria-hidden="true">◌</span> Portefeuille</button>
           <button className={`ac-seller-nav__item ${tab === "settings" ? "is-active" : ""}`} onClick={() => selectTab("settings")}><span aria-hidden="true">⚙</span> Paramètres</button>
         </div>
       </nav>
+
+      {tab === "digital" && <DigitalCatalog shopId={shop.id} userId={userId} />}
 
       {tab === "settings" && (
         <section className="ac-seller-settings">

@@ -1,0 +1,83 @@
+// deno-lint-ignore-file no-import-prefix -- Supabase Edge Functions use pinned esm.sh imports.
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+
+const cors = {
+  "Content-Type": "application/json",
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: cors });
+const STATUSES = ["draft", "pending_review", "published", "rejected", "suspended", "archived"] as const;
+type DigitalStatus = typeof STATUSES[number];
+function isUuid(value: unknown): value is string { return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value); }
+function isStatus(value: unknown): value is DigitalStatus { return typeof value === "string" && STATUSES.includes(value as DigitalStatus); }
+function transitionAllowed(from: DigitalStatus, to: DigitalStatus): boolean {
+  if (from === to) return false;
+  if (to === "published") return from === "pending_review" || from === "suspended";
+  if (to === "rejected") return from === "pending_review";
+  if (to === "suspended") return from === "published";
+  if (to === "archived") return from !== "archived";
+  return false;
+}
+async function requireAdmin(service: ReturnType<typeof createClient>, request: Request) {
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
+  if (!token) return null;
+  const { data: auth, error: authError } = await service.auth.getUser(token);
+  if (authError || !auth.user) return null;
+  const { data: profile } = await service.from("profiles").select("id,roles,is_active").eq("id", auth.user.id).maybeSingle();
+  if (!profile?.is_active || !Array.isArray(profile.roles) || !profile.roles.includes("admin")) return null;
+  return auth.user;
+}
+async function listProducts(service: ReturnType<typeof createClient>) {
+  const { data: products, error } = await service.from("digital_products")
+    .select("id,shop_id,owner_id,name,description,price,file_kind,status,created_at,updated_at,digital_product_files(id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,created_at),digital_previews(id,file_path,page_count,is_current,created_at)")
+    .order("created_at", { ascending: false }).limit(200);
+  if (error) throw new Error("digital_products_read_failed");
+  const ids = (products ?? []).map((product) => product.id).filter(isUuid);
+  if (ids.length === 0) return [];
+  const { data: audit, error: auditError } = await service.from("digital_product_status_audit")
+    .select("id,product_id,actor_id,previous_status,new_status,reason,created_at")
+    .in("product_id", ids).order("created_at", { ascending: false }).limit(1000);
+  if (auditError) throw new Error("digital_audit_read_failed");
+  const auditByProduct = new Map<string, unknown[]>();
+  for (const row of audit ?? []) auditByProduct.set(row.product_id, [...(auditByProduct.get(row.product_id) ?? []), row]);
+  return (products ?? []).map((product) => ({ ...product, audit: auditByProduct.get(product.id) ?? [] }));
+}
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS") return reply({ ok: true });
+  if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
+  const url = Deno.env.get("SUPABASE_URL"); const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !key) return reply({ error: "server_not_configured" }, 503);
+  const service = createClient(url, key);
+  if (!await requireAdmin(service, request)) return reply({ error: "forbidden" }, 403);
+  let body: { action?: unknown; product_id?: unknown; next_status?: unknown; reason?: unknown };
+  try { body = await request.json(); } catch { return reply({ error: "invalid_json" }, 400); }
+  if (body.action === "list") {
+    try { return reply({ success: true, products: await listProducts(service) }); } catch (error) { console.error(error); return reply({ error: error instanceof Error ? error.message : "digital_products_read_failed" }, 500); }
+  }
+  if (body.action !== "transition" || !isUuid(body.product_id) || !isStatus(body.next_status)) return reply({ error: "invalid_transition_request" }, 422);
+  const nextStatus = body.next_status;
+  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+  if (["rejected", "suspended", "archived"].includes(nextStatus) && reason.length < 5) return reply({ error: "reason_required" }, 422);
+  if (reason.length > 2000) return reply({ error: "reason_too_long" }, 422);
+  const { data: product, error: productError } = await service.from("digital_products").select("id,owner_id,name,status").eq("id", body.product_id).maybeSingle();
+  if (productError) return reply({ error: "product_read_failed" }, 500);
+  if (!product) return reply({ error: "product_not_found" }, 404);
+  if (!isStatus(product.status) || !transitionAllowed(product.status, nextStatus)) return reply({ error: "transition_not_allowed", current_status: product.status, next_status: nextStatus }, 409);
+  const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim() as string;
+  const { data: auth } = await service.auth.getUser(token);
+  const { error: updateError } = await service.from("digital_products").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", product.id).eq("status", product.status);
+  if (updateError) return reply({ error: "product_status_update_failed" }, 500);
+  const { error: auditError } = await service.from("digital_product_status_audit").insert({ product_id: product.id, actor_id: auth.user!.id, previous_status: product.status, new_status: nextStatus, reason: reason || null });
+  if (auditError) return reply({ error: "audit_insert_failed" }, 500);
+  const notificationMessage = nextStatus === "published"
+    ? `Votre produit numérique « ${product.name} » a été validé.`
+    : nextStatus === "rejected"
+      ? `Votre produit numérique « ${product.name} » nécessite une correction. Motif : ${reason}`
+      : nextStatus === "suspended"
+        ? `Votre produit numérique « ${product.name} » a été suspendu. Motif : ${reason}`
+        : `Votre produit numérique « ${product.name} » a été archivé. Motif : ${reason}`;
+  const { error: notificationError } = await service.rpc("create_notification", { target_user: product.owner_id, notif_title: "Mise à jour de votre produit numérique", notif_message: notificationMessage, notif_type: "system", ref_type: "digital_product", ref_id: product.id });
+  return reply({ success: true, product_id: product.id, previous_status: product.status, status: nextStatus, notification: notificationError ? "failed" : "sent" });
+});
