@@ -134,3 +134,15 @@
 - [ ] Bloquer les écritures directes client sur achats, téléchargements, finances et payouts.
 - [ ] Préparer l’idempotence par contraintes uniques.
 - [ ] Appliquer et vérifier la migration D1 uniquement dans Supabase Sandbox.
+
+## Alliance Colis Digital — vague 2 upload sécurisé et aperçus
+
+- [x] Exposer une initialisation d’upload signée uniquement pour le vendeur propriétaire d’un produit `draft` ou `pending_review`.
+- [x] Limiter les fichiers à 50 MiB et à une liste MIME explicite.
+- [x] Finaliser uniquement un chemin appartenant au produit demandé.
+- [x] Vérifier la taille réellement téléchargée, la signature PDF et l’empreinte SHA-256 optionnelle.
+- [x] Enregistrer les métadonnées dans `digital_product_files` sans exposer la clé service.
+- [x] Générer un aperçu PDF privé de deux pages exactement pour les PDF de deux pages ou plus.
+- [x] Rendre les appels Edge protégés par JWT et tester les requêtes sans authentification.
+- [ ] Ajouter l’écran vendeur d’upload et l’appel client de l’URL signée.
+- [ ] Ajouter une recette avec un vrai PDF Sandbox, un PDF d’une page, un faux PDF, un fichier trop volumineux et un hash erroné.

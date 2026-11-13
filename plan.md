@@ -122,3 +122,7 @@ Migration préparée : `supabase/migrations/20261112235000_digital_foundation_rl
 ## Preuves d’exécution de la vague D1
 
 La migration `digital_foundation_rls_20261112` a été appliquée dans Supabase Sandbox le 12 novembre 2026, puis durcie par `harden_digital_product_mutations_20261112`. Les tables Digital ont le RLS actif, les buckets `digital-files` et `digital-previews` sont privés, et la policy vendeur interdit désormais la publication directe depuis PostgREST. Le lint et le build frontend passent sur la branche. Les alertes Supabase consultées ne signalent pas de nouvelle alerte liée aux objets Digital ; les alertes existantes du projet restent hors périmètre de cette vague.
+
+## Extension Digital — vague 2 upload sécurisé et aperçu PDF
+
+Deux Edge Functions sont actives dans Sandbox : `digital-upload-init` et `digital-upload-finalize`. L’initialisation vérifie le propriétaire vendeur, le statut du produit, le MIME et la limite de 50 MiB avant de générer une URL d’upload signée vers `digital-files`. La finalisation retélécharge le fichier depuis le bucket privé, vérifie le chemin, la taille, la signature PDF et le SHA-256 optionnel, écrit les métadonnées, puis génère un aperçu privé contenant exactement les pages 1 et 2 dans `digital-previews`. Aucun secret service role ne quitte le serveur.
