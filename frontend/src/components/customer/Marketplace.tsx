@@ -7,6 +7,7 @@ import { brandVisuals } from "../../lib/brandVisuals";
 import ProductDetails from "./ProductDetails";
 import { listActiveCategories } from "../../services/categoryService";
 import type { ProductCategory } from "../../types";
+import { listPublishedDigitalProducts, type PublishedDigitalProduct } from "../../services/digitalProductService";
 
 type Props = { userId?: string; onAddedToCart?: (cartCount?: number) => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
@@ -24,6 +25,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [categoryLoadError, setCategoryLoadError] = useState<string | null>(null);
+  const [digitalProducts, setDigitalProducts] = useState<PublishedDigitalProduct[]>([]);
   const requestId = useRef(0);
 
   const load = useCallback(async (query: string, offset: number, append: boolean) => {
@@ -61,6 +63,10 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
       .then(setCategories)
       .catch((cause) => setCategoryLoadError(cause instanceof Error ? cause.message : "Les catégories ne peuvent pas être chargées."));
   }, []);
+
+  useEffect(() => {
+    void listPublishedDigitalProducts(search).then(setDigitalProducts);
+  }, [search]);
 
   useEffect(() => {
     const delay = search.trim() ? 350 : 0;
@@ -135,6 +141,21 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
             {categories.map((category) => <option key={category.id} value={category.id}>{category.icon ?? "•"} {category.name}</option>)}
           </select>
         </div>
+      )}
+
+      {digitalProducts.length > 0 && (
+        <section className="ac-card ac-card--pad ac-mb-16" aria-labelledby="digital-marketplace-title">
+          <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}>
+            <div><span className="ac-eyebrow">Nouveauté Alliance Colis</span><h2 id="digital-marketplace-title" className="ac-section-title">Contenus numériques</h2><p className="ac-text-sm">Guides, documents et ressources sélectionnés par nos vendeurs.</p></div>
+            <span className="ac-badge ac-badge--brand">Validation humaine</span>
+          </div>
+          <div className="ac-product-grid ac-mt-16">
+            {digitalProducts.map((product) => <article className="ac-product-card" key={product.id}>
+              <div className="ac-product-card__photo">{product.cover_image_url ? <img src={product.cover_image_url} alt={product.name} loading="lazy" decoding="async" /> : <span aria-hidden="true">▧</span>}</div>
+              <div className="ac-product-card__body"><span className="ac-product-card__shop">Fichier numérique vérifié</span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique disponible prochainement."}</span><span className="ac-product-card__price">{formatFCFA(product.price)}</span><span className="ac-badge ac-badge--neutral ac-mt-8">{product.file_kind.toUpperCase()} · bientôt disponible</span></div>
+            </article>)}
+          </div>
+        </section>
       )}
 
       {loading && products.length === 0 && (

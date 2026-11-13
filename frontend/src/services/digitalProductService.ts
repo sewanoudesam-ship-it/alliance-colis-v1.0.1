@@ -43,6 +43,24 @@ export type DigitalProduct = {
   digital_previews?: DigitalPreview[];
 };
 
+export type PublishedDigitalProduct = Pick<DigitalProduct, "id" | "shop_id" | "name" | "description" | "cover_image_url" | "price" | "file_kind" | "created_at">;
+
+export async function listPublishedDigitalProducts(search = ""): Promise<PublishedDigitalProduct[]> {
+  let query = supabase
+    .from("digital_products")
+    .select("id,shop_id,name,description,cover_image_url,price,file_kind,created_at")
+    .eq("status", "published")
+    .order("created_at", { ascending: false })
+    .limit(24);
+  if (search.trim()) query = query.ilike("name", `%${search.trim().replace(/[%_,]/g, " ")}%`);
+  const { data, error } = await query;
+  if (error) {
+    console.error("listPublishedDigitalProducts:", error.message);
+    return [];
+  }
+  return (data ?? []) as PublishedDigitalProduct[];
+}
+
 export async function listDigitalProducts(shopId: string): Promise<DigitalProduct[]> {
   const { data, error } = await supabase
     .from("digital_products")
