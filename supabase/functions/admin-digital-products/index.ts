@@ -64,7 +64,7 @@ async function requireAdmin(service: any, request: Request) {
 async function listProducts(service: any) {
   const { data: products, error } = await service.from("digital_products")
     .select(
-      "id,shop_id,owner_id,name,description,price,file_kind,status,created_at,updated_at,digital_product_files(id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,created_at),digital_previews(id,file_path,page_count,is_current,created_at)",
+      "id,shop_id,owner_id,name,description,cover_image_url,category_id,price,file_kind,status,created_at,updated_at,digital_product_files(id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,created_at),digital_previews(id,file_path,page_count,mime_type,is_current,created_at)",
     )
     .order("created_at", { ascending: false }).limit(200);
   if (error) throw new Error("digital_products_read_failed");

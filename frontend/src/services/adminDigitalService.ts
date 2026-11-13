@@ -8,6 +8,8 @@ export type AdminDigitalProduct = {
   owner_id: string;
   name: string;
   description?: string | null;
+  cover_image_url?: string | null;
+  category_id?: string | null;
   price: number;
   file_kind: DigitalFileKind;
   status: DigitalProductStatus;
