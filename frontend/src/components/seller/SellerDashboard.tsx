@@ -281,7 +281,7 @@ export default function SellerDashboard({ userId }: Props) {
                     <div className="ac-flex ac-gap-8">
                       {p.status !== "deleted" && <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => setEditingProduct(p)}>Modifier</button>}
                       {p.status === "pending" ? (
-                        <span className="ac-badge ac-badge--warning">En validation admin</span>
+                        <span className="ac-badge ac-badge--warning">En validation administrative</span>
                       ) : (
                         <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => handleToggleProduct(p)}>
                           {p.status === "approved" ? "Masquer" : p.status === "rejected" ? "Corriger et soumettre" : "Soumettre à validation"}
