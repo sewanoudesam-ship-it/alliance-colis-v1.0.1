@@ -16,6 +16,8 @@ function safePath(value: unknown): string {
   return typeof value === "string" && value.startsWith("/") ? value : "/";
 }
 
+const CANONICAL_APP_ORIGIN = "https://alliancecolis.com";
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
@@ -64,7 +66,7 @@ Deno.serve(async (request) => {
     body: notification.message,
     reference_type: notification.reference_type,
     reference_id: notification.reference_id,
-    url: safePath(notification.reference_type === "order" && notification.reference_id ? `/orders/${notification.reference_id}` : "/"),
+    url: `${CANONICAL_APP_ORIGIN}${safePath(notification.reference_type === "order" && notification.reference_id ? `/orders/${notification.reference_id}` : "/")}`,
   });
 
   let sent = 0;

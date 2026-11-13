@@ -35,7 +35,10 @@ self.addEventListener("push", (event) => {
 
   const title = typeof payload.title === "string" ? payload.title : "Alliance Colis";
   const body = typeof payload.body === "string" ? payload.body : "Vous avez une nouvelle notification.";
-  const url = typeof payload.url === "string" && payload.url.startsWith("/") ? payload.url : "/";
+  const url = typeof payload.url === "string"
+    && (payload.url.startsWith("/") || payload.url.startsWith("https://alliancecolis.com/"))
+    ? payload.url
+    : "https://alliancecolis.com/";
 
   event.waitUntil(
     self.registration.showNotification(title, {
