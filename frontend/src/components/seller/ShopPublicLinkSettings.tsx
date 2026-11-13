@@ -61,7 +61,15 @@ export default function ShopPublicLinkSettings({ shopId }: Props) {
       setSlug(result.slug);
       setMessage({ type: "success", text: "Le lien public de votre boutique a été enregistré." });
     } catch (error) {
-      setMessage({ type: "danger", text: error instanceof Error ? error.message : "Enregistrement impossible." });
+      const rawMessage = error instanceof Error ? error.message : "";
+      const text = rawMessage.includes("slug_already_taken")
+        ? "Cet identifiant est déjà utilisé par une autre boutique. Choisissez un autre identifiant."
+        : rawMessage.includes("reserved_slug")
+          ? "Cet identifiant est réservé par la plateforme."
+          : rawMessage.includes("invalid_slug_format")
+            ? "Utilisez 3 à 50 caractères minuscules, avec des lettres, chiffres ou tirets."
+            : rawMessage || "Enregistrement impossible. Réessayez.";
+      setMessage({ type: "danger", text });
     } finally {
       setSaving(false);
     }
