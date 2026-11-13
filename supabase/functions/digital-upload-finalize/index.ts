@@ -25,13 +25,6 @@ function safePath(value: unknown): value is string {
     !value.includes("..") && !value.startsWith("/") &&
     /^[0-9a-f-]+\/[0-9a-f-]+\/[a-zA-Z0-9._-]+$/.test(value);
 }
-function safeFileName(value: string): string {
-  const normalized = value.normalize("NFKC").trim().replace(
-    /[^a-zA-Z0-9._-]+/g,
-    "-",
-  );
-  return normalized.replace(/^-+|-+$/g, "").slice(0, 160) || "digital-file";
-}
 function isPdf(bytes: Uint8Array): boolean {
   return new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
 }

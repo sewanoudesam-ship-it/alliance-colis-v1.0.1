@@ -49,6 +49,7 @@ function transitionAllowed(from: DigitalStatus, to: DigitalStatus): boolean {
   if (to === "archived") return from !== "archived";
   return false;
 }
+// deno-lint-ignore no-explicit-any -- Supabase client schema is generated at runtime in this Edge Function.
 async function requireAdmin(service: any, request: Request) {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "")
     .trim();
@@ -61,6 +62,7 @@ async function requireAdmin(service: any, request: Request) {
   if (!profile?.is_active || !hasAdminRole(profile.roles)) return null;
   return auth.user;
 }
+// deno-lint-ignore no-explicit-any -- Supabase client schema is generated at runtime in this Edge Function.
 async function listProducts(service: any) {
   const { data: products, error } = await service.from("digital_products")
     .select(
@@ -68,6 +70,7 @@ async function listProducts(service: any) {
     )
     .order("created_at", { ascending: false }).limit(200);
   if (error) throw new Error("digital_products_read_failed");
+  // deno-lint-ignore no-explicit-any -- PostgREST nested rows are intentionally schema-agnostic here.
   const ids = (products ?? []).map((product: any) => product.id).filter(isUuid);
   if (ids.length === 0) return [];
   const { data: audit, error: auditError } = await service.from(
@@ -88,6 +91,7 @@ async function listProducts(service: any) {
       row,
     ]);
   }
+  // deno-lint-ignore no-explicit-any -- PostgREST nested rows are intentionally schema-agnostic here.
   return (products ?? []).map((product: any) => ({
     ...product,
     audit: auditByProduct.get(product.id) ?? [],
