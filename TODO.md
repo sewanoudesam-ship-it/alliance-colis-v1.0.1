@@ -146,3 +146,15 @@
 - [x] Rendre les appels Edge protégés par JWT et tester les requêtes sans authentification.
 - [ ] Ajouter l’écran vendeur d’upload et l’appel client de l’URL signée.
 - [ ] Ajouter une recette avec un vrai PDF Sandbox, un PDF d’une page, un faux PDF, un fichier trop volumineux et un hash erroné.
+
+## Alliance Colis Digital — vague 3 interface vendeur
+
+- [x] Ajouter l’onglet vendeur `Digital` sans modifier les onglets commandes, produits physiques, portefeuille et paramètres.
+- [x] Permettre la création d’un brouillon Digital avec titre, description, prix et type de fichier.
+- [x] Connecter l’écran vendeur à l’URL d’upload signée, au Storage privé et à la finalisation serveur SHA-256.
+- [x] Afficher les statuts du catalogue et la présence du fichier courant.
+- [x] Afficher dans l’interface vendeur l’aperçu PDF signé des pages 1–2, sans exposer le fichier original.
+- [x] Ajouter une fonction Edge JWT qui délivre l’URL d’aperçu uniquement au propriétaire du produit.
+- [x] Conserver explicitement la V1 sans streaming et sans achat Digital.
+- [ ] Ajouter les contrôles administrateur de validation, suspension et archivage Digital.
+- [ ] Réaliser la recette Sandbox avec un vrai compte vendeur et les cas négatifs d’upload.

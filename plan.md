@@ -126,3 +126,7 @@ La migration `digital_foundation_rls_20261112` a été appliquée dans Supabase 
 ## Extension Digital — vague 2 upload sécurisé et aperçu PDF
 
 Deux Edge Functions sont actives dans Sandbox : `digital-upload-init` et `digital-upload-finalize`. L’initialisation vérifie le propriétaire vendeur, le statut du produit, le MIME et la limite de 50 MiB avant de générer une URL d’upload signée vers `digital-files`. La finalisation retélécharge le fichier depuis le bucket privé, vérifie le chemin, la taille, la signature PDF et le SHA-256 optionnel, écrit les métadonnées, puis génère un aperçu privé contenant exactement les pages 1 et 2 dans `digital-previews`. Aucun secret service role ne quitte le serveur.
+
+## Extension Digital — vague 3 interface vendeur
+
+Le dashboard vendeur contient désormais un onglet `Digital` isolé du catalogue physique. Le vendeur peut créer un brouillon avec titre, description, prix et type de fichier, sélectionner ce brouillon, demander une URL signée, téléverser le fichier vers `digital-files`, puis déclencher la finalisation serveur avec SHA-256. La liste affiche les statuts, la présence du fichier et de l’aperçu. Une URL signée temporaire permet au propriétaire de visualiser uniquement l’aperçu PDF des pages 1–2. La V1 reste sans streaming et sans paiement Digital.
