@@ -1942,3 +1942,60 @@ button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   .ac-public-shop-hero__identity { align-items: flex-start; padding: 16px 14px 0; }
   .ac-public-shop-hero__logo { width: 60px; height: 60px; flex-basis: 60px; border-radius: 16px; }
 }
+
+/* ============================================================================
+   DIGITAL CATALOGUE — espace vendeur
+   Hiérarchie sobre, cartes de fiche produit et adaptation mobile dédiée.
+   ============================================================================ */
+.ac-digital-catalog { gap: 18px; }
+.ac-digital-catalog .ac-seller-settings__intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px 28px;
+  border-color: rgba(10, 86, 168, .14);
+  background: linear-gradient(120deg, #fff 0%, #fffaf4 58%, #f5f8ff 100%);
+}
+.ac-digital-catalog .ac-seller-settings__intro .ac-section-title { max-width: 720px; font-size: clamp(24px, 3vw, 34px); line-height: 1.08; }
+.ac-digital-catalog .ac-seller-settings__intro .ac-text-sm { max-width: 720px; margin-top: 10px; line-height: 1.6; }
+.ac-digital-workspace { grid-template-columns: minmax(0, .86fr) minmax(0, 1.14fr); align-items: start; gap: 18px; }
+.ac-digital-form, .ac-digital-assets, .ac-digital-preview { min-width: 0; }
+.ac-digital-form, .ac-digital-assets { border-top: 3px solid var(--brand); }
+.ac-digital-assets { border-top-color: var(--accent); }
+.ac-digital-assets .ac-uploader__preview { width: min(100%, 220px); margin: 10px 0 12px; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-alt); }
+.ac-digital-assets .ac-uploader__preview img { display: block; width: 100%; height: 150px; object-fit: cover; }
+.ac-digital-preview { overflow: hidden; border-color: rgba(10, 86, 168, .16); background: linear-gradient(180deg, #fff 0%, #fbfcff 100%); }
+.ac-digital-preview > .ac-flex { padding-bottom: 2px; }
+.ac-digital-preview__grid { display: grid; grid-template-columns: minmax(190px, 280px) minmax(0, 1fr); gap: 22px; margin-top: 20px; align-items: start; }
+.ac-digital-preview__product { overflow: hidden; padding: 0; border: 1px solid var(--line); box-shadow: var(--shadow-md); }
+.ac-digital-preview__cover { display: grid; height: 210px; place-items: center; overflow: hidden; background: linear-gradient(135deg, #e9eef8, #fff0e5); color: var(--ink-faint); font-size: 52px; }
+.ac-digital-preview__cover img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ac-digital-preview__product-body { display: grid; gap: 10px; padding: 16px; }
+.ac-digital-preview__product-body strong { font-family: var(--font-display); font-size: 18px; line-height: 1.18; }
+.ac-digital-preview__product-body .ac-text-sm { color: var(--ink-soft); line-height: 1.5; }
+.ac-digital-preview__document { min-width: 0; }
+.ac-digital-preview__document iframe { display: block; width: 100%; min-height: 360px; border: 1px solid var(--line); border-radius: 14px; background: #f4f5f8; }
+.ac-digital-preview__document .ac-empty { min-height: 260px; margin: 0; border: 1px dashed var(--line); background: rgba(241, 236, 227, .42); }
+.ac-digital-catalog > .ac-card:last-child { border-top: 3px solid var(--ink); }
+.ac-digital-catalog .ac-row { gap: 14px; padding: 15px 0; }
+.ac-digital-catalog .ac-row__main { min-width: 0; }
+.ac-digital-catalog .ac-row__title { overflow-wrap: anywhere; }
+.ac-digital-catalog .ac-row > .ac-flex { flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 720px) {
+  .ac-digital-catalog .ac-seller-settings__intro { display: grid; gap: 14px; padding: 20px; }
+  .ac-digital-catalog .ac-seller-settings__intro .ac-badge { justify-self: start; }
+  .ac-digital-workspace, .ac-digital-preview__grid { grid-template-columns: 1fr; }
+  .ac-digital-form, .ac-digital-assets { padding: 18px; }
+  .ac-digital-preview { padding: 18px; }
+  .ac-digital-preview__cover { height: 230px; }
+  .ac-digital-preview__document iframe { min-height: 330px; }
+  .ac-digital-catalog .ac-row { align-items: flex-start; }
+  .ac-digital-catalog .ac-row > .ac-flex { width: 100%; justify-content: flex-start; }
+}
+@media (max-width: 420px) {
+  .ac-digital-catalog .ac-section-title { font-size: 22px; }
+  .ac-digital-catalog .ac-input-group { display: grid; grid-template-columns: 1fr 1fr; }
+  .ac-digital-catalog .ac-input-group > label { min-width: 0; }
+  .ac-digital-preview__cover { height: 200px; }
+}

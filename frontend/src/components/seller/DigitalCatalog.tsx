@@ -32,7 +32,7 @@ const MIME_BY_KIND: Record<DigitalFileKind, string[]> = {
 const KIND_LABELS: Record<DigitalFileKind, string> = { pdf: "PDF", epub: "EPUB", zip: "ZIP", document: "Document", image: "Image", archive: "Archive", other: "Autre" };
 const STATUS_LABELS: Record<DigitalProduct["status"], string> = {
   draft: "Brouillon",
-  pending_review: "En validation humaine",
+  pending_review: "En validation administrative",
   published: "Publié sur la marketplace",
   rejected: "À corriger",
   suspended: "Suspendu",
@@ -162,21 +162,21 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
     const result = await submitDigitalProductForReview(product.id);
     setSubmittingId(null);
     if (!result.ok) return setError(result.error ?? "Le produit ne peut pas être soumis pour le moment.");
-    flash("success", "Dossier envoyé aux administrateurs. La publication reste soumise à leur validation humaine.");
+    flash("success", "Dossier envoyé aux administrateurs. La publication reste soumise à leur validation administrative.");
     await refresh();
   }
 
   return (
-    <section className="ac-seller-settings" aria-labelledby="digital-catalog-title">
+    <section className="ac-seller-settings ac-digital-catalog" aria-labelledby="digital-catalog-title">
       <Toast toast={toast} />
       <div className="ac-card ac-card--pad ac-seller-settings__intro">
         <div><p className="ac-eyebrow">Catalogue numérique · vitrine vendeur</p><h2 id="digital-catalog-title" className="ac-section-title">Présentez vos fichiers comme une vraie boutique</h2><p className="ac-text-sm">Créez une fiche claire, ajoutez une couverture et contrôlez l’aperçu avant de soumettre le contenu. Un administrateur valide ensuite la publication sur Alliance Colis.</p></div>
-        <span className="ac-badge ac-badge--brand">Validation humaine</span>
+        <span className="ac-badge ac-badge--brand">Validation administrative</span>
       </div>
       {error && <div className="ac-alert ac-alert--danger" role="alert">{error}</div>}
 
-      <div className="ac-grid-2">
-        <form className="ac-card ac-card--pad" onSubmit={(event) => void createDraft(event)}>
+      <div className="ac-grid-2 ac-digital-workspace">
+        <form className="ac-card ac-card--pad ac-digital-form" onSubmit={(event) => void createDraft(event)}>
           <p className="ac-eyebrow">Nouveau contenu</p><h3 className="ac-section-title">Créer une fiche produit</h3>
           <label className="ac-field"><span className="ac-label">Titre</span><input className="ac-input" value={name} onChange={(event) => setName(event.target.value)} required maxLength={180} placeholder="Guide, formation ou document" /></label>
           <label className="ac-field"><span className="ac-label">Description commerciale</span><textarea className="ac-input" rows={4} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} placeholder="Expliquez clairement ce que l’acheteur recevra…" /></label>
@@ -184,7 +184,7 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
           <button className="ac-btn ac-btn--primary" disabled={creating}>{creating ? "Création…" : "Créer le brouillon"}</button>
         </form>
 
-        <div className="ac-card ac-card--pad">
+        <div className="ac-card ac-card--pad ac-digital-assets">
           <p className="ac-eyebrow">Gestion du contenu</p><h3 className="ac-section-title">Fichier privé et couverture</h3>
           {!selectedProduct ? <p className="ac-text-sm">Créez ou sélectionnez un brouillon dans votre catalogue.</p> : <>
             <div className="ac-card" style={{ display: "flex", gap: 14, alignItems: "center", padding: 14, marginBottom: 16, background: "linear-gradient(135deg, rgba(255,243,232,.8), rgba(245,247,255,.9))" }}>
@@ -197,11 +197,11 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
         </div>
       </div>
 
-      {selectedProduct && <div className="ac-card ac-card--pad ac-mt-16">
+      {selectedProduct && <div className="ac-card ac-card--pad ac-mt-16 ac-digital-preview">
         <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}><div><p className="ac-eyebrow">Aperçu avant publication</p><h3 className="ac-section-title">Voici comment la fiche sera présentée</h3></div>{selectedProduct.status === "draft" || selectedProduct.status === "rejected" ? <button className="ac-btn ac-btn--primary" disabled={submittingId === selectedProduct.id || !selectedFile} onClick={() => void handleSubmit(selectedProduct)}>{submittingId === selectedProduct.id ? "Envoi aux administrateurs…" : "Soumettre à validation"}</button> : <span className={`ac-badge ${statusClass(selectedProduct.status)}`}>{STATUS_LABELS[selectedProduct.status]}</span>}</div>
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(180px, 280px) 1fr", gap: 20, marginTop: 18, alignItems: "start" }}>
-          <div className="ac-card" style={{ overflow: "hidden", padding: 0, boxShadow: "0 12px 30px rgba(28,25,52,.10)" }}><div style={{ height: 210, background: "#eeeaf7", display: "grid", placeItems: "center" }}>{selectedProduct.cover_image_url ? <img src={selectedProduct.cover_image_url} alt="Aperçu de couverture" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 52 }}>▧</span>}</div><div style={{ padding: 16 }}><strong>{selectedProduct.name}</strong><p className="ac-text-sm" style={{ margin: "8px 0" }}>{selectedProduct.description || "Votre description apparaîtra ici."}</p><div className="ac-flex ac-justify-between ac-items-center"><span className="ac-product-card__price">{formatFCFA(selectedProduct.price)}</span><span className="ac-badge ac-badge--neutral">{KIND_LABELS[selectedProduct.file_kind]}</span></div></div></div>
-          <div>{previewLoading && <div className="ac-skeleton" style={{ height: 260 }} />}{!previewLoading && previewUrl && <><p className="ac-label">Aperçu sécurisé des pages 1–2</p><iframe title={`Aperçu de ${selectedProduct.name}`} src={previewUrl} style={{ width: "100%", minHeight: 360, border: "1px solid rgba(25,24,39,.12)", borderRadius: 12 }} /></>}{!previewLoading && !previewUrl && <div className="ac-empty" style={{ margin: 0 }}><div className="ac-empty__title">Aperçu documentaire indisponible</div><div className="ac-empty__text">La fiche visuelle et la couverture sont prêtes. L’aperçu des pages est généré automatiquement pour les PDF de deux pages ou plus.</div></div>}</div>
+        <div className="ac-digital-preview__grid">
+          <div className="ac-card ac-digital-preview__product"><div className="ac-digital-preview__cover">{selectedProduct.cover_image_url ? <img src={selectedProduct.cover_image_url} alt="Aperçu de couverture" /> : <span aria-hidden="true">▧</span>}</div><div className="ac-digital-preview__product-body"><strong>{selectedProduct.name}</strong><p className="ac-text-sm">{selectedProduct.description || "Votre description apparaîtra ici."}</p><div className="ac-flex ac-justify-between ac-items-center"><span className="ac-product-card__price">{formatFCFA(selectedProduct.price)}</span><span className="ac-badge ac-badge--neutral">{KIND_LABELS[selectedProduct.file_kind]}</span></div></div></div>
+          <div className="ac-digital-preview__document">{previewLoading && <div className="ac-skeleton" style={{ height: 260 }} />}{!previewLoading && previewUrl && <><p className="ac-label">Aperçu sécurisé des pages 1–2</p><iframe title={`Aperçu de ${selectedProduct.name}`} src={previewUrl} /></>}{!previewLoading && !previewUrl && <div className="ac-empty"><div className="ac-empty__title">Aperçu documentaire indisponible</div><div className="ac-empty__text">La fiche visuelle et la couverture sont prêtes. L’aperçu des pages est généré automatiquement pour les PDF de deux pages ou plus.</div></div>}</div>
         </div>
       </div>}
 

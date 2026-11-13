@@ -147,7 +147,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
         <section className="ac-card ac-card--pad ac-mb-16" aria-labelledby="digital-marketplace-title">
           <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}>
             <div><span className="ac-eyebrow">Nouveauté Alliance Colis</span><h2 id="digital-marketplace-title" className="ac-section-title">Contenus numériques</h2><p className="ac-text-sm">Guides, documents et ressources sélectionnés par nos vendeurs.</p></div>
-            <span className="ac-badge ac-badge--brand">Validation humaine</span>
+            <span className="ac-badge ac-badge--brand">Validation administrative</span>
           </div>
           <div className="ac-product-grid ac-mt-16">
             {digitalProducts.map((product) => <article className="ac-product-card" key={product.id}>
