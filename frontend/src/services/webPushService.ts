@@ -4,6 +4,12 @@ type PushSubscriptionJson = PushSubscriptionJSON & {
   keys?: { p256dh?: string; auth?: string };
 };
 
+export const CANONICAL_APP_ORIGIN = "https://alliancecolis.com";
+
+export function isCanonicalPushOrigin(): boolean {
+  return typeof window !== "undefined" && window.location.origin === CANONICAL_APP_ORIGIN;
+}
+
 function decodeBase64Url(value: string): ArrayBuffer {
   const padding = "=".repeat((4 - (value.length % 4)) % 4);
   const normalized = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
@@ -19,6 +25,9 @@ export function isWebPushSupported(): boolean {
 
 export async function enableWebPush(userId: string): Promise<void> {
   if (!isWebPushSupported()) throw new Error("Les notifications natives ne sont pas disponibles sur ce navigateur.");
+  if (!isCanonicalPushOrigin()) {
+    throw new Error(`Ouvrez ${CANONICAL_APP_ORIGIN} pour réactiver les notifications sur le domaine officiel.`);
+  }
 
   const publicKey = import.meta.env.VITE_WEB_PUSH_PUBLIC_KEY as string | undefined;
   if (!publicKey) throw new Error("La clé publique Web Push n'est pas configurée sur ce déploiement.");

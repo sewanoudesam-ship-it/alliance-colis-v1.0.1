@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../../services/notificationService";
 import type { AppNotification } from "../../services/notificationService";
 import { supabase } from "../../lib/supabase";
-import { enableWebPush, isWebPushSupported } from "../../services/webPushService";
+import { CANONICAL_APP_ORIGIN, enableWebPush, isCanonicalPushOrigin, isWebPushSupported } from "../../services/webPushService";
 
 type Props = { userId: string };
 
@@ -16,6 +16,7 @@ export default function NotificationBell({ userId }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pushState, setPushState] = useState<"idle" | "enabling" | "enabled">("idle");
+  const canonicalPushOrigin = isCanonicalPushOrigin();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -92,9 +93,18 @@ export default function NotificationBell({ userId }: Props) {
           <header><div><span className="ac-home__eyebrow">Alliance Colis</span><h2>Notifications</h2></div><button onClick={() => setOpen(false)} aria-label="Fermer">×</button></header>
           {error && <p className="ac-notification__error">{error}</p>}
           {isWebPushSupported() && pushState !== "enabled" && (
-            <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleEnablePush()}>
-              {pushState === "enabling" ? "Activation…" : "Activer les notifications sur ce téléphone"}
-            </button>
+            canonicalPushOrigin ? (
+              <>
+                <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleEnablePush()}>
+                  {pushState === "enabling" ? "Réactivation…" : "Réactiver les notifications sur ce téléphone"}
+                </button>
+                <p className="ac-notification__empty">Votre ancien abonnement est conservé jusqu’à la confirmation du nouveau.</p>
+              </>
+            ) : (
+              <a className="ac-notification__read-all" href={`${CANONICAL_APP_ORIGIN}/?notifications=1`}>
+                Réactiver sur alliancecolis.com
+              </a>
+            )
           )}
           {pushState === "enabled" && <p className="ac-notification__empty">Notifications natives activées sur ce téléphone.</p>}
           {loading && <p className="ac-notification__empty">Chargement…</p>}
