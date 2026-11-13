@@ -158,3 +158,19 @@
 - [x] Conserver explicitement la V1 sans streaming et sans achat Digital.
 - [ ] Ajouter les contrôles administrateur de validation, suspension et archivage Digital.
 - [ ] Réaliser la recette Sandbox avec un vrai compte vendeur et les cas négatifs d’upload.
+
+## Alliance Colis Digital — vague 4 console administrateur
+
+- [x] Ajouter la rubrique dépliable « Produits Digital » dans la navigation administrateur.
+- [x] Réserver la liste et les mutations à un profil actif avec rôle `admin`, côté route et côté Edge Function.
+- [x] Lister le statut, le vendeur, le fichier courant, la taille du fichier et l’aperçu PDF.
+- [x] Autoriser la validation `pending_review → published`.
+- [x] Autoriser le refus `pending_review → rejected` avec motif obligatoire.
+- [x] Autoriser la suspension d’un produit publié avec motif obligatoire.
+- [x] Autoriser la remise en publication d’un produit suspendu.
+- [x] Autoriser l’archivage avec motif obligatoire.
+- [x] Conserver chaque décision dans un historique serveur non lisible directement par les utilisateurs authentifiés.
+- [x] Notifier le vendeur après la décision, avec retour explicite si la notification n’est pas confirmée.
+- [x] Appliquer la migration additive dans Sandbox et déployer `admin-digital-products`.
+- [ ] Tester le flux avec un compte administrateur réel et un produit `pending_review`.
+- [ ] Ajouter ultérieurement la pagination et les filtres avancés si le volume Digital augmente.

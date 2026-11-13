@@ -16,6 +16,7 @@ import LiveTracking from "../tracking/LiveTracking";
 import AdminControlCenter from "./AdminControlCenter";
 import AdminSupport from "./AdminSupport";
 import AdminReferrals from "./AdminReferrals";
+import AdminDigitalProducts from "./AdminDigitalProducts";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 import { supabase } from "../../lib/supabase";
@@ -23,7 +24,7 @@ import { listAdminDeliveryRequests } from "../../services/serviceHistoryService"
 import type { AdminDeliveryRequest } from "../../types";
 import { listAdminConfirmedOrderPayments, type AdminConfirmedOrderPayment } from "../../services/adminControlService";
 
-export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
+export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "digital_products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -335,6 +336,8 @@ export default function AdminDashboard({ tab }: Props) {
           </article>;
         })}
       </div>}
+
+      {!loading && tab === "digital_products" && <AdminDigitalProducts />}
 
       {!loading && tab === "users" && <div className="ac-list">
         <div className="ac-alert ac-alert--info">Les rôles vendeur et coursier sont attribués exclusivement par la décision KYC enregistrée.</div>

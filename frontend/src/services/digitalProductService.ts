@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabase";
 export const DIGITAL_FILE_BUCKET = "digital-files";
 export const DIGITAL_MAX_FILE_SIZE = 50 * 1024 * 1024;
 
-export type DigitalProductStatus = "draft" | "pending_review" | "published" | "suspended" | "archived";
+export type DigitalProductStatus = "draft" | "pending_review" | "published" | "rejected" | "suspended" | "archived";
 export type DigitalFileKind = "pdf" | "epub" | "zip" | "document" | "image" | "archive" | "other";
 export type DigitalPreview = {
   id: string;

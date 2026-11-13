@@ -130,3 +130,7 @@ Deux Edge Functions sont actives dans Sandbox : `digital-upload-init` et `digita
 ## Extension Digital — vague 3 interface vendeur
 
 Le dashboard vendeur contient désormais un onglet `Digital` isolé du catalogue physique. Le vendeur peut créer un brouillon avec titre, description, prix et type de fichier, sélectionner ce brouillon, demander une URL signée, téléverser le fichier vers `digital-files`, puis déclencher la finalisation serveur avec SHA-256. La liste affiche les statuts, la présence du fichier et de l’aperçu. Une URL signée temporaire permet au propriétaire de visualiser uniquement l’aperçu PDF des pages 1–2. La V1 reste sans streaming et sans paiement Digital.
+
+## Extension Digital — vague 4 console administrateur
+
+La console administrateur Digital est branchée dans la rubrique Validation. Elle utilise `admin-digital-products`, une Edge Function JWT réservée aux profils actifs portant le rôle `admin`. La fonction liste les produits, fichiers courants, aperçus et décisions antérieures. Les transitions serveur autorisées sont `pending_review → published|rejected`, `published → suspended|archived`, `suspended → published|archived` et archivage des autres états non archivés. Un motif est obligatoire pour refus, suspension et archivage. Chaque décision écrit `digital_product_status_audit` et tente une notification vendeur. La migration est appliquée dans Sandbox sous la version `20261113090813`.
