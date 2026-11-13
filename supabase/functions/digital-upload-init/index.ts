@@ -6,7 +6,8 @@ const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const corsHeaders = {
   "Content-Type": "application/json",
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -15,11 +16,15 @@ const reply = (body: unknown, status = 200) =>
 
 function isUuid(value: unknown): value is string {
   return typeof value === "string" &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      .test(value);
 }
 
 function safeFileName(value: string): string {
-  const normalized = value.normalize("NFKC").trim().replace(/[^a-zA-Z0-9._-]+/g, "-");
+  const normalized = value.normalize("NFKC").trim().replace(
+    /[^a-zA-Z0-9._-]+/g,
+    "-",
+  );
   return normalized.replace(/^-+|-+$/g, "").slice(0, 160) || "digital-file";
 }
 
@@ -38,20 +43,32 @@ function allowedMime(value: string): boolean {
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return reply({ ok: true });
-  if (request.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
+  if (request.method !== "POST") {
+    return reply({ error: "method_not_allowed" }, 405);
+  }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!supabaseUrl || !serviceRoleKey) return reply({ error: "server_not_configured" }, 503);
+  if (!supabaseUrl || !serviceRoleKey) {
+    return reply({ error: "server_not_configured" }, 503);
+  }
 
-  const bearer = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "").trim();
+  const bearer = request.headers.get("Authorization")?.replace(
+    /^Bearer\s+/i,
+    "",
+  ).trim();
   if (!bearer) return reply({ error: "unauthorized" }, 401);
 
   const service = createClient(supabaseUrl, serviceRoleKey);
   const { data: auth, error: authError } = await service.auth.getUser(bearer);
   if (authError || !auth.user) return reply({ error: "unauthorized" }, 401);
 
-  let body: { product_id?: unknown; file_name?: unknown; mime_type?: unknown; file_size_bytes?: unknown };
+  let body: {
+    product_id?: unknown;
+    file_name?: unknown;
+    mime_type?: unknown;
+    file_size_bytes?: unknown;
+  };
   try {
     body = await request.json();
   } catch {
@@ -59,14 +76,27 @@ Deno.serve(async (request) => {
   }
 
   const productId = body.product_id;
-  const fileName = typeof body.file_name === "string" ? body.file_name.trim() : "";
-  const mimeType = typeof body.mime_type === "string" ? body.mime_type.trim().toLowerCase() : "";
+  const fileName = typeof body.file_name === "string"
+    ? body.file_name.trim()
+    : "";
+  const mimeType = typeof body.mime_type === "string"
+    ? body.mime_type.trim().toLowerCase()
+    : "";
   const fileSize = Number(body.file_size_bytes);
   if (!isUuid(productId)) return reply({ error: "invalid_product_id" }, 422);
-  if (!fileName || fileName.length > 255) return reply({ error: "invalid_file_name" }, 422);
-  if (!allowedMime(mimeType)) return reply({ error: "unsupported_file_type" }, 415);
-  if (!Number.isSafeInteger(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_SIZE) {
-    return reply({ error: "file_size_not_allowed", max_file_size_bytes: MAX_FILE_SIZE }, 422);
+  if (!fileName || fileName.length > 255) {
+    return reply({ error: "invalid_file_name" }, 422);
+  }
+  if (!allowedMime(mimeType)) {
+    return reply({ error: "unsupported_file_type" }, 415);
+  }
+  if (
+    !Number.isSafeInteger(fileSize) || fileSize <= 0 || fileSize > MAX_FILE_SIZE
+  ) {
+    return reply({
+      error: "file_size_not_allowed",
+      max_file_size_bytes: MAX_FILE_SIZE,
+    }, 422);
   }
 
   const { data: product, error: productError } = await service
@@ -76,7 +106,9 @@ Deno.serve(async (request) => {
     .maybeSingle();
   if (productError) return reply({ error: "product_read_failed" }, 500);
   if (!product) return reply({ error: "product_not_found" }, 404);
-  if (product.owner_id !== auth.user.id) return reply({ error: "forbidden" }, 403);
+  if (product.owner_id !== auth.user.id) {
+    return reply({ error: "forbidden" }, 403);
+  }
   if (!(["draft", "pending_review"] as string[]).includes(product.status)) {
     return reply({ error: "product_not_uploadable" }, 409);
   }
@@ -90,7 +122,10 @@ Deno.serve(async (request) => {
     .from(BUCKET)
     .createSignedUploadUrl(path);
   if (signedError || !signed?.signedUrl) {
-    console.error("digital_upload_signed_url_failed", signedError?.message ?? "missing_url");
+    console.error(
+      "digital_upload_signed_url_failed",
+      signedError?.message ?? "missing_url",
+    );
     return reply({ error: "upload_url_creation_failed" }, 503);
   }
 
