@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { edgeFunctionErrorMessage } from "./edgeFunctionErrors";
 import type { Order, OrderItemFulfillment, OrderItemFulfillmentStatus, OrderStatus, ShopPreparation } from "../types";
 
 export type CheckoutOrder = Pick<Order, "id" | "status" | "subtotal" | "delivery_fee" | "total_amount">;
@@ -10,8 +11,8 @@ export type CheckoutResult = {
 };
 
 export type GeocodedAddress = {
-	id: string | null;
-	provider?: "here" | "mapbox";
+  id: string | null;
+  provider?: "here" | "mapbox" | "alliance_local_poi";
 	resolution_id?: string | null;
   provider_title?: string;
   place_name: string;
@@ -27,7 +28,7 @@ export type GeocodedAddress = {
 };
 
 export type GeocodeMetadata = {
-  provider: "here" | "mapbox";
+  provider: "here" | "mapbox" | "alliance_local_poi";
   result_id?: string | null;
   feature_type?: string | null;
   relevance?: number | null;
@@ -36,7 +37,7 @@ export type GeocodeMetadata = {
   match_reason?: string | null;
 };
 
-export type GeocodeSearchMethod = "here_autocomplete" | "here_discover" | "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error";
+export type GeocodeSearchMethod = "here_autocomplete" | "here_discover" | "here_discover_multi_query" | "gemini_first_multi_query" | "mapbox" | "gemini_query_expansion_mapbox" | "mapbox_no_match" | "mapbox_fallback_after_gemini_error" | "alliance_local_poi";
 
 type GeocodeErrorBody = { error?: unknown; message?: unknown; retryable?: unknown; provider_status?: unknown };
 type GeocodeCandidatePayload = {
@@ -69,7 +70,7 @@ function parseGeocodeResults(value: unknown): GeocodedAddress[] {
       || !isValidGeocodeCoordinate(candidate.latitude, candidate.longitude)) return [];
 		return [{
 		  id: typeof candidate.id === "string" ? candidate.id : null,
-		  provider: candidate.provider === "here" || candidate.provider === "mapbox" ? candidate.provider : undefined,
+      provider: candidate.provider === "here" || candidate.provider === "mapbox" || candidate.provider === "alliance_local_poi" ? candidate.provider : undefined,
 		  resolution_id: typeof candidate.resolution_id === "string" ? candidate.resolution_id : null,
       provider_title: typeof candidate.provider_title === "string" ? candidate.provider_title : undefined,
       place_name: candidate.place_name,
@@ -158,7 +159,7 @@ export async function geocodeDeliveryAddress(query: string, proximity?: { latitu
     landmark: typeof data.landmark === "string" ? data.landmark : null,
     searchMethod: data.search_method === "here_autocomplete" || data.search_method === "here_discover" || data.search_method === "here_discover_multi_query" || data.search_method === "gemini_first_multi_query"
       || data.search_method === "mapbox" || data.search_method === "gemini_query_expansion_mapbox"
-      || data.search_method === "mapbox_no_match" || data.search_method === "mapbox_fallback_after_gemini_error"
+      || data.search_method === "mapbox_no_match" || data.search_method === "mapbox_fallback_after_gemini_error" || data.search_method === "alliance_local_poi"
       ? data.search_method
       : undefined,
     hereUsed: data.here_used === true,
@@ -207,7 +208,7 @@ export async function resolveLocation(input: {
       query: input.query ?? null,
     },
   });
-  if (error) return { success: false, error: error.message };
+  if (error) return { success: false, error: await edgeFunctionErrorMessage(error, "Le point n’a pas pu être préparé par le serveur. Vérifiez l’adresse ou le repère puis réessayez.") };
   if (!data?.success || typeof data.resolution_id !== "string") {
     return { success: false, error: data?.error ?? "La résolution serveur du point GPS a échoué." };
   }
@@ -230,7 +231,7 @@ export async function confirmLocation(input: {
   });
   if (error) {
     console.error("confirmLocation:", error.message);
-    return { success: false, error: error.message };
+    return { success: false, error: await edgeFunctionErrorMessage(error, "Le serveur n’a pas pu confirmer ce point. Vérifiez le repère puis réessayez.") };
   }
   if (!data?.success || typeof data.resolution_id !== "string") {
     return { success: false, error: data?.error ?? "La confirmation du point GPS a échoué." };
@@ -264,7 +265,7 @@ export async function reverseGeocodeDeliveryLocation(latitude: number, longitude
 	});
 	if (error) {
 		console.error("reverseGeocodeDeliveryLocation:", error.message);
-		return { success: false, error: error.message };
+		return { success: false, error: await edgeFunctionErrorMessage(error, "Le nom de l’adresse n’a pas pu être déterminé. Vous pouvez compléter l’adresse manuellement.") };
 	}
 	if (!data?.success || typeof data.address !== "string") {
 		return { success: false, error: data?.error ?? "Impossible de déterminer le nom de ce lieu." };

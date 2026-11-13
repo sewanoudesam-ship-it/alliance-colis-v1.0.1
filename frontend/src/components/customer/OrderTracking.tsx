@@ -9,6 +9,7 @@ import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequ
 import { brandVisuals } from "../../lib/brandVisuals";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
+import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
@@ -220,6 +221,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             {canShowPayment && (
               <>
                 <div className="ac-field ac-mb-8"><label className="ac-label" htmlFor="tracking-payment-network">Opérateur Mobile Money</label><select id="tracking-payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={actionBusy}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></div>
+                <PaymentProtectionNotice />
                 <button className="ac-btn ac-btn--primary" disabled={actionBusy} onClick={() => void resumePayment()}>{actionBusy ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(selected.total_amount)}`}</button>
               </>
             )}

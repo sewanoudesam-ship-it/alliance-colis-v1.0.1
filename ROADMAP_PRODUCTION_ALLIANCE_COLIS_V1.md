@@ -2,8 +2,8 @@
 
 **Statut de cette feuille de route :** plan de travail, pas une autorisation de déploiement.  
 **Source de vérité métier :** [cahier des charges V1.0.1](./ALLIANCE_COLIS_V1_SPECIFICATION_REFERENCE.md).  
-**Base de départ :** audit technique du 19 octobre 2026, complété par les audits Sandbox et le déploiement de la PR #92 du 8 novembre 2026.
-**Décision actuelle :** **NO-GO Live financier** jusqu’à la clôture documentée des portes P0 et de la recette terrain ci-dessous.
+**Base de départ :** audit technique du 19 octobre 2026, complété par les audits Sandbox, le déploiement de la PR #92 du 8 novembre 2026 et les correctifs de géolocalisation/dispatch du 9 novembre 2026.
+**Décision actuelle :** **NO-GO production commerciale et Live financier** jusqu’à la clôture documentée des portes P0, de la recette Android et des preuves financières ci-dessous. Le socle technique cartographie/dispatch est toutefois en état de validation terrain.
 
 Cette feuille de route reprend des pratiques d’ingénierie utilisées par les organisations qui opèrent des systèmes à paiements : changements traçables, séparation des environnements, permissions minimales, tests reproductibles, validation progressive, observabilité et plan de retour arrière. Elle ne modifie pas les règles métier d’Alliance Colis.
 
@@ -20,6 +20,14 @@ Le contrat backend actif réserve les fonds et crée d’abord une demande; le c
 **Porte réseau Live :** la documentation FeexPay indique qu’une liste blanche IP est requise pour les payouts en production, tandis que Sandbox ne requiert pas de configuration préalable. Les Edge Functions Supabase n’ont pas d’IP de sortie stable; l’option IPv4 dédiée Supabase concerne l’entrée vers Postgres et ne résout pas ce besoin. Avant tout payout Live, il faudra faire sortir les requêtes payout par un proxy/gateway serveur à IP publique fixe, faire enregistrer cette IP exacte par FeexPay, puis valider le chemin en production contrôlée. Références : [FeexPay Sandbox et passage en production](https://docs.feexpay.me/?section=sandbox&version=v2), [limite d’egress des Edge Functions Supabase](https://supabase.com/docs/guides/troubleshooting/why-supabase-edge-functions-cannot-provide-static-egress-ips-for-whitelisting-3d78b0), [IPv4 dédiée Supabase — ingress Postgres](https://supabase.com/docs/guides/platform/ipv4-address).
 
 **Prochaine action :** aligner le code source Git sur les migrations et Edge Functions déjà actives, corriger le paramètre du frontend en `mode: "automatic"`, puis faire passer CI. Après cela, effectuer une seule preuve contrôlée de payout Sandbox avec un compte de test autorisé, puis couvrir séparément les trois canaux, les états de succès/échec/attente, le webhook répété et le timeout sans second envoi. Avant toute preuve ou activation Live, confirmer que `FEEXPAY_ENVIRONMENT` est `sandbox` et utiliser uniquement des bénéficiaires de test. Sources : [API payout FeexPay](https://docs.feexpay.me/?section=payout&version=v2) et [Sandbox FeexPay](https://docs.feexpay.me/?section=sandbox&version=v2).
+
+### Mise à jour du 9 novembre 2026 — champs de coordonnées du frontend
+
+Les champs de saisie manuelle Latitude/Longitude ont été retirés du checkout client et du formulaire de course externe (points de récupération et de livraison). L’affichage des coordonnées brutes dans les suggestions d’adresse et les textes temporaires du formulaire a également été supprimé. Les seules saisies numériques de coordonnées conservées sont celles de l’administration pour les entrepôts et des boutiques pour leur localisation.
+
+Cette réduction porte uniquement sur l’interface de saisie : la géolocalisation navigateur, l’autocomplete/géocodage, le repère déplaçable, le reverse-geocoding, l’état React des coordonnées, la résolution et confirmation serveur, les devis, les créations de commande/course, les positions coursier et le dispatch restent en place. Aucun service/RPC Supabase, schéma, règle financière ou historique n’a été modifié.
+
+**Validation locale :** Node `v24.22.0`; `npm run lint` et `npm run build` passent, y compris le type-check TypeScript. La compilation régénère 22 assets PWA pré-cachés. Le build signale toujours le gros chunk Mapbox (avertissement non bloquant). La validation réelle sur Android et les scénarios terrain de commande/course restent à exécuter; cette modification ne lève donc pas le **NO-GO** ni ne remplace la recette opérationnelle.
 
 ## 1. Règles de gouvernance à préserver
 
@@ -223,7 +231,7 @@ Le lancement commercial n’est autorisé que lorsque les éléments suivants so
 
 **Décision à l’instant de rédaction : NO-GO.** Le présent document organise le travail de sortie du NO-GO; il ne constitue ni une validation de conformité ni une autorisation de mise en production.
 
-## 5. Mise à jour du 8 novembre 2026 — recette terrain de la semaine prochaine
+## 5. Mise à jour du 8 novembre 2026 — recette terrain planifiée
 
 La PR #92 (`b109966` après fusion) a rendu atomique la consommation des résolutions GPS pour les devis L1/L2/L3. La CI et le workflow `master` ont été validés; les fonctions `quote-delivery`, `quote-delivery-request`, `feexpay-create-delivery-payment`, `feexpay-webhook` et la navigation live coursier ont été déployées avec succès.
 
@@ -249,3 +257,74 @@ Le protocole détaillé et la matrice de preuves sont dans `RAPPORT_TEST_TERRAIN
 ### Porte Live ajoutée
 
 Le test réel ne sera autorisé qu’après GO Sandbox signé, vérification de l’environnement FeexPay Live, configuration des webhooks Live, qualification de l’egress fixe/allowlist IP pour le payout, sauvegarde/rollback disponibles et approbation métier, technique et financière. Tout double débit, double crédit, montant incohérent, fuite de données, webhook non authentifié ou GPS attribué au mauvais utilisateur maintient automatiquement le NO-GO.
+
+## 6. Mise à jour du 9 novembre 2026 — précision locale, pin Mapbox et dispatch global
+
+Cette mise à jour remplace les hypothèses précédentes concernant la recherche locale et le dispatch. Elle décrit ce qui est effectivement appliqué en production, sans constituer une certification GO.
+
+### 6.1 Éléments livrés et vérifiés
+
+- [x] **POI local Abidjan :** migration `20261109001000_local_points_of_interest.sql` appliquée en production. La table contient actuellement quatre repères vérifiés : Gare d’Abobo, Université Félix Houphouët-Boigny, CHU de Yopougon et Marché de Bracodi.
+- [x] **Recherche locale prioritaire :** la fonction `search_local_points_of_interest` recherche les noms, alias, communes, quartiers et catégories avant le fallback HERE. La résolution serveur reste obligatoire avant devis ou commande.
+- [x] **Reverse geocoding de proximité :** migration `20261109002000_nearest_local_poi_lookup.sql` appliquée. Un clic situé dans un rayon de 200 mètres d’un POI actif peut afficher le repère local vérifié; les coordonnées réellement cliquées restent conservées pour l’opération.
+- [x] **Synchronisation pin → adresse :** un clic ou déplacement tactile met à jour latitude/longitude, invalide la résolution précédente, lance le reverse geocoding et réinjecte l’adresse dans la barre de recherche. Les réponses asynchrones obsolètes sont ignorées.
+- [x] **Libellé visible Mapbox :** la pin affiche désormais un popup synchronisé avec l’adresse courante dans Checkout, L2 et L3.
+- [x] **Dispatch sans plafond artificiel :** migration `20261109003000_restore_global_dispatch_no_distance_cap.sql` appliquée. Le serveur choisit le coursier disponible le plus proche parmi tous les coursiers éligibles; aucune limite de 10 km n’est appliquée.
+- [x] **Présence GPS autoritative :** le dispatch exige une présence en ligne, disponible, avec position et heartbeat datant de moins de 2 minutes; la précision GPS est conservée et plafonnée à 10 km pour l’éligibilité technique.
+- [x] **Rotation des offres :** une seule offre active est créée à la fois et expire après exactement 180 secondes avant de permettre le passage au coursier suivant.
+- [x] **Preuve de production :** la livraison `a1ced8d8-f009-4126-8c34-ff9bbc358ea3` a reçu une offre active à 12,449 km après suppression du plafond de 10 km, démontrant que le dispatch global est exécuté par le serveur.
+- [x] **Publication frontend et Edge Functions :** commit `d36d576dbc76197269fccc758be83c8ffd205380` publié sur `master`; build frontend, lint, type-check Deno, navigation live et déploiement des Edge Functions sont passés au vert.
+
+### 6.2 Points encore non certifiés
+
+- [ ] Tester réellement sur Android le clic tactile, le déplacement de pin, l’affichage du libellé, le reverse geocoding et la confirmation du point dans Yopougon, Cocody et Abobo.
+- [ ] Vérifier sur appareils réels que le navigateur/PWA conserve le heartbeat GPS lorsque l’écran est verrouillé, lorsque l’onglet passe en arrière-plan et après reprise réseau.
+- [ ] Vérifier qu’une notification push de course est effectivement reçue par le coursier et qu’il peut accepter ou refuser l’offre dans les 180 secondes.
+- [ ] Vérifier la rotation automatique après expiration ou refus, avec un second coursier réellement disponible.
+- [ ] Vérifier l’affichage temps réel de l’itinéraire Mapbox dans le tableau coursier et le tableau administrateur pendant le déplacement.
+- [ ] Contrôler les RLS, privilèges `SECURITY DEFINER` et alertes Supabase Advisor restantes, en particulier autour de `location_resolutions`, des POI et du dispatch.
+- [ ] Compléter les preuves E2E L1/L2/L3 avec des comptes séparés et archiver les résultats dans le rapport de recette terrain.
+- [ ] Ne pas considérer la présence d’une offre SQL comme une preuve de réception push, d’acceptation coursier ou de livraison terminée.
+
+### 6.3 Ordre impératif de la prochaine validation
+
+1. **PWA/cache :** ouvrir la version servie depuis le domaine public, confirmer le bundle Mapbox et vérifier que le service worker versionné élimine les anciens bundles.
+2. **Carte et précision :** tester les POI locaux, les clics tactiles, les déplacements de pin, les résultats HERE de fallback et la confirmation serveur.
+3. **Présence GPS :** connecter un coursier Android, autoriser la position précise, vérifier `last_seen_at`, latitude, longitude, `accuracy_m` et `is_available` en base pendant au moins cinq minutes.
+4. **Dispatch :** créer une course de test, vérifier l’offre initiale, la notification push, l’acceptation, le refus, l’expiration à 180 secondes et la rotation.
+5. **Itinéraire live :** vérifier les mises à jour de position et de route dans les tableaux coursier et administrateur.
+6. **Régression :** exécuter L1, L2 et L3; pour L2/L3, parcourir les écrans distincts collecte → livraison → contacts → devis, vérifier que les confirmations de résolution serveur sont présentes avant création du brouillon, puis tester un devis refusé et son retry sur le même brouillon. Aucun test de paiement réel ou de payout ne doit être ajouté à cette séquence sans réouverture de la Porte 4.
+7. **Décision :** classer chaque scénario `PASS`, `FAIL`, `BLOCKED` ou `NOT RUN`; maintenir NO-GO dès qu’un scénario critique est bloqué ou non prouvé.
+
+### 6.4 Statut actualisé des portes
+
+- **Porte 0 — périmètre et responsables :** ouverte; validation métier et responsables formellement à archiver.
+- **Porte 1 — build et livraison :** partiellement validée pour le commit `d36d576`; vérification du domaine Cloudflare Pages et du rollback encore à documenter.
+- **Porte 2 — règles financières :** non traitée dans ce chantier, conformément à la consigne de préserver le paiement; reste bloquante pour le GO commercial.
+- **Porte 3 — sécurité et permissions :** ouverte; Advisor, RLS et fonctions sensibles restent à revalider.
+- **Porte 4 — paiements et payouts :** ouverte et volontairement hors périmètre actif; aucune preuve Sandbox/Live supplémentaire n’est acquise ici.
+- **Porte 5 — E2E logistique :** préparation technique renforcée, mais recette Android et preuve de bout en bout encore manquantes.
+- **Porte 6 — frontend public :** build et CI validés; validation depuis le domaine public, cache PWA et appareils réels à confirmer.
+- **Porte 7 — exploitation :** ouverte; monitoring, sauvegarde/restauration et runbooks à prouver.
+- **Porte 8 — décision GO/NO-GO :** NO-GO maintenu jusqu’à la clôture des portes bloquantes.
+
+**Décision de release au 9 novembre 2026 : NO-GO contrôlé.** Le code cartographique et le dispatch serveur sont publiés et techniquement validés, mais la plateforme ne doit pas être déclarée prête pour la production commerciale avant la recette Android, la preuve push/acceptation/rotation et la clôture des portes sécurité, paiement et exploitation.
+
+## 7. Correctif UX course et devis — 9 novembre 2026
+
+- [x] **Diagnostic en lecture seule :** les journaux Edge de production montrent des réponses `422` Android à `quote-delivery-request` le 9 novembre vers 20:16–20:17 UTC. Deux demandes L2 sont restées en `draft`, sans devis enregistré ni frais calculés. Les logs ne contiennent pas le corps JSON de la réponse : le garde métier exact ne peut donc pas être affirmé à partir de ces seules traces. Aucun paiement n’a été lancé ni aucune donnée historique modifiée pendant l’audit.
+- [x] **Message d’erreur exploitable :** le frontend lit et traduit le JSON de refus des Edge Functions au lieu d’afficher « Edge Function returned a non-2xx status code ». Les cas d’absence/expiration de résolution, confirmation manquante, précision GPS insuffisante, géocodage de confiance faible et itinéraire introuvable disposent de consignes françaises.
+- [x] **Garde client avant création du brouillon :** une course L2/L3 ne peut pas demander un devis tant que les deux points n’ont pas une résolution serveur et une confirmation valide. Cela empêche de créer un nouveau brouillon lorsqu’une résolution de point manque.
+- [x] **Reprise sans duplication :** après création du brouillon, un retry de devis conserve et réutilise le même identifiant; le client ne recrée plus une demande à chaque tentative. Les exceptions réseau libèrent l’état de chargement.
+- [x] **Garde anti-double-débit :** si FeexPay confirme le paiement mais que la création opérationnelle de la course reste en reprise technique, aucun bouton de l’écran ne rappelle l’initiation de paiement; l’interface invite à consulter le suivi ou le support.
+- [x] **UX multi-écran :** mode A→B ou Boutique→Client, collecte/boutique, livraison, contacts et devis/paiement sont désormais des écrans successifs avec progression, retour et résumé des points. La règle de paiement et le dispatch restent inchangés.
+- [x] **Validation locale :** `npm run lint` et `npm run build` réussis avec Node `v24.22.0`; le build annonce 22 assets versionnés. Aucun changement Edge Function, migration Supabase ou modification de règle financière n’est inclus dans ce correctif.
+- [ ] **Recette terrain Android :** refaire les parcours L2 et L3 et confirmer sur appareil qu’un 422 affiche son motif traduit, que le retry réutilise le même brouillon et qu’aucun paiement n’est créé avant confirmation explicite du tarif.
+- [ ] **NO-GO conservé :** le déploiement web est vérifié, mais la cause métier exacte des 422 observés n’a pas pu être extraite des anciens logs; la recette Android et les portes de production déjà listées restent obligatoires.
+
+### 7.1 Preuve de publication — commit `615134b` (9 novembre 2026)
+
+- [x] Le run GitHub Actions `42696377908` est terminé en succès : frontend, déploiement navigation coursier et déploiement des endpoints L2/L3.
+- [x] Le marqueur public Cloudflare retourne HTTP 200 et identifie exactement `615134bbba2423f06344b0d1fadea8deb7f184d1` sur `master`.
+- [x] Le service worker public référence 20 assets JavaScript versionnés; les 20 retournent HTTP 200. Le wizard, les messages d’erreur traduits et l’absence du bouton de nouvel appel de paiement après paiement confirmé ont été vérifiés dans les bundles servis.
+- [ ] Les parcours réels L2/L3 sur Android restent à exécuter par l’équipe terrain; cette vérification HTTP ne certifie pas le comportement sur appareil.

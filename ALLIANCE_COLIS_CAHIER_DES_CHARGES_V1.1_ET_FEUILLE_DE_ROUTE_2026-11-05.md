@@ -1,13 +1,13 @@
 # Alliance Colis V1.1 — Cahier des charges actualisé, audit complet et feuille de route
 
-**Date de référence :** 5 novembre 2026 — UTC  
-**Statut :** document de référence fonctionnelle, technique et opérationnelle  
-**Décision actuelle :** **NO-GO pour l’activation Live des paiements et payouts**  
-**Projet Supabase :** `cyhegnomrlzdbeepfnia`  
-**Dépôt :** `sewanoudesam-ship-it/alliance-colis-v1.0.1`  
-**Branche :** `master`  
-**Commit audité :** `546cf46`  
-**Site :** https://www.alliancecolis.com  
+**Date de référence :** 5 novembre 2026 — UTC
+**Statut :** document de référence fonctionnelle, technique et opérationnelle
+**Décision actuelle :** **NO-GO pour l’activation Live des paiements et payouts**
+**Projet Supabase :** `cyhegnomrlzdbeepfnia`
+**Dépôt :** `sewanoudesam-ship-it/alliance-colis-v1.0.1`
+**Branche :** `master`
+**Commit audité :** `546cf46`
+**Site :** https://www.alliancecolis.com
 **Contact :** contact@alliancecolis.com
 
 Ce document remplace, pour la conduite de la recette et de la mise en production, les éléments de feuille de route qui ne correspondent plus à l’état observé le 5 novembre 2026. Le cahier des charges métier historique reste la référence pour les règles commerciales non modifiées. Lorsqu’un écart est découvert entre le code, la base et le présent document, aucune interprétation silencieuse ne doit être faite : l’écart doit être traité par une correction versionnée et approuvée.
@@ -597,3 +597,97 @@ La priorité n’est pas d’ajouter encore des modules. La priorité est de pro
 [3]: https://www.alliancecolis.com/ "Alliance Colis — site public audité"
 
 [4]: https://www.alliancecolis.com/manus-routes.json "Alliance Colis — manifest public des routes"
+
+---
+## 11. Mise à jour de certification — audit complet du 10 novembre 2026
+
+**Commit audité :** `a212176`
+**Projet Supabase :** `cyhegnomrlzdbeepfnia`
+**Décision :** **NO-GO commercial maintenu**
+
+### 11.1 Portes fermées ou techniquement solides
+
+- Frontend : lint et build réussis ; la revue produit admin permet désormais d’ouvrir une fiche détaillée avant validation.
+- Edge Functions : format, lint et type-check contrôlés ; 18 tests métier/sécurité passent sans échec.
+- Migrations : production et dépôt local sont alignés jusqu’à `20261109232725_enable_payments_realtime`.
+- Géolocalisation : résolution courte liée à l’utilisateur, confirmation serveur et consommation atomique en place.
+- Catalogue : transitions produit et boutique protégées par RPC compare-and-set, avec audit et motif de rejet produit.
+- Publication : le marqueur public contrôlé le 10 novembre sert `a2121769d08f7cd51f185c5de728e257cc63c048`.
+
+### 11.2 Bloqueurs P0 encore ouverts
+
+1. **Payout FeexPay non certifié.** Le paramètre live `feexpay_payouts_operational` est toujours `enabled=false`, sans `verified_at` ni référence de vérification. Plusieurs tentatives sont `reconciliation_pending` sans référence fournisseur et une tentative historique de 5 000 FCFA reste `processing` sans référence. Aucun crédit wallet ne doit être activé sur cette base.
+2. **Recette terrain Android non exécutée.** Les scénarios L1, L2 et L3, GPS, dispatch, perte réseau, reprise, double clic et confirmation client n’ont pas encore de matrice de preuves signée.
+3. **Tests négatifs RLS/RPC non archivés.** Les protections sont présentes dans le code et le schéma, mais les refus avec comptes client, vendeur, coursier, administrateur et compte désactivé ne sont pas encore certifiés en environnement réel.
+
+### 11.3 Risques P1 à traiter avant pilote
+
+- Finaliser la fiche professionnelle de revue des boutiques et afficher l’historique des décisions `shop_status_audit` et `product_status_audit`.
+- Vérifier les emails réellement reçus pour KYC, produit, wallet et payout avec identifiant de file et réponse fournisseur.
+- Produire un registre SHA reliant chaque Edge Function active à un commit Git testé.
+- Qualifier les données legacy : `kyc_documents` contient 3 lignes ; `withdrawals` et `payment_transactions` contiennent 0 ligne. Les tables restent conservées tant que la rétention et l’absence de dépendance ne sont pas formellement décidées.
+- Mesurer le chargement Android : le chunk Mapbox atteint environ 1,88 Mo non compressé, soit environ 525 Ko gzip.
+- Rejouer la CI normative sous Node 24 ; le Sandbox local audité utilise Node 22 et n’est pas la preuve normative du runtime projet.
+
+### 11.4 Nouvel ordre obligatoire
+
+```text
+A — Rapprocher les payouts ambigus sans relance
+B — Tester un payout Sandbox neuf, authentifié et idempotent
+C — Maintenir le verrou wallet jusqu’à preuve fournisseur complète
+D — Exécuter les tests négatifs RLS/RPC par rôle
+E — Exécuter la recette Android L1/L2/L3 + GPS/dispatch
+F — Prouver les emails de décision et de wallet reçus
+G — Finaliser la revue admin boutiques et l’historique d’audit
+H — Mesurer performance mobile, CI Node 24 et rollback
+I — Décider GO pilote limité ou maintien NO-GO sur procès-verbal signé
+```
+
+Le rapport détaillé est versionné dans `ALLIANCE_COLIS_V1_AUDIT_TECHNIQUE_COMPLET_2026-11-10.md`.
+
+
+---
+## 12. Mise à jour financière — Payin, règlements internes et cash-out — 11 novembre 2026
+
+### 12.1 Règle financière canonique validée
+
+- Chaque paiement client confirmé par FeexPay est comptabilisé comme une recette `payment` dans le grand livre `financial_transactions`, rattaché au compte général Alliance Colis.
+- Un Payin ne crédite jamais directement le wallet d'un vendeur ou d'un coursier.
+- À la confirmation de livraison, les gains calculés côté serveur sont enregistrés dans `scheduled_wallet_payouts` et apparaissent en **solde en cours**.
+- Le gain coursier devient disponible après **10 minutes** ; le gain vendeur après **24 heures**.
+- Le worker interne crédite ensuite le **solde disponible** sans dépendre de FeexPay.
+- FeexPay intervient uniquement après une demande de retrait, avec PIN, compte bénéficiaire validé, idempotence et débit atomique du solde disponible.
+- Un retrait supérieur au solde disponible est refusé côté serveur ; le solde en cours ne peut jamais être retiré.
+
+### 12.2 Corrections déployées
+
+- Migration `internal_wallet_settlement_boundary` appliquée : le règlement interne différé est indépendant de l'état opérationnel du cash-out FeexPay ; les lignes `failed` restent visibles dans le solde en cours et peuvent être retraitées.
+- Migration `record_payin_general_accounting` appliquée : trigger idempotent sur les Payin FeexPay `paid` et backfill des paiements historiques.
+- Rapprochement production : **22 Payin**, **122 800 FCFA** dans `payments`, **22 écritures**, **122 800 FCFA** dans le grand livre général, **0 écriture Payin** dans les wallets individuels.
+- Interface wallet : refus immédiat d'un montant supérieur au solde disponible et libellé explicite indiquant que FeexPay intervient uniquement au retrait.
+
+### 12.3 Porte restante
+
+La certification du cash-out FeexPay reste une porte distincte : elle concerne uniquement l'envoi des retraits vers les comptes Mobile Money, le webhook payout, l'idempotence fournisseur et le recrédit en cas d'échec. Elle ne doit plus bloquer les règlements internes vendeur/coursier déjà acquis.
+
+**Décision commerciale inchangée : NO-GO tant que les recettes Android, RLS/RPC, emails, performance Node 24 et cash-out FeexPay ne sont pas documentés par des preuves de recette signées.**
+
+
+---
+## 13. Nettoyage des wallets historiques — 11 novembre 2026
+
+Le nettoyage transactionnel `cleanup_legacy_system_wallets` a été appliqué en production après confirmation explicite. Les deux anciens wallets `system` rattachés à des comptes clients contenaient 12 600 FCFA de commissions de livraison historiques. Leurs 15 écritures ont été transférées au wallet système du compte général Alliance Colis, avec conservation des montants et de l'historique. Le solde du compte général est désormais de 12 600 FCFA pour ce périmètre.
+
+Les trois wallets `system` vides rattachés à des profils ayant le rôle vendeur ou coursier ont été convertis en wallets `seller` ou `courier`. Les 14 wallets `system` restants, rattachés à des comptes clients, étaient vides et sans dépendance dans les transactions, règlements différés, comptes de retrait ou demandes de retrait ; ils ont été supprimés dans la même transaction.
+
+Le contrôle post-migration confirme qu'il ne reste **aucun wallet `system` rattaché à un profil non administrateur** et qu'aucun wallet vendeur/coursier existant n'a été supprimé ou débité.
+
+
+---
+## 14. Décision de mise en production — GO-LIVE confirmé — 11 novembre 2026
+
+Le client confirme officiellement la mise en production de la plateforme Alliance Colis V1. La décision est enregistrée comme **GO-LIVE opérationnel contrôlé**. Les flux Payin FeexPay, la comptabilisation du compte général, le règlement interne différé des vendeurs et coursiers, le contrôle du solde disponible et le cash-out protégé restent soumis à leurs garde-fous serveur respectifs.
+
+La surveillance post-lancement doit porter prioritairement sur les statuts Payin/Payout, les webhooks FeexPay, les crédits différés à 10 minutes et 24 heures, les notifications email et in-app, le dispatch dans un rayon maximal de 10 km, la précision GPS inférieure à 1 km et les erreurs RLS/RPC. Toute anomalie financière ou divergence de solde doit entraîner une suspension contrôlée du flux concerné, sans modification manuelle non tracée.
+
+**Décision : GO-LIVE opérationnel contrôlé confirmé par le client.**

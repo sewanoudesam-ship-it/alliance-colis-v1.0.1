@@ -27,7 +27,7 @@ type HereItem = {
 type LocationPurpose = "customer_delivery" | "pickup" | "dropoff";
 type SearchResult = {
   id: string | null;
-  provider: "here";
+  provider: "here" | "alliance_local_poi";
   provider_title: string;
   place_name: string;
   latitude: number;
@@ -69,6 +69,22 @@ function confidenceFor(resultType: string) {
     ? "high" as const
     : "medium" as const;
 }
+
+type LocalPoi = {
+  id: string;
+  name: string;
+  aliases: string[];
+  locality: string;
+  neighborhood: string | null;
+  category: string;
+  latitude: number;
+  longitude: number;
+  source_provider: string;
+  source_id: string;
+  source_url: string | null;
+  distance_meters: number | null;
+  relevance: number | null;
+};
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return reply({ ok: true });
@@ -118,6 +134,119 @@ Deno.serve(async (req: Request) => {
   const searchCenter = hasValidProximity
     ? { latitude, longitude }
     : DEFAULT_SEARCH_CENTER;
+
+  const { data: localPois, error: localPoiError } = await supabase.rpc(
+    "search_local_points_of_interest",
+    {
+      p_query: query,
+      p_latitude: hasValidProximity ? latitude : null,
+      p_longitude: hasValidProximity ? longitude : null,
+      p_limit: 5,
+    },
+  );
+  if (localPoiError) {
+    console.error("local_poi_search_failed", localPoiError.message);
+  }
+  const localResults: SearchResult[] =
+    (Array.isArray(localPois) ? localPois as LocalPoi[] : []).flatMap((poi) => {
+      if (
+        !poi || typeof poi.name !== "string" ||
+        !validCoordinate(poi.latitude, -90, 90) ||
+        !validCoordinate(poi.longitude, -180, 180)
+      ) return [];
+      return [{
+        id: `alliance-local:${poi.source_id}`,
+        provider: "alliance_local_poi" as const,
+        provider_title: poi.name,
+        place_name: [poi.name, poi.neighborhood, poi.locality]
+          .filter((part): part is string =>
+            typeof part === "string" && part.length > 0
+          )
+          .join(", "),
+        latitude: poi.latitude,
+        longitude: poi.longitude,
+        distance_meters: typeof poi.distance_meters === "number"
+          ? Math.round(poi.distance_meters)
+          : null,
+        relevance: typeof poi.relevance === "number" ? poi.relevance : null,
+        feature_type: "poi",
+        category: poi.category,
+        match_confidence: "high" as const,
+        matched_query: query,
+        resolution_id: null,
+      }];
+    });
+
+  if (localResults.length > 0) {
+    const { data: resolutions, error: resolutionError } = await supabase
+      .from("location_resolutions")
+      .insert(localResults.map((result) => ({
+        user_id: auth.data.user.id,
+        purpose,
+        source: "geocoded_address",
+        provider: result.provider,
+        provider_result_id: result.id,
+        query,
+        address_label: result.place_name,
+        latitude: result.latitude,
+        longitude: result.longitude,
+        accuracy_m: null,
+        confidence: result.match_confidence,
+        metadata: {
+          provider_title: result.provider_title,
+          feature_type: result.feature_type,
+          category: result.category,
+          relevance: result.relevance,
+          matched_query: result.matched_query,
+          source: "curated_local_poi",
+        },
+        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      })))
+      .select("id,provider_result_id,latitude,longitude,address_label");
+    if (resolutionError || !resolutions) {
+      console.error(
+        "local_poi_resolution_persist_failed",
+        resolutionError?.message ?? "empty_response",
+      );
+      return reply({ error: "location_resolution_persist_failed" }, 503);
+    }
+    const resolutionByKey = new Map<string, string>();
+    for (const resolution of resolutions) {
+      if (resolution.provider_result_id) {
+        resolutionByKey.set(resolution.provider_result_id, resolution.id);
+      }
+    }
+    for (const result of localResults) {
+      result.resolution_id = result.id
+        ? resolutionByKey.get(result.id) ?? null
+        : null;
+    }
+    console.log("local_poi_search_completed", {
+      resultCount: localResults.length,
+      proximityProvided: hasValidProximity,
+      purpose,
+    });
+    return reply({
+      success: true,
+      query,
+      interpreted_query: query,
+      intent: "local_point_of_interest",
+      locality: localResults[0]?.place_name.split(", ").at(-1) ?? null,
+      neighborhood: null,
+      landmark: localResults[0]?.provider_title ?? null,
+      results: localResults,
+      search_method: "alliance_local_poi",
+      here_used: false,
+      mapbox_used: false,
+      gemini_interpretation_used: false,
+      google_maps_grounding_used: false,
+      gemini_ranking_used: false,
+      candidates_count: localResults.length,
+      attempted_queries: [query],
+      no_confident_match: false,
+    });
+  }
+
   const params = new URLSearchParams({
     q: query,
     at: `${searchCenter.latitude},${searchCenter.longitude}`,

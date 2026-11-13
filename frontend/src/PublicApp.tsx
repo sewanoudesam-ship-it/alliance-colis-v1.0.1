@@ -14,7 +14,9 @@ import PaymentReturn from "./components/customer/PaymentReturn";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
+import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
+import PublicShopPage from "./components/customer/PublicShopPage";
 import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
@@ -86,6 +88,15 @@ export default function PublicApp() {
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
+  const publicShopMatch = window.location.pathname.match(/^\/boutique\/([^/]+)\/?$/);
+  let publicShopSlug: string | undefined;
+  if (publicShopMatch) {
+    try {
+      publicShopSlug = decodeURIComponent(publicShopMatch[1]);
+    } catch {
+      publicShopSlug = publicShopMatch[1];
+    }
+  }
   useEffect(() => subscribeToNavigation(() => {
     const next = readPublicNavigation();
     setTab(next.tab);
@@ -127,8 +138,7 @@ export default function PublicApp() {
   }
 
   function openReferral() {
-    const professional = profile?.roles.some((role) => role === "seller" || role === "courier") ?? false;
-    navigateWithParams({ workspace: professional ? "professional" : "customer", tab: "home", section: "referral", order_id: undefined });
+    navigateWithParams({ workspace: "customer", tab: "home", section: "referral", order_id: undefined });
     setSection("referral");
     setMenuOpen(false);
   }
@@ -136,8 +146,7 @@ export default function PublicApp() {
   useEffect(() => {
     if (!referralWindowResolved || section !== "referral" || !profile) return;
     if (referralEligible && referralCampaignWindow) return;
-    const professional = profile.roles.some((role) => role === "seller" || role === "courier");
-    navigateWithParams({ workspace: professional ? "professional" : "customer", section: undefined }, "replace");
+    navigateWithParams({ workspace: "customer", section: undefined }, "replace");
   }, [profile, referralCampaignWindow, referralEligible, referralWindowResolved, section]);
 
   function clearPaymentReturnParams() {
@@ -174,6 +183,11 @@ export default function PublicApp() {
   // même si Supabase a déjà restauré une session de récupération.
   if (isPasswordResetRoute) return <AuthGate />;
 
+  if (publicShopSlug) {
+    if (showAuth) return <AuthGate />;
+    return <PublicShopPage slug={publicShopSlug} userId={user?.id} onRequestAuth={() => setShowAuth(true)} />;
+  }
+
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
   // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
   if (referralCode.trim()) return <AuthGate initialReferralCode={referralCode} />;
@@ -182,7 +196,8 @@ export default function PublicApp() {
   // restauration évite de laisser l’écran vide sans exposer de données privées.
   if (initializing || !user) {
     if (showAuth) return <AuthGate />;
-    return <PublicMarketplace onRequestAuth={() => setShowAuth(true)} />;
+    if (tab === "market") return <PublicMarketplaceView onRequestAuth={() => setShowAuth(true)} onBack={() => navigateWithParams({ workspace: undefined, tab: undefined, section: undefined, q: undefined, shop_id: undefined }, "replace")} Marketplace={Marketplace} />;
+    return <PublicLanding onRequestAuth={() => setShowAuth(true)} onExploreMarketplace={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined })} />;
   }
 
   if (profile?.roles.includes("admin")) {
@@ -197,7 +212,7 @@ export default function PublicApp() {
   }
 
   return (
-    <div className="ac-app ac-customer-app">
+    <div className={`ac-app ${workspace === "professional" ? "ac-professional-app" : "ac-customer-app"}`}>
       <header className="ac-header ac-header--public">
         <div className="ac-header__bar">
           <button
@@ -242,7 +257,7 @@ export default function PublicApp() {
       )}
 
       <main className="ac-main">
-        {referralCampaignWindow && profile && referralEligible && workspace === "professional" && section !== "referral" && !isPaymentReturn && !isPaymentCancelled && profile.roles.some((role) => role === "seller" || role === "courier") && (
+        {referralCampaignWindow && profile && referralEligible && workspace === "customer" && section !== "referral" && !isPaymentReturn && !isPaymentCancelled && profile.roles.some((role) => role === "seller" || role === "courier") && (
           <section className="ac-card ac-card--pad ac-mb-8" aria-label="Programme de parrainage">
             <p className="ac-eyebrow">{referralCampaignWindow.is_open ? "Programme de parrainage actif" : "Programme de parrainage programmé"}</p>
             <h2 className="ac-section-title">{referralCampaignWindow.campaign_name}</h2>
@@ -311,7 +326,7 @@ export default function PublicApp() {
         <Footer onOpenTerms={() => setLegalView("terms")} onOpenPrivacy={() => setLegalView("privacy")} />
       )}
 
-      {profile && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
+      {profile && workspace === "customer" && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
         <nav className="ac-tabbar">
           {TABS.map((t) => (
             <button
@@ -330,46 +345,6 @@ export default function PublicApp() {
           ))}
         </nav>
       )}
-    </div>
-  );
-}
-
-
-function PublicMarketplace({ onRequestAuth }: { onRequestAuth: () => void }) {
-  return (
-    <div className="ac-app ac-public-marketplace ac-customer-app">
-      <header className="ac-header ac-header--public">
-        <div className="ac-header__bar">
-          <div className="ac-header__brand">
-            <img src={logo} alt="Alliance Colis" width={42} height={42} />
-            <span>Alliance Colis</span>
-          </div>
-          <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={onRequestAuth}>
-            Se connecter
-          </button>
-        </div>
-        <div className="ac-diamond-strip" />
-      </header>
-      <main className="ac-main">
-        <section className="ac-public-hero" aria-labelledby="public-marketplace-title">
-          <div>
-            <span className="ac-eyebrow ac-eyebrow--light">Marketplace local · Abidjan</span>
-            <h1 id="public-marketplace-title">Le meilleur du commerce local, livré simplement.</h1>
-            <p>Explorez les produits approuvés de nos boutiques partenaires sans créer de compte.</p>
-          </div>
-          <div className="ac-public-hero__mark" aria-hidden="true">AC<span>+</span></div>
-        </section>
-        <Suspense fallback={<DeferredScreen label="Chargement de la marketplace…" />}>
-          <Marketplace onRequestAuth={onRequestAuth} />
-        </Suspense>
-        <section className="ac-public-cta" aria-labelledby="public-cta-title">
-          <span className="ac-eyebrow">Votre prochaine livraison commence ici</span>
-          <h2 id="public-cta-title">Prêt à faire partie de l’aventure ?</h2>
-          <p>Découvrez, achetez, vendez et participez au développement du commerce avec Alliance Colis.</p>
-          <button className="ac-btn ac-btn--primary" onClick={onRequestAuth}>Faire l’aventure avec Alliance Colis 📦</button>
-        </section>
-      </main>
-      <Footer onOpenTerms={() => {}} onOpenPrivacy={() => {}} />
     </div>
   );
 }

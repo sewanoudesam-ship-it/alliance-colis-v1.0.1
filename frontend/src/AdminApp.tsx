@@ -7,7 +7,7 @@ import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.webp";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 
-const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "users", "deliveries", "external_deliveries", "orders", "warehouse", "incidents", "withdrawals", "support", "referrals"];
+const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "digital_products", "users", "deliveries", "external_deliveries", "orders", "warehouse", "incidents", "withdrawals", "support", "referrals"];
 function readAdminTab(): AdminTab {
   const value = new URLSearchParams(window.location.search).get("tab") as AdminTab | null;
   return value && ADMIN_TABS.includes(value) ? value : "overview";
@@ -79,6 +79,7 @@ export default function AdminApp() {
     { id: "kyc", label: "KYC à traiter", icon: "◈", group: "Validation" },
     { id: "shops", label: "Boutiques", icon: "⌘", group: "Validation" },
     { id: "products", label: "Produits", icon: "□", group: "Validation" },
+    { id: "digital_products", label: "Produits Digital", icon: "▧", group: "Validation" },
     { id: "users", label: "Utilisateurs", icon: "◉", group: "Configuration" },
   ];
 

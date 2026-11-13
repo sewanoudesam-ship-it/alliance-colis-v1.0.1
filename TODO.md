@@ -13,6 +13,25 @@
 - [x] Le build frontend de production passe.
 - [ ] Le déploiement Cloudflare/production doit être vérifié visuellement après publication du commit `master`.
 
+## Espace vendeur — commandes prioritaires
+
+- [x] Ouvrir l’espace vendeur sur l’écran Commandes plutôt que Produits.
+- [x] Présenter Commandes comme action primaire avec résumé « à traiter / terminées / total affiché ».
+- [x] Séparer Produits et Portefeuille comme espaces secondaires sans modifier leurs services métier.
+- [x] Regrouper boutique et localisation dans un espace Paramètres dédié.
+- [x] Adapter la navigation au mobile Android avec une hiérarchie verticale lisible.
+- [x] Masquer la barre basse client dans l’espace professionnel vendeur et coursier.
+- [x] Réserver le changement d’espace au menu hamburger, sans mélange des parcours client et professionnel.
+- [ ] Vérifier visuellement sur Android réel le nouveau cockpit vendeur et confirmer le commit public servi.
+
+## Intégrité des ventes finalisées — P0
+
+- [x] Interdire côté serveur toute modification vendeur après `served`, départ colis, livraison, terminaison, remboursement ou annulation.
+- [x] Rendre l’état `served` terminal pour le vendeur; les corrections passent par l’administration et restent auditées.
+- [x] Bloquer l’édition, le masquage et la suppression vendeur d’un produit ayant une vente finalisée.
+- [x] Désactiver visuellement les contrôles de fulfillment verrouillés dans l’espace vendeur.
+- [ ] Ajouter un scénario de recette négatif avec tentative de rejouer une ancienne mutation vendeur après livraison.
+
 ## Console administrateur professionnelle
 
 - [x] Remplacer les onglets horizontaux par un shell admin responsive avec bouton hamburger, sections dépliables et sous-rubriques : Vue d’ensemble, Opérations, Catalogue, Comptes et conformité, Finance en lecture contrôlée, Support et Paramètres.
@@ -104,3 +123,54 @@
 - [ ] Ajouter la garde SQL à la consommation du devis.
 - [ ] Valider lint, type-check et build sous Node 24.
 - [ ] Réconcilier les migrations Supabase du 7–8 novembre avant fusion.
+
+
+## Alliance Colis Digital — vague 1 D1
+
+- [ ] Créer les tables Digital isolées des commandes physiques.
+- [ ] Garantir par RLS qu’un client ne lit que ses commandes et achats numériques.
+- [ ] Garantir par RLS qu’un vendeur ne gère que ses produits et sa boutique.
+- [ ] Créer les buckets privés `digital-files` et `digital-previews` sans modifier les buckets physiques.
+- [ ] Bloquer les écritures directes client sur achats, téléchargements, finances et payouts.
+- [ ] Préparer l’idempotence par contraintes uniques.
+- [ ] Appliquer et vérifier la migration D1 uniquement dans Supabase Sandbox.
+
+## Alliance Colis Digital — vague 2 upload sécurisé et aperçus
+
+- [x] Exposer une initialisation d’upload signée uniquement pour le vendeur propriétaire d’un produit `draft` ou `pending_review`.
+- [x] Limiter les fichiers à 50 MiB et à une liste MIME explicite.
+- [x] Finaliser uniquement un chemin appartenant au produit demandé.
+- [x] Vérifier la taille réellement téléchargée, la signature PDF et l’empreinte SHA-256 optionnelle.
+- [x] Enregistrer les métadonnées dans `digital_product_files` sans exposer la clé service.
+- [x] Générer un aperçu PDF privé de deux pages exactement pour les PDF de deux pages ou plus.
+- [x] Rendre les appels Edge protégés par JWT et tester les requêtes sans authentification.
+- [ ] Ajouter l’écran vendeur d’upload et l’appel client de l’URL signée.
+- [ ] Ajouter une recette avec un vrai PDF Sandbox, un PDF d’une page, un faux PDF, un fichier trop volumineux et un hash erroné.
+
+## Alliance Colis Digital — vague 3 interface vendeur
+
+- [x] Ajouter l’onglet vendeur `Digital` sans modifier les onglets commandes, produits physiques, portefeuille et paramètres.
+- [x] Permettre la création d’un brouillon Digital avec titre, description, prix et type de fichier.
+- [x] Connecter l’écran vendeur à l’URL d’upload signée, au Storage privé et à la finalisation serveur SHA-256.
+- [x] Afficher les statuts du catalogue et la présence du fichier courant.
+- [x] Afficher dans l’interface vendeur l’aperçu PDF signé des pages 1–2, sans exposer le fichier original.
+- [x] Ajouter une fonction Edge JWT qui délivre l’URL d’aperçu uniquement au propriétaire du produit.
+- [x] Conserver explicitement la V1 sans streaming et sans achat Digital.
+- [ ] Ajouter les contrôles administrateur de validation, suspension et archivage Digital.
+- [ ] Réaliser la recette Sandbox avec un vrai compte vendeur et les cas négatifs d’upload.
+
+## Alliance Colis Digital — vague 4 console administrateur
+
+- [x] Ajouter la rubrique dépliable « Produits Digital » dans la navigation administrateur.
+- [x] Réserver la liste et les mutations à un profil actif avec rôle `admin`, côté route et côté Edge Function.
+- [x] Lister le statut, le vendeur, le fichier courant, la taille du fichier et l’aperçu PDF.
+- [x] Autoriser la validation `pending_review → published`.
+- [x] Autoriser le refus `pending_review → rejected` avec motif obligatoire.
+- [x] Autoriser la suspension d’un produit publié avec motif obligatoire.
+- [x] Autoriser la remise en publication d’un produit suspendu.
+- [x] Autoriser l’archivage avec motif obligatoire.
+- [x] Conserver chaque décision dans un historique serveur non lisible directement par les utilisateurs authentifiés.
+- [x] Notifier le vendeur après la décision, avec retour explicite si la notification n’est pas confirmée.
+- [x] Appliquer la migration additive dans Sandbox et déployer `admin-digital-products`.
+- [ ] Tester le flux avec un compte administrateur réel et un produit `pending_review`.
+- [ ] Ajouter ultérieurement la pagination et les filtres avancés si le volume Digital augmente.
