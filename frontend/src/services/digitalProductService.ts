@@ -126,6 +126,29 @@ export async function getDigitalPreviewUrl(productId: string): Promise<string | 
   return data.signed_url;
 }
 
+export async function updateDigitalCover(productId: string, coverImageUrl: string): Promise<string | null> {
+  const { error } = await supabase
+    .from("digital_products")
+    .update({ cover_image_url: coverImageUrl, updated_at: new Date().toISOString() })
+    .eq("id", productId)
+    .in("status", ["draft", "pending_review", "rejected"]);
+  if (error) {
+    console.error("updateDigitalCover:", error.message);
+    return error.message;
+  }
+  return null;
+}
+
+export async function submitDigitalProductForReview(productId: string): Promise<{ ok: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("submit_digital_product_for_review", { p_product_id: productId });
+  if (error) {
+    console.error("submitDigitalProductForReview:", error.message);
+    return { ok: false, error: error.message };
+  }
+  if (data !== true) return { ok: false, error: "Ajoutez un fichier avant de soumettre le contenu à validation." };
+  return { ok: true };
+}
+
 export async function sha256File(file: File): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
