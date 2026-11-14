@@ -756,7 +756,7 @@ La correction est additive, ne supprime aucun mouvement historique et ne modifie
 Contrainte live = PASS
 RPC seller_update_product_stock = PASS
 EXECUTE authenticated = PASS
-EXECUTE anon = PASS (refusé)
+EXECUTE anon = FALSE (refusé)
 Migration enregistrée = PASS
 Backup production préalable = PASS
 ```
