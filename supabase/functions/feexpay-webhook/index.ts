@@ -14,15 +14,17 @@ import { paymentReferenceDecision } from "../_shared/paymentReferenceGuard.ts";
 
 type VerifiedProviderStatus = Extract<ProviderStatusCheck, { valid: true }>;
 
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status,
-  headers: { "Content-Type": "application/json" },
-});
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
 
 type Payment = {
   id: string;
   order_id: string | null;
   delivery_request_id: string | null;
+  digital_order_id: string | null;
   user_id: string;
   amount: number;
   status: string;
@@ -30,15 +32,23 @@ type Payment = {
   provider: string;
 };
 
-async function markWebhookProcessed(supabase: ReturnType<typeof createClient<any>>, webhookId: string) {
+async function markWebhookProcessed(
+  supabase: ReturnType<typeof createClient<any>>,
+  webhookId: string,
+) {
   return supabase.from("payment_webhooks")
     .update({ processed: true, processed_at: new Date().toISOString() })
     .eq("id", webhookId);
 }
 
-async function mapUnlinkedAttempt(supabase: ReturnType<typeof createClient<any>>, callbackInfo: string): Promise<Payment | null> {
+async function mapUnlinkedAttempt(
+  supabase: ReturnType<typeof createClient<any>>,
+  callbackInfo: string,
+): Promise<Payment | null> {
   const orderQuery = await supabase.from("payments")
-    .select("id,order_id,delivery_request_id,user_id,amount,status,transaction_reference,provider")
+    .select(
+      "id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider",
+    )
     .eq("provider", "feexpay")
     .eq("order_id", callbackInfo)
     .is("transaction_reference", null)
@@ -50,7 +60,9 @@ async function mapUnlinkedAttempt(supabase: ReturnType<typeof createClient<any>>
 
   if (candidates.length === 0) {
     const deliveryQuery = await supabase.from("payments")
-      .select("id,order_id,delivery_request_id,user_id,amount,status,transaction_reference,provider")
+      .select(
+        "id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider",
+      )
       .eq("provider", "feexpay")
       .eq("delivery_request_id", callbackInfo)
       .is("transaction_reference", null)
@@ -59,6 +71,21 @@ async function mapUnlinkedAttempt(supabase: ReturnType<typeof createClient<any>>
       .limit(2);
     if (deliveryQuery.error) throw new Error("payment_lookup_failed");
     candidates = deliveryQuery.data ?? [];
+  }
+
+  if (candidates.length === 0) {
+    const digitalQuery = await supabase.from("payments")
+      .select(
+        "id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider",
+      )
+      .eq("provider", "feexpay")
+      .eq("digital_order_id", callbackInfo)
+      .is("transaction_reference", null)
+      .eq("status", "reconciliation_pending")
+      .order("created_at", { ascending: false })
+      .limit(2);
+    if (digitalQuery.error) throw new Error("payment_lookup_failed");
+    candidates = digitalQuery.data ?? [];
   }
 
   // Never guess which old attempt to attach if the callback is ambiguous.
@@ -99,7 +126,9 @@ async function linkVerifiedProviderReference(
     .select("transaction_reference")
     .eq("id", payment.id)
     .maybeSingle();
-  if (lookupError || current?.transaction_reference !== providerCheck.reference) {
+  if (
+    lookupError || current?.transaction_reference !== providerCheck.reference
+  ) {
     return false;
   }
   payment.transaction_reference = providerCheck.reference;
@@ -107,73 +136,120 @@ async function linkVerifiedProviderReference(
 }
 
 Deno.serve(async (request) => {
-  if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  if (request.method !== "POST") {
+    return json({ error: "method_not_allowed" }, 405);
+  }
   let payload: Record<string, unknown>;
-  try { payload = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  try {
+    payload = await request.json();
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
 
-  const reference = typeof payload.reference === "string" ? payload.reference.trim() : "";
+  const reference = typeof payload.reference === "string"
+    ? payload.reference.trim()
+    : "";
   const amount = Number(payload.amount);
   const rawStatus = normalizeProviderStatus(payload.status);
   const callbackInfo = typeof payload.callback_info === "string"
     ? payload.callback_info
-    : typeof payload.order_id === "string" ? payload.order_id : null;
-  if (!reference || !Number.isSafeInteger(amount) || amount <= 0) return json({ error: "invalid_payload" }, 400);
+    : typeof payload.order_id === "string"
+    ? payload.order_id
+    : null;
+  if (!reference || !Number.isSafeInteger(amount) || amount <= 0) {
+    return json({ error: "invalid_payload" }, 400);
+  }
 
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
-  if (!serviceRoleKey || !supabaseUrl) return json({ error: "feexpay_not_configured" }, 503);
+  if (!serviceRoleKey || !supabaseUrl) {
+    return json({ error: "feexpay_not_configured" }, 503);
+  }
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   let { data: payment, error: paymentError } = await supabase.from("payments")
-    .select("id,order_id,delivery_request_id,user_id,amount,status,transaction_reference,provider")
+    .select(
+      "id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider",
+    )
     .eq("provider", "feexpay")
     .eq("transaction_reference", reference)
     .maybeSingle();
   if (paymentError) return json({ error: "payment_lookup_failed" }, 500);
 
   if (!payment && callbackInfo) {
-    try { payment = await mapUnlinkedAttempt(supabase, callbackInfo); }
-    catch { return json({ error: "payment_lookup_failed" }, 500); }
+    try {
+      payment = await mapUnlinkedAttempt(supabase, callbackInfo);
+    } catch {
+      return json({ error: "payment_lookup_failed" }, 500);
+    }
   }
   if (!payment) return json({ error: "payment_not_found" }, 404);
-  if (payment.transaction_reference !== null && payment.transaction_reference !== reference) return json({ error: "payment_reference_mismatch" }, 409);
-  if (Number(payment.amount) !== amount) return json({ error: "amount_mismatch" }, 409);
+  if (
+    payment.transaction_reference !== null &&
+    payment.transaction_reference !== reference
+  ) return json({ error: "payment_reference_mismatch" }, 409);
+  if (Number(payment.amount) !== amount) {
+    return json({ error: "amount_mismatch" }, 409);
+  }
 
-  const expectedCallback = payment.order_id ?? payment.delivery_request_id;
-  if (!expectedCallback || (callbackInfo && callbackInfo !== expectedCallback)) return json({ error: "order_mismatch" }, 409);
+  const expectedCallback = payment.order_id ?? payment.delivery_request_id ??
+    payment.digital_order_id;
+  if (
+    !expectedCallback || (callbackInfo && callbackInfo !== expectedCallback)
+  ) return json({ error: "order_mismatch" }, 409);
 
   const eventType = rawStatus || "UNKNOWN";
   const eventKey = `feexpay:${reference}:${eventType}`;
-  let { data: webhook, error: webhookError } = await supabase.from("payment_webhooks")
+  let { data: webhook, error: webhookError } = await supabase.from(
+    "payment_webhooks",
+  )
     .insert({
       provider: "feexpay",
       event_type: eventType,
       transaction_reference: reference,
       event_key: eventKey,
       // Keep only fields needed to explain and reconcile the callback.
-      payload: { reference, status: eventType, amount, callback_info: callbackInfo },
+      payload: {
+        reference,
+        status: eventType,
+        amount,
+        callback_info: callbackInfo,
+      },
       processed: false,
     })
     .select("id,processed")
     .single();
 
   if (webhookError?.code === "23505") {
-    const { data: existingWebhook, error: lookupError } = await supabase.from("payment_webhooks")
+    const { data: existingWebhook, error: lookupError } = await supabase.from(
+      "payment_webhooks",
+    )
       .select("id,processed")
       .eq("event_key", eventKey)
       .maybeSingle();
-    if (lookupError || !existingWebhook) return json({ error: "webhook_log_failed" }, 500);
+    if (lookupError || !existingWebhook) {
+      return json({ error: "webhook_log_failed" }, 500);
+    }
     webhook = existingWebhook;
     webhookError = null;
   }
-  if (webhookError || !webhook) return json({ error: "webhook_log_failed" }, 500);
+  if (webhookError || !webhook) {
+    return json({ error: "webhook_log_failed" }, 500);
+  }
 
   if (payment.status === "paid" && payment.delivery_request_id) {
-    const fulfillment = await ensurePaidDeliveryFulfillment(() => supabase.rpc("fulfill_paid_delivery_request", {
-      p_request_id: payment.delivery_request_id,
-      p_payment_id: payment.id,
-    }));
-    if (!fulfillment.ok) return json({ error: "paid_delivery_fulfillment_pending", payment_id: payment.id }, 503);
+    const fulfillment = await ensurePaidDeliveryFulfillment(() =>
+      supabase.rpc("fulfill_paid_delivery_request", {
+        p_request_id: payment.delivery_request_id,
+        p_payment_id: payment.id,
+      })
+    );
+    if (!fulfillment.ok) {
+      return json({
+        error: "paid_delivery_fulfillment_pending",
+        payment_id: payment.id,
+      }, 503);
+    }
   }
 
   if (webhook.processed || payment.status === "paid") {
@@ -182,28 +258,53 @@ Deno.serve(async (request) => {
     return json({ outcome: "duplicate_ignored", payment_id: payment.id });
   }
 
-  const supported = eventType === "PENDING" || isProviderSuccess(eventType) || isProviderFailure(eventType) || isProviderCancellation(eventType);
-  if (!supported) return json({ error: "unsupported_webhook_status", payment_id: payment.id }, 422);
+  const supported = eventType === "PENDING" || isProviderSuccess(eventType) ||
+    isProviderFailure(eventType) || isProviderCancellation(eventType);
+  if (!supported) {
+    return json(
+      { error: "unsupported_webhook_status", payment_id: payment.id },
+      422,
+    );
+  }
 
   // Les nouveaux événements restent vérifiés côté serveur auprès de FeexPay.
   let apiKey: string;
   let baseUrl: string;
   try {
-    apiKey = validateFeexPayApiKey(Deno.env.get("FEEXPAY_ENVIRONMENT"), Deno.env.get("FEEXPAY_API_KEY"));
+    apiKey = validateFeexPayApiKey(
+      Deno.env.get("FEEXPAY_ENVIRONMENT"),
+      Deno.env.get("FEEXPAY_API_KEY"),
+    );
     baseUrl = providerBaseUrl();
   } catch {
     return json({ error: "feexpay_environment_misconfigured" }, 503);
   }
 
-  const providerCheck = await fetchVerifiedProviderStatus(apiKey, baseUrl, reference, Number(payment.amount), expectedCallback);
+  const providerCheck = await fetchVerifiedProviderStatus(
+    apiKey,
+    baseUrl,
+    reference,
+    Number(payment.amount),
+    expectedCallback,
+  );
   if (!providerCheck.valid) {
     const { error } = await supabase.from("payments").update({
       status: "reconciliation_pending",
-      provider_response: { provider: "feexpay", reference, state: "reconciliation_pending", reason: providerCheck.reason },
+      provider_response: {
+        provider: "feexpay",
+        reference,
+        state: "reconciliation_pending",
+        reason: providerCheck.reason,
+      },
       updated_at: new Date().toISOString(),
     }).eq("id", payment.id).neq("status", "paid");
-    if (error) return json({ error: "payment_reconciliation_save_failed" }, 500);
-    return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+    if (error) {
+      return json({ error: "payment_reconciliation_save_failed" }, 500);
+    }
+    return json({
+      outcome: "awaiting_provider_confirmation",
+      payment_id: payment.id,
+    }, 202);
   }
 
   // Lier une référence issue d'un webhook non authentifié uniquement après la
@@ -213,8 +314,11 @@ Deno.serve(async (request) => {
   }
 
   if (isProviderSuccess(providerCheck.status)) {
-    // Le RPC confirme le paiement et appelle le fulfillment L2/L3 dans la même transaction.
-    const { data, error } = await supabase.rpc("confirm_feexpay_payment", {
+    // Le RPC digital délivre l’accès et la comptabilité dans la même transaction.
+    const rpcName = payment.digital_order_id
+      ? "confirm_digital_feexpay_payment"
+      : "confirm_feexpay_payment";
+    const { data, error } = await supabase.rpc(rpcName, {
       p_payment_id: payment.id,
       p_reference: providerCheck.reference,
       p_amount: providerCheck.amount,
@@ -224,20 +328,38 @@ Deno.serve(async (request) => {
     if (error) return json({ error: "payment_confirmation_failed" }, 500);
     const outcome = Array.isArray(data) ? data[0]?.outcome : data?.outcome;
     if (outcome === "duplicate_payment_conflict") {
-      const { error: processedError } = await markWebhookProcessed(supabase, webhook.id);
-      if (processedError) return json({ error: "webhook_processing_update_failed" }, 500);
-      return json({ outcome: "duplicate_payment_conflict", payment_id: payment.id }, 409);
+      const { error: processedError } = await markWebhookProcessed(
+        supabase,
+        webhook.id,
+      );
+      if (processedError) {
+        return json({ error: "webhook_processing_update_failed" }, 500);
+      }
+      return json({
+        outcome: "duplicate_payment_conflict",
+        payment_id: payment.id,
+      }, 409);
     }
-    if (outcome !== "confirmed" && outcome !== "already_confirmed") return json({ error: "payment_confirmation_unconfirmed" }, 202);
-  } else if (isProviderFailure(providerCheck.status) || isProviderCancellation(providerCheck.status)) {
-    const terminalStatus = isProviderCancellation(providerCheck.status) ? "cancelled" : "failed";
+    if (outcome !== "confirmed" && outcome !== "already_confirmed") {
+      return json({ error: "payment_confirmation_unconfirmed" }, 202);
+    }
+  } else if (
+    isProviderFailure(providerCheck.status) ||
+    isProviderCancellation(providerCheck.status)
+  ) {
+    const terminalStatus = isProviderCancellation(providerCheck.status)
+      ? "cancelled"
+      : "failed";
     const { error } = await supabase.from("payments").update({
       status: terminalStatus,
       provider_response: {
-        provider: "feexpay", reference: providerCheck.reference,
-        status: providerCheck.status, amount: providerCheck.amount,
+        provider: "feexpay",
+        reference: providerCheck.reference,
+        status: providerCheck.status,
+        amount: providerCheck.amount,
         callback_info: providerCheck.callbackInfo,
-        provider_status_verified: true, reconciled_by: "feexpay_status_api",
+        provider_status_verified: true,
+        reconciled_by: "feexpay_status_api",
       },
       updated_at: new Date().toISOString(),
     }).eq("id", payment.id).neq("status", "paid");
@@ -246,19 +368,34 @@ Deno.serve(async (request) => {
     const { error } = await supabase.from("payments").update({
       status: "pending",
       provider_response: {
-        provider: "feexpay", reference: providerCheck.reference,
-        status: providerCheck.status, amount: providerCheck.amount,
+        provider: "feexpay",
+        reference: providerCheck.reference,
+        status: providerCheck.status,
+        amount: providerCheck.amount,
         callback_info: providerCheck.callbackInfo,
-        provider_status_verified: true, reconciled_by: "feexpay_status_api",
+        provider_status_verified: true,
+        reconciled_by: "feexpay_status_api",
       },
       updated_at: new Date().toISOString(),
     }).eq("id", payment.id).neq("status", "paid");
     if (error) return json({ error: "payment_status_update_failed" }, 500);
   } else {
-    return json({ outcome: "awaiting_provider_confirmation", payment_id: payment.id }, 202);
+    return json({
+      outcome: "awaiting_provider_confirmation",
+      payment_id: payment.id,
+    }, 202);
   }
 
-  const { error: processedError } = await markWebhookProcessed(supabase, webhook.id);
-  if (processedError) return json({ error: "webhook_processing_update_failed" }, 500);
-  return json({ outcome: "processed", payment_id: payment.id, status: providerCheck.status });
+  const { error: processedError } = await markWebhookProcessed(
+    supabase,
+    webhook.id,
+  );
+  if (processedError) {
+    return json({ error: "webhook_processing_update_failed" }, 500);
+  }
+  return json({
+    outcome: "processed",
+    payment_id: payment.id,
+    status: providerCheck.status,
+  });
 });

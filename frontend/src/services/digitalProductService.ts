@@ -167,6 +167,45 @@ export async function submitDigitalProductForReview(productId: string): Promise<
   return { ok: true };
 }
 
+export type DigitalPurchase = {
+  id: string;
+  customer_id: string;
+  product_id: string;
+  status: "active" | "revoked" | "refunded" | "blocked";
+  granted_at: string;
+  revoked_at?: string | null;
+  digital_order_items?: { product_name: string; subtotal: number; digital_products?: Pick<DigitalProduct, "name" | "cover_image_url" | "file_kind"> | null } | null;
+  digital_product_files?: DigitalFile[];
+};
+
+export async function createDigitalOrder(productId: string): Promise<{ orderId?: string; totalAmount?: number; productName?: string; error?: string }> {
+  const { data, error } = await supabase.rpc("create_digital_order", { p_product_id: productId });
+  const row = (Array.isArray(data) ? data[0] : data) as { order_id?: string; total_amount?: number; product_name?: string } | null;
+  if (error || !row?.order_id) return { error: error?.message ?? "La commande digitale n’a pas pu être créée." };
+  return { orderId: row.order_id, totalAmount: Number(row.total_amount), productName: row.product_name };
+}
+
+export async function createDigitalPayment(orderId: string, network: string): Promise<{ success: boolean; status?: string; paymentId?: string; reference?: string; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("digital-create-payment", { body: { digital_order_id: orderId, network } });
+  if (error) return { success: false, error: error.message };
+  return { success: data?.success === true, status: data?.status, paymentId: data?.payment_id, reference: data?.reference, error: data?.error };
+}
+
+export async function listCustomerDigitalPurchases(): Promise<DigitalPurchase[]> {
+  const { data, error } = await supabase
+    .from("digital_purchases")
+    .select("id,customer_id,product_id,status,granted_at,revoked_at,digital_order_items(product_name,subtotal,digital_products(name,cover_image_url,file_kind)),digital_products!inner(digital_product_files(id,product_id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,created_at))")
+    .order("granted_at", { ascending: false });
+  if (error) { console.error("listCustomerDigitalPurchases:", error.message); return []; }
+  return (data ?? []) as unknown as DigitalPurchase[];
+}
+
+export async function createDigitalDownloadUrl(purchaseId: string, fileId: string): Promise<{ signedUrl?: string; fileName?: string; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("digital-download-url", { body: { purchase_id: purchaseId, file_id: fileId } });
+  if (error || !data?.success) return { error: data?.error ?? error?.message ?? "Le téléchargement n’est pas disponible." };
+  return { signedUrl: data.signed_url, fileName: data.file_name };
+}
+
 export async function sha256File(file: File): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
   return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");

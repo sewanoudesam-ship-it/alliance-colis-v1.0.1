@@ -67,6 +67,16 @@ Le shell applicatif distingue aussi explicitement `customer` et `professional`. 
 
 Les états de fulfillment `served` et les commandes ayant quitté la préparation sont des états protégés. Une RPC vendeur ne peut plus réécrire une ligne servie, expédiée, livrée, terminée, remboursée ou annulée. Les produits ayant une vente finalisée ne peuvent plus être édités, masqués ou supprimés par le vendeur; toute correction exceptionnelle relève d’un workflow administrateur audité.
 
+## Pôle produits digitaux — V1 Fichiers
+
+Le pôle digital V1 est limité aux fichiers téléchargeables, sans cours, licences, bundles, coaching ni communauté. Il est séparé du catalogue physique par un modèle dédié : `digital_products`, `digital_product_files`, `digital_orders` et `digital_download_logs`. Le catalogue physique conserve son stock, sa livraison et son fulfillment; le catalogue digital utilise une délivrance après paiement confirmé.
+
+Les vendeurs créent un produit digital avec nom, catégorie, description, prix, prix promotionnel facultatif, couverture, statut et un à plusieurs fichiers privés. Les fichiers sont stockés dans un bucket privé; aucune URL publique permanente n’est exposée. Le serveur vérifie le propriétaire vendeur, la taille, le MIME autorisé et l’extension avant de créer le livrable.
+
+Le paiement digital réutilise le parcours FeexPay existant mais produit une commande digitale séparée. La délivrance est atomique et idempotente après confirmation serveur. Le client voit ses achats digitaux dans Suivi et obtient une URL signée temporaire. Chaque génération de téléchargement est journalisée. Une commande remboursée ou annulée ne donne plus accès au fichier.
+
+Le design reprend Alliance Colis : cockpit vendeur professionnel, cartes compactes, statut explicite et navigation client séparée. L’expérience digitale ajoute une fiche produit orientée téléchargement, un espace « Mes fichiers » et un état visible « paiement confirmé / téléchargement disponible ».
+
 ## Structure métier
 
 - `frontend/src/AdminApp.tsx` : protection admin et shell global.

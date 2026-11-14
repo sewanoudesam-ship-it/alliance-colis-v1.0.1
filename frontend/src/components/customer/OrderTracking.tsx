@@ -10,6 +10,7 @@ import { brandVisuals } from "../../lib/brandVisuals";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import { createDigitalDownloadUrl, listCustomerDigitalPurchases, type DigitalPurchase } from "../../services/digitalProductService";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
@@ -36,6 +37,9 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [paymentSuccessVisible, setPaymentSuccessVisible] = useState(false);
+  const [digitalPurchases, setDigitalPurchases] = useState<DigitalPurchase[]>([]);
+  const [digitalDownloadBusy, setDigitalDownloadBusy] = useState<string | null>(null);
+  const [digitalDownloadError, setDigitalDownloadError] = useState<string | null>(null);
   const actionBusyRef = useRef(false);
 
   async function openOrder(order: Order) {
@@ -77,10 +81,11 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   useEffect(() => {
     let mounted = true;
     async function loadOrders() {
-      const [data, history] = await Promise.all([listCustomerOrders(userId), listCustomerServiceHistory()]);
+      const [data, history, purchases] = await Promise.all([listCustomerOrders(userId), listCustomerServiceHistory(), listCustomerDigitalPurchases()]);
       if (!mounted) return;
       setOrders(data);
       setServiceHistory(history);
+      setDigitalPurchases(purchases);
       setLoading(false);
       if (!initialOrderId) return;
       const initialOrder = data.find((order) => order.id === initialOrderId)
@@ -90,6 +95,15 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     void loadOrders();
     return () => { mounted = false; };
   }, [userId, initialOrderId]);
+
+  async function downloadDigitalFile(purchase: DigitalPurchase, fileId: string) {
+    const key = `${purchase.id}:${fileId}`;
+    setDigitalDownloadBusy(key); setDigitalDownloadError(null);
+    const result = await createDigitalDownloadUrl(purchase.id, fileId);
+    setDigitalDownloadBusy(null);
+    if (!result.signedUrl) { setDigitalDownloadError(result.error ?? "Le téléchargement n’est pas disponible."); return; }
+    window.open(result.signedUrl, "_blank", "noopener,noreferrer");
+  }
 
   async function refreshSelected() {
     if (!selected) return;
@@ -242,6 +256,11 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     <div>
       <h1 className="ac-page-title">Suivi de vos services</h1>
       <p className="ac-page-subtitle">Retrouvez vos commandes Marketplace et toutes vos courses externes, avec leur statut et leur suivi.</p>
+      {digitalPurchases.length > 0 && <section className="ac-card ac-card--pad ac-mb-16" aria-labelledby="digital-purchases-title">
+        <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}><div><p className="ac-eyebrow">Bibliothèque personnelle</p><h2 id="digital-purchases-title" className="ac-section-title">Mes achats digitaux</h2></div><span className="ac-badge ac-badge--success">Accès sécurisé</span></div>
+        {digitalDownloadError && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{digitalDownloadError}</div>}
+        <div className="ac-list ac-mt-8">{digitalPurchases.map((purchase) => { const files = purchase.digital_product_files?.filter((file) => file.is_current) ?? []; const item = purchase.digital_order_items; return <article className="ac-row" key={purchase.id}><div className="ac-row__main"><span className="ac-row__title">{item?.product_name ?? "Produit digital"}</span><span className="ac-row__meta">Acheté le {formatDateShort(purchase.granted_at)} · {purchase.status === "active" ? "accès actif" : "accès suspendu"}</span></div><div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>{purchase.status === "active" && files.map((file) => { const key = `${purchase.id}:${file.id}`; return <button className="ac-btn ac-btn--primary ac-btn--sm" key={file.id} onClick={() => void downloadDigitalFile(purchase, file.id)} disabled={digitalDownloadBusy === key}>{digitalDownloadBusy === key ? "Préparation…" : `Télécharger ${file.original_file_name}`}</button>; })}</div></article>; })}</div>
+      </section>}
       <div className="ac-card ac-card--pad ac-mb-8"><div className="ac-input-group"><input className="ac-input" placeholder="#EBFD5ACD ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} onClick={() => void handleSearchOrder()}>Rechercher</button></div>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }}>{searchError}</p>}</div>
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
       {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}

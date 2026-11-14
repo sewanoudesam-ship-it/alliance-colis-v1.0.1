@@ -32,6 +32,19 @@
 - [x] Désactiver visuellement les contrôles de fulfillment verrouillés dans l’espace vendeur.
 - [ ] Ajouter un scénario de recette négatif avec tentative de rejouer une ancienne mutation vendeur après livraison.
 
+## Pôle digital V1 — Fichiers téléchargeables
+
+- [ ] Séparer les produits digitaux des produits physiques dans le modèle de données et les écrans.
+- [ ] Permettre au vendeur de créer un fichier digital avec nom, catégorie, description, prix, prix promotionnel facultatif et couverture.
+- [ ] Accepter les fichiers PDF, images, ZIP, MP3 et formats numériques autorisés avec validation serveur de taille, extension et MIME.
+- [ ] Stocker les livrables dans un bucket privé sans URL publique permanente.
+- [ ] Créer une commande digitale distincte après paiement confirmé, sans stock physique ni course de livraison.
+- [ ] Délivrer les fichiers de manière atomique et idempotente uniquement après confirmation serveur du paiement.
+- [ ] Afficher les achats digitaux et les fichiers disponibles dans l’espace client.
+- [ ] Générer des URLs signées temporaires et journaliser chaque téléchargement.
+- [ ] Révoquer l’accès après remboursement ou annulation selon la décision serveur/admin.
+- [ ] Ajouter les contrôles d’administration et les journaux nécessaires à la réconciliation des ventes digitales.
+
 ## Console administrateur professionnelle
 
 - [x] Remplacer les onglets horizontaux par un shell admin responsive avec bouton hamburger, sections dépliables et sous-rubriques : Vue d’ensemble, Opérations, Catalogue, Comptes et conformité, Finance en lecture contrôlée, Support et Paramètres.
