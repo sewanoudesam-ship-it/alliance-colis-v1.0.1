@@ -124,6 +124,8 @@ jobs:
           supabase functions deploy digital-preview-url --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy digital-upload-init --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy digital-upload-finalize --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy digital-create-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy digital-download-url --project-ref "$SUPABASE_PROJECT_REF" --yes
           # FeexPay webhooks authenticate through their own provider-token validation.
           supabase functions deploy feexpay-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
 

@@ -44,5 +44,7 @@ jobs:
           supabase functions deploy feexpay-create-payment --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
           supabase functions deploy feexpay-create-delivery-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy feexpay-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
+          supabase functions deploy digital-create-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy digital-download-url --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy feexpay-create-payout --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy feexpay-payout-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes

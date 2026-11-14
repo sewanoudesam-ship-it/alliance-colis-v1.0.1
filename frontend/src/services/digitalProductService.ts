@@ -194,10 +194,25 @@ export async function createDigitalPayment(orderId: string, network: string): Pr
 export async function listCustomerDigitalPurchases(): Promise<DigitalPurchase[]> {
   const { data, error } = await supabase
     .from("digital_purchases")
-    .select("id,customer_id,product_id,status,granted_at,revoked_at,digital_order_items(product_name,subtotal,digital_products(name,cover_image_url,file_kind)),digital_products!inner(digital_product_files(id,product_id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,created_at))")
+    .select("id,customer_id,product_id,status,granted_at,revoked_at,digital_order_items(product_name,subtotal)")
     .order("granted_at", { ascending: false });
   if (error) { console.error("listCustomerDigitalPurchases:", error.message); return []; }
-  return (data ?? []) as unknown as DigitalPurchase[];
+  const purchases = (data ?? []) as unknown as DigitalPurchase[];
+  const productIds = purchases.map((purchase) => purchase.product_id).filter(Boolean);
+  if (productIds.length === 0) return purchases;
+  const { data: files, error: filesError } = await supabase
+    .from("digital_product_files")
+    .select("id,product_id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,created_at")
+    .in("product_id", productIds)
+    .eq("is_current", true)
+    .limit(100);
+  if (filesError) { console.error("listCustomerDigitalFiles:", filesError.message); return purchases; }
+  const filesByProduct = new Map<string, DigitalFile[]>();
+  for (const file of (files ?? []) as DigitalFile[]) {
+    const list = filesByProduct.get(file.product_id) ?? [];
+    list.push(file); filesByProduct.set(file.product_id, list);
+  }
+  return purchases.map((purchase) => ({ ...purchase, digital_product_files: filesByProduct.get(purchase.product_id) ?? [] }));
 }
 
 export async function createDigitalDownloadUrl(purchaseId: string, fileId: string): Promise<{ signedUrl?: string; fileName?: string; error?: string }> {

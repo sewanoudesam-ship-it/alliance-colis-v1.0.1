@@ -153,7 +153,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
           <div className="ac-product-grid ac-mt-16">
             {digitalProducts.map((product) => <article className="ac-product-card" key={product.id}>
               <div className="ac-product-card__photo">{product.cover_image_url ? <img src={product.cover_image_url} alt={product.name} loading="lazy" decoding="async" /> : <span aria-hidden="true">▧</span>}</div>
-              <div className="ac-product-card__body"><span className="ac-product-card__shop">Fichier numérique vérifié</span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique protégée, disponible après paiement confirmé."}</span><DigitalProductPurchase product={product} /></div>
+              <div className="ac-product-card__body"><span className="ac-product-card__shop">Fichier numérique vérifié</span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique protégée, disponible après paiement confirmé."}</span><DigitalProductPurchase product={product} userId={userId} onRequestAuth={onRequestAuth} /></div>
             </article>)}
           </div>
         </section>

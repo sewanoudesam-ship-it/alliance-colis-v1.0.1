@@ -3,9 +3,9 @@ import { FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentSer
 import { createDigitalOrder, createDigitalPayment, type PublishedDigitalProduct } from "../../services/digitalProductService";
 import { formatFCFA } from "../../utils/format";
 
-type Props = { product: PublishedDigitalProduct; onPurchased?: () => void };
+type Props = { product: PublishedDigitalProduct; userId?: string; onRequestAuth?: () => void; onPurchased?: () => void };
 
-export default function DigitalProductPurchase({ product, onPurchased }: Props) {
+export default function DigitalProductPurchase({ product, userId, onRequestAuth, onPurchased }: Props) {
   const [network, setNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -13,6 +13,7 @@ export default function DigitalProductPurchase({ product, onPurchased }: Props) 
 
   async function purchase() {
     if (busy) return;
+    if (!userId) { onRequestAuth?.(); return; }
     setBusy(true); setError(null); setMessage(null);
     const order = await createDigitalOrder(product.id);
     if (!order.orderId) { setError(order.error ?? "La commande n’a pas pu être préparée."); setBusy(false); return; }
