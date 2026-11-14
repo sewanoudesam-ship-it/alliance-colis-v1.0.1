@@ -116,6 +116,23 @@ export async function updateProduct(productId: string, payload: {
   return { success: true };
 }
 
+export async function updateProductStock(productId: string, expectedStock: number, newStock: number): Promise<{ success: boolean; product?: Product; error?: string }> {
+  if (!Number.isInteger(newStock) || newStock < 0) return { success: false, error: "Le stock doit être un nombre entier positif ou nul." };
+  const { data, error } = await supabase.rpc("seller_update_product_stock", {
+    p_product_id: productId,
+    p_expected_stock: expectedStock,
+    p_new_stock: newStock,
+  });
+  if (error || !data) {
+    const message = error?.message ?? "Stock non confirmé.";
+    if (message.includes("stock_conflict")) return { success: false, error: "Le stock a changé entre-temps. Actualisez puis réessayez." };
+    if (message.includes("stock_below_reserved")) return { success: false, error: "Le stock ne peut pas être inférieur aux quantités déjà réservées." };
+    if (message.includes("product_deleted")) return { success: false, error: "Ce produit est supprimé et ne peut plus être réassorti." };
+    return { success: false, error: "Le réassort n’a pas été confirmé par le serveur." };
+  }
+  return { success: true, product: data as Product };
+}
+
 export async function updateProductStatus(productId: string, status: ProductStatus): Promise<{ success: boolean; error?: string }> {
   const { data: current, error: currentError } = await supabase.from("products").select("status").eq("id", productId).maybeSingle();
   if (currentError || !current) return { success: false, error: currentError?.message ?? "product_not_found" };

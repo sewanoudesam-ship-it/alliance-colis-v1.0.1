@@ -229,6 +229,23 @@ export async function updateShopLocation(
   return { success: true, shop: shop as Shop };
 }
 
+export async function updateShopProfile(shopId: string, payload: { name: string; description: string; phone: string; address: string }): Promise<{ success: boolean; error?: string; shop?: Shop }> {
+  const { data, error } = await supabase.rpc("seller_update_shop_profile", {
+    p_shop_id: shopId,
+    p_name: payload.name.trim(),
+    p_description: payload.description.trim() || null,
+    p_phone: payload.phone.trim() || null,
+    p_address: payload.address.trim() || null,
+  });
+  if (error || !data) {
+    const message = error?.message ?? "Profil boutique non confirmé.";
+    if (message.includes("shop_name_invalid")) return { success: false, error: "Le nom de la boutique doit contenir entre 2 et 160 caractères." };
+    if (message.includes("shop_owner_required")) return { success: false, error: "Vous n’êtes pas autorisé à modifier cette boutique." };
+    return { success: false, error: "Le profil de la boutique n’a pas été enregistré." };
+  }
+  return { success: true, shop: (Array.isArray(data) ? data[0] : data) as Shop };
+}
+
 export async function listDeliveryOriginShops(): Promise<Shop[]> {
   const { data, error } = await supabase
     .from("shops")

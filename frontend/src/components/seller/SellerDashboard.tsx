@@ -13,6 +13,8 @@ import AddProduct from "./AddProduct";
 import EditProduct from "./EditProduct";
 import ShopLocationSettings from "./ShopLocationSettings";
 import ShopPublicLinkSettings from "./ShopPublicLinkSettings";
+import ShopInventorySettings from "./ShopInventorySettings";
+import ShopProfileSettings from "./ShopProfileSettings";
 import DigitalCatalog from "./DigitalCatalog";
 import WalletPanel from "../shared/WalletPanel";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
@@ -237,7 +239,18 @@ export default function SellerDashboard({ userId }: Props) {
             <div><p className="ac-eyebrow">Configuration de la boutique</p><h2 className="ac-section-title">Paramètres vendeur</h2><p className="ac-text-sm">Gérez l’identité et la localisation utilisées pour vos livraisons. Les commandes restent dans leur espace prioritaire.</p></div>
             <span className={`ac-badge ${shop.status === "approved" ? "ac-badge--success" : "ac-badge--warning"}`}>{shop.status === "approved" ? "Boutique active" : "Validation en cours"}</span>
           </div>
+          <div className="ac-card ac-card--pad">
+            <p className="ac-eyebrow">Centre de configuration</p>
+            <div className="ac-grid-2">
+              <div><strong>Identité et visibilité</strong><p className="ac-text-sm">Nom, description et lien public de la boutique.</p></div>
+              <div><strong>Opérations et livraison</strong><p className="ac-text-sm">Localisation de collecte et règles de disponibilité.</p></div>
+              <div><strong>Catalogue et inventaire</strong><p className="ac-text-sm">Réassort, stock réservé et disponibilité des produits physiques.</p></div>
+              <div><strong>Ventes et portefeuille</strong><p className="ac-text-sm">Suivi des commandes, préparations et revenus dans les espaces dédiés.</p></div>
+            </div>
+          </div>
+          <ShopProfileSettings shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Profil de la boutique enregistré."); }} />
           <ShopPublicLinkSettings shopId={shop.id} />
+          <ShopInventorySettings shopId={shop.id} />
           <ShopLocationSettings key={`${shop.shop_lat ?? ""}:${shop.shop_lng ?? ""}`} shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Localisation de la boutique enregistrée."); }} />
         </section>
       )}
