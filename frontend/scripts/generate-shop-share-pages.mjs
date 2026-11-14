@@ -81,7 +81,9 @@ const shops = await loadShops();
 const fallbackImage = `${ORIGIN}/icon-512.png`;
 
 for (const shop of shops) {
-  const canonical = `${ORIGIN}/boutique/${encodeURIComponent(shop.slug)}`;
+  // Les pages sont publiées sous boutique/<slug>/index.html. Le slash final
+  // évite la redirection 308 ajoutée par l’hébergement static pour les liens partagés.
+  const canonical = `${ORIGIN}/boutique/${encodeURIComponent(shop.slug)}/`;
   const title = `${shop.name} — Boutique Alliance Colis`;
   const image = shop.logo_url || shop.banner_url || fallbackImage;
   const description = shop.description || `Découvrez les produits de ${shop.name} sur Alliance Colis.`;

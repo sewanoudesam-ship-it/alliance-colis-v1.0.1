@@ -7,7 +7,7 @@ type Message = { type: "success" | "danger" | "info"; text: string } | null;
 const PUBLIC_ORIGIN = "https://www.alliancecolis.com";
 
 function publicUrl(slug: string | null) {
-  return slug ? `${PUBLIC_ORIGIN}/boutique/${encodeURIComponent(slug)}` : "";
+  return slug ? `${PUBLIC_ORIGIN}/boutique/${encodeURIComponent(slug)}/` : "";
 }
 
 export default function ShopPublicLinkSettings({ shopId }: Props) {
