@@ -27,7 +27,7 @@ export default function PublicShopPage({ slug, userId, onRequestAuth }: Props) {
 
   useEffect(() => {
     if (state.status !== "ready" || !state.data.found || state.data.is_canonical || !state.data.canonical_slug) return;
-    const next = `/boutique/${encodeURIComponent(state.data.canonical_slug)}`;
+    const next = `/boutique/${encodeURIComponent(state.data.canonical_slug)}/`;
     window.history.replaceState({}, "", next);
   }, [state]);
 
