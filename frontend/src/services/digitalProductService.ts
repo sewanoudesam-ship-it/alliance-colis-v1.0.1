@@ -47,7 +47,9 @@ export type DigitalProduct = {
   digital_previews?: DigitalPreview[];
 };
 
-export type PublishedDigitalProduct = Pick<DigitalProduct, "id" | "shop_id" | "name" | "description" | "cover_image_url" | "price" | "promotional_price" | "is_free" | "post_purchase_instructions" | "file_kind" | "created_at">;
+export type PublishedDigitalProduct = Pick<DigitalProduct, "id" | "shop_id" | "name" | "description" | "cover_image_url" | "price" | "promotional_price" | "is_free" | "post_purchase_instructions" | "file_kind" | "created_at"> & {
+  shop?: { name: string; logo_url?: string | null }[] | null;
+};
 
 export type DigitalOrder = {
   id: string;
@@ -64,14 +66,15 @@ export type DigitalOrder = {
 
 export type DigitalOrderResult = { success: true; order: DigitalOrder } | { success: false; error: string; purchaseId?: string };
 
-export async function listPublishedDigitalProducts(search = ""): Promise<PublishedDigitalProduct[]> {
+export async function listPublishedDigitalProducts(search = "", shopId?: string): Promise<PublishedDigitalProduct[]> {
   let query = supabase
     .from("digital_products")
-    .select("id,shop_id,name,description,cover_image_url,price,promotional_price,is_free,post_purchase_instructions,file_kind,created_at")
+    .select("id,shop_id,name,description,cover_image_url,price,promotional_price,is_free,post_purchase_instructions,file_kind,created_at,shop:shops(name,logo_url)")
     .eq("status", "published")
     .order("created_at", { ascending: false })
     .limit(24);
   if (search.trim()) query = query.ilike("name", `%${search.trim().replace(/[%_,]/g, " ")}%`);
+  if (shopId) query = query.eq("shop_id", shopId);
   const { data, error } = await query;
   if (error) {
     console.error("listPublishedDigitalProducts:", error.message);

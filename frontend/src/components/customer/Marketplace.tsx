@@ -67,8 +67,12 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
   }, []);
 
   useEffect(() => {
-    void listPublishedDigitalProducts(search).then(setDigitalProducts);
-  }, [search]);
+    let active = true;
+    void listPublishedDigitalProducts(search, shopId).then((items) => {
+      if (active) setDigitalProducts(items);
+    });
+    return () => { active = false; };
+  }, [search, shopId]);
 
   useEffect(() => {
     const delay = search.trim() ? 350 : 0;
@@ -158,7 +162,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
           <div className="ac-product-grid ac-mt-16">
             {digitalProducts.map((product) => <article className="ac-product-card" key={product.id}>
               <div className="ac-product-card__photo">{product.cover_image_url ? <img src={product.cover_image_url} alt={product.name} loading="lazy" decoding="async" /> : <span aria-hidden="true">▧</span>}</div>
-              <div className="ac-product-card__body"><span className="ac-product-card__shop">Fichier numérique vérifié</span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique disponible immédiatement après paiement."}</span><span className="ac-product-card__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</span><span className="ac-badge ac-badge--neutral ac-mt-8">{product.file_kind.toUpperCase()} · accès immédiat</span><button type="button" className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8" onClick={() => { if (!userId) { onRequestAuth?.(); return; } setDigitalProductToBuy(product); }}>{product.is_free ? "Obtenir gratuitement" : "Acheter maintenant"}</button></div>
+              <div className="ac-product-card__body"><span className="ac-product-card__shop ac-digital-product__shop">{product.shop?.[0]?.logo_url ? <img src={product.shop[0].logo_url} alt="" loading="lazy" decoding="async" /> : <span aria-hidden="true">⌂</span>}<span>{product.shop?.[0]?.name ?? "Boutique"}</span></span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique disponible immédiatement après paiement."}</span><span className="ac-product-card__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</span><span className="ac-badge ac-badge--neutral ac-mt-8">{product.file_kind.toUpperCase()} · accès immédiat</span><button type="button" className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8" onClick={() => { if (!userId) { onRequestAuth?.(); return; } setDigitalProductToBuy(product); }}>{product.is_free ? "Obtenir gratuitement" : "Acheter maintenant"}</button></div>
             </article>)}
           </div>
         </section>
