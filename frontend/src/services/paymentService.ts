@@ -125,6 +125,17 @@ export async function getPaymentForDeliveryRequest(deliveryRequestId: string): P
   return data as Payment | null;
 }
 
+export async function getPaymentForDigitalOrder(digitalOrderId: string): Promise<Payment | null> {
+  const { data, error } = await supabase.from("payments")
+    .select("*")
+    .eq("digital_order_id", digitalOrderId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) { console.error("getPaymentForDigitalOrder:", error.message); return null; }
+  return data as Payment | null;
+}
+
 export async function createFeexPayDeliveryPayment(deliveryRequestId: string, network: FeexPayNetwork): Promise<FeexPayPaymentResult & { deliveryId?: string; fulfillmentPending?: boolean }> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-delivery-payment", { body: { delivery_request_id: deliveryRequestId, network } });
   if (error) {

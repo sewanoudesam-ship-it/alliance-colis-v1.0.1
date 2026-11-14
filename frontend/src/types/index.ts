@@ -263,6 +263,7 @@ export type Payment = {
   id: string;
   order_id: string | null;
   delivery_request_id?: string | null;
+  digital_order_id?: string | null;
   user_id: string;
   provider: PaymentProvider;
   transaction_reference?: string | null;

@@ -23,6 +23,7 @@ type Payment = {
   id: string;
   order_id: string | null;
   delivery_request_id: string | null;
+  digital_order_id: string | null;
   user_id: string;
   amount: number;
   status: string;
@@ -38,7 +39,7 @@ async function markWebhookProcessed(supabase: ReturnType<typeof createClient<any
 
 async function mapUnlinkedAttempt(supabase: ReturnType<typeof createClient<any>>, callbackInfo: string): Promise<Payment | null> {
   const orderQuery = await supabase.from("payments")
-    .select("id,order_id,delivery_request_id,user_id,amount,status,transaction_reference,provider")
+    .select("id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider")
     .eq("provider", "feexpay")
     .eq("order_id", callbackInfo)
     .is("transaction_reference", null)
@@ -50,7 +51,7 @@ async function mapUnlinkedAttempt(supabase: ReturnType<typeof createClient<any>>
 
   if (candidates.length === 0) {
     const deliveryQuery = await supabase.from("payments")
-      .select("id,order_id,delivery_request_id,user_id,amount,status,transaction_reference,provider")
+      .select("id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider")
       .eq("provider", "feexpay")
       .eq("delivery_request_id", callbackInfo)
       .is("transaction_reference", null)
@@ -59,6 +60,19 @@ async function mapUnlinkedAttempt(supabase: ReturnType<typeof createClient<any>>
       .limit(2);
     if (deliveryQuery.error) throw new Error("payment_lookup_failed");
     candidates = deliveryQuery.data ?? [];
+  }
+
+  if (candidates.length === 0) {
+    const digitalQuery = await supabase.from("payments")
+      .select("id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider")
+      .eq("provider", "feexpay")
+      .eq("digital_order_id", callbackInfo)
+      .is("transaction_reference", null)
+      .eq("status", "reconciliation_pending")
+      .order("created_at", { ascending: false })
+      .limit(2);
+    if (digitalQuery.error) throw new Error("payment_lookup_failed");
+    candidates = digitalQuery.data ?? [];
   }
 
   // Never guess which old attempt to attach if the callback is ambiguous.
@@ -125,7 +139,7 @@ Deno.serve(async (request) => {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   let { data: payment, error: paymentError } = await supabase.from("payments")
-    .select("id,order_id,delivery_request_id,user_id,amount,status,transaction_reference,provider")
+    .select("id,order_id,delivery_request_id,digital_order_id,user_id,amount,status,transaction_reference,provider")
     .eq("provider", "feexpay")
     .eq("transaction_reference", reference)
     .maybeSingle();
@@ -139,7 +153,7 @@ Deno.serve(async (request) => {
   if (payment.transaction_reference !== null && payment.transaction_reference !== reference) return json({ error: "payment_reference_mismatch" }, 409);
   if (Number(payment.amount) !== amount) return json({ error: "amount_mismatch" }, 409);
 
-  const expectedCallback = payment.order_id ?? payment.delivery_request_id;
+  const expectedCallback = payment.order_id ?? payment.delivery_request_id ?? payment.digital_order_id;
   if (!expectedCallback || (callbackInfo && callbackInfo !== expectedCallback)) return json({ error: "order_mismatch" }, 409);
 
   const eventType = rawStatus || "UNKNOWN";
@@ -214,7 +228,7 @@ Deno.serve(async (request) => {
 
   if (isProviderSuccess(providerCheck.status)) {
     // Le RPC confirme le paiement et appelle le fulfillment L2/L3 dans la même transaction.
-    const { data, error } = await supabase.rpc("confirm_feexpay_payment", {
+    const { data, error } = await supabase.rpc(payment.digital_order_id ? "confirm_digital_feexpay_payment" : "confirm_feexpay_payment", {
       p_payment_id: payment.id,
       p_reference: providerCheck.reference,
       p_amount: providerCheck.amount,

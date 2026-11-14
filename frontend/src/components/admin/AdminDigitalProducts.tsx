@@ -4,8 +4,8 @@ import { getDigitalPreviewUrl } from "../../services/digitalProductService";
 import { listAdminDigitalProducts, transitionAdminDigitalProduct, type AdminDigitalProduct } from "../../services/adminDigitalService";
 import Toast from "../shared/Toast";
 
-const STATUS_LABELS: Record<AdminDigitalProduct["status"], string> = { draft: "Brouillon", pending_review: "À valider", published: "Publié", rejected: "Refusé", suspended: "Suspendu", archived: "Archivé" };
-const STATUS_BADGES: Record<AdminDigitalProduct["status"], string> = { draft: "ac-badge--neutral", pending_review: "ac-badge--warning", published: "ac-badge--success", rejected: "ac-badge--danger", suspended: "ac-badge--danger", archived: "ac-badge--neutral" };
+const STATUS_LABELS: Record<AdminDigitalProduct["status"], string> = { draft: "Brouillon", pending_review: "À valider", published: "Publié", hidden: "Masqué", rejected: "Refusé", suspended: "Suspendu", archived: "Archivé" };
+const STATUS_BADGES: Record<AdminDigitalProduct["status"], string> = { draft: "ac-badge--neutral", pending_review: "ac-badge--warning", published: "ac-badge--success", hidden: "ac-badge--warning", rejected: "ac-badge--danger", suspended: "ac-badge--danger", archived: "ac-badge--neutral" };
 function fileSize(bytes: number) { return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MiB` : `${Math.ceil(bytes / 1024)} KiB`; }
 function availableActions(status: AdminDigitalProduct["status"]) {
   if (status === "pending_review") return ["published", "rejected"] as const;

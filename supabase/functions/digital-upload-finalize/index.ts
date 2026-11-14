@@ -193,10 +193,14 @@ Deno.serve(async (request) => {
   }
 
   const previewPdf = await PDFDocument.create();
-  const pages = await previewPdf.copyPages(sourcePdf, [0, 1]);
+  const previewPageCount = Math.min(5, sourcePdf.getPageCount());
+  const pages = await previewPdf.copyPages(
+    sourcePdf,
+    Array.from({ length: previewPageCount }, (_, index) => index),
+  );
   pages.forEach((page) => previewPdf.addPage(page));
   const previewBytes = await previewPdf.save();
-  const previewPath = `${productId}/${inserted.id}/preview-pages-1-2.pdf`;
+  const previewPath = `${productId}/${inserted.id}/preview-pages-1-${previewPageCount}.pdf`;
   const { error: previewUploadError } = await service.storage.from(
     PREVIEW_BUCKET,
   ).upload(previewPath, previewBytes, {
@@ -216,7 +220,7 @@ Deno.serve(async (request) => {
       source_file_id: inserted.id,
       storage_bucket: PREVIEW_BUCKET,
       file_path: previewPath,
-      page_count: 2,
+      page_count: previewPageCount,
       mime_type: "application/pdf",
       is_current: true,
     })

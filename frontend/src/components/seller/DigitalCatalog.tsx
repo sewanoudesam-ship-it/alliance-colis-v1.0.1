@@ -26,10 +26,14 @@ const MIME_BY_KIND: Record<DigitalFileKind, string[]> = {
   zip: ["application/zip"],
   document: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
   image: ["image/jpeg", "image/png", "image/webp"],
+  audio: ["audio/mpeg", "audio/wav", "audio/x-wav"],
+  video: ["video/mp4"],
+  text: ["text/plain"],
   archive: ["application/zip"],
   other: [],
 };
-const KIND_LABELS: Record<DigitalFileKind, string> = { pdf: "PDF", epub: "EPUB", zip: "ZIP", document: "Document", image: "Image", archive: "Archive", other: "Autre" };
+const ALL_DIGITAL_MIMES = Object.values(MIME_BY_KIND).flat();
+const KIND_LABELS: Record<DigitalFileKind, string> = { pdf: "PDF", epub: "EPUB", zip: "ZIP", document: "Document", image: "Image", audio: "Audio", video: "Vidéo MP4", text: "Texte", archive: "Archive", other: "Autre" };
 const STATUS_LABELS: Record<DigitalProduct["status"], string> = {
   draft: "Brouillon",
   pending_review: "En validation administrative",
@@ -37,6 +41,7 @@ const STATUS_LABELS: Record<DigitalProduct["status"], string> = {
   rejected: "À corriger",
   suspended: "Suspendu",
   archived: "Archivé",
+  hidden: "Masqué",
 };
 
 function bytesLabel(bytes: number) {
@@ -61,6 +66,9 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
+  const [promotionalPrice, setPromotionalPrice] = useState("");
+  const [isFree, setIsFree] = useState(false);
+  const [instructions, setInstructions] = useState("");
   const [fileKind, setFileKind] = useState<DigitalFileKind>("pdf");
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState>(null);
@@ -117,34 +125,43 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
     setError(null);
     const numericPrice = Number(price);
     if (name.trim().length < 2) return setError("Le titre doit contenir au moins 2 caractères.");
-    if (!Number.isFinite(numericPrice) || numericPrice <= 0) return setError("Saisissez un prix supérieur à zéro.");
+    if (!isFree && (!Number.isFinite(numericPrice) || numericPrice <= 0)) return setError("Saisissez un prix supérieur à zéro, ou activez Gratuit.");
+    const numericPromo = promotionalPrice.trim() ? Number(promotionalPrice) : null;
+    if (numericPromo != null && (!Number.isFinite(numericPromo) || numericPromo < 0 || numericPromo > numericPrice)) return setError("Le prix promotionnel doit être inférieur ou égal au prix normal.");
     setCreating(true);
-    const result = await createDigitalProduct({ shop_id: shopId, owner_id: userId, name: name.trim(), description: description.trim() || undefined, price: numericPrice, file_kind: fileKind });
+    const result = await createDigitalProduct({ shop_id: shopId, owner_id: userId, name: name.trim(), description: description.trim() || undefined, price: isFree ? 0 : numericPrice, promotional_price: isFree ? 0 : numericPromo, is_free: isFree, post_purchase_instructions: instructions.trim() || undefined, file_kind: fileKind });
     setCreating(false);
     if (result.error || !result.product) return setError(result.error ?? "Le brouillon n’a pas pu être créé.");
-    setName(""); setDescription(""); setPrice(""); setSelectedId(result.product.id);
+    setName(""); setDescription(""); setPrice(""); setPromotionalPrice(""); setInstructions(""); setIsFree(false); setSelectedId(result.product.id);
     flash("success", "Brouillon créé. Ajoutez sa couverture et son fichier, puis envoyez-le à validation.");
     await refresh();
   }
 
   async function onFileSelected(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-    if (!file || !selectedProduct) return;
+    if (!files.length || !selectedProduct) return;
     setError(null);
-    const allowed = MIME_BY_KIND[selectedProduct.file_kind];
-    if (file.size <= 0 || file.size > DIGITAL_MAX_FILE_SIZE) return setError(`Le fichier doit peser au maximum ${bytesLabel(DIGITAL_MAX_FILE_SIZE)}.`);
-    if (allowed.length > 0 && !allowed.includes(file.type)) return setError(`Type de fichier invalide pour ${KIND_LABELS[selectedProduct.file_kind]}.`);
+    const allowed = selectedProduct.file_kind === "pdf" ? MIME_BY_KIND.pdf : ALL_DIGITAL_MIMES;
     setUploadingId(selectedProduct.id);
-    const init = await requestDigitalUpload({ product_id: selectedProduct.id, file_name: file.name, mime_type: file.type, file_size_bytes: file.size });
-    if ("error" in init) { setUploadingId(null); return setError(init.error); }
-    const uploadError = await uploadDigitalFile(init.path, init.token, file);
-    if (uploadError) { setUploadingId(null); return setError(uploadError); }
-    const finalize = await finalizeDigitalUpload({ product_id: selectedProduct.id, path: init.path, original_file_name: file.name, mime_type: file.type, declared_size_bytes: file.size, sha256: await sha256File(file) });
-    setUploadingId(null);
-    if (finalize.error) return setError(finalize.error);
-    flash("success", finalize.preview_status === "generated" ? "Fichier reçu et aperçu des pages 1–2 généré." : "Fichier reçu et contrôlé.");
-    await refresh();
+    try {
+      for (const file of files) {
+        if (file.size <= 0 || file.size > DIGITAL_MAX_FILE_SIZE) throw new Error(`${file.name} dépasse la limite de ${bytesLabel(DIGITAL_MAX_FILE_SIZE)}.`);
+        if (allowed.length > 0 && !allowed.includes(file.type)) throw new Error(`Type de fichier invalide pour ${file.name}.`);
+        const init = await requestDigitalUpload({ product_id: selectedProduct.id, file_name: file.name, mime_type: file.type, file_size_bytes: file.size });
+        if ("error" in init) throw new Error(init.error);
+        const uploadError = await uploadDigitalFile(init.path, init.token, file);
+        if (uploadError) throw new Error(uploadError);
+        const finalize = await finalizeDigitalUpload({ product_id: selectedProduct.id, path: init.path, original_file_name: file.name, mime_type: file.type, declared_size_bytes: file.size, sha256: await sha256File(file) });
+        if (finalize.error) throw new Error(finalize.error);
+      }
+      flash("success", `${files.length} fichier${files.length > 1 ? "s" : ""} reçu${files.length > 1 ? "s" : ""}. Aperçu PDF limité aux pages 1 à 5 maximum.`);
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Un fichier n’a pas pu être finalisé.");
+    } finally {
+      setUploadingId(null);
+    }
   }
 
   async function handleCoverUploaded(url: string) {
@@ -180,7 +197,9 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
           <p className="ac-eyebrow">Nouveau contenu</p><h3 className="ac-section-title">Créer une fiche produit</h3>
           <label className="ac-field"><span className="ac-label">Titre</span><input className="ac-input" value={name} onChange={(event) => setName(event.target.value)} required maxLength={180} placeholder="Guide, formation ou document" /></label>
           <label className="ac-field"><span className="ac-label">Description commerciale</span><textarea className="ac-input" rows={4} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} placeholder="Expliquez clairement ce que l’acheteur recevra…" /></label>
-          <div className="ac-input-group ac-field"><label style={{ flex: 1 }}><span className="ac-label">Prix (FCFA)</span><input className="ac-input" type="number" min="1" step="1" value={price} onChange={(event) => setPrice(event.target.value)} required /></label><label style={{ flex: 1 }}><span className="ac-label">Format</span><select className="ac-select" value={fileKind} onChange={(event) => setFileKind(event.target.value as DigitalFileKind)}>{Object.entries(KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
+          <div className="ac-input-group ac-field"><label style={{ flex: 1 }}><span className="ac-label">Prix normal (FCFA)</span><input className="ac-input" type="number" min="0" step="1" value={price} onChange={(event) => setPrice(event.target.value)} required={!isFree} disabled={isFree} /></label><label style={{ flex: 1 }}><span className="ac-label">Prix promotionnel facultatif</span><input className="ac-input" type="number" min="0" step="1" value={promotionalPrice} onChange={(event) => setPromotionalPrice(event.target.value)} disabled={isFree} /></label></div>
+          <div className="ac-input-group ac-field"><label style={{ flex: 1 }}><span className="ac-label">Format principal</span><select className="ac-select" value={fileKind} onChange={(event) => setFileKind(event.target.value as DigitalFileKind)}>{Object.entries(KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="ac-check" style={{ alignSelf: "end", flex: 1 }}><input type="checkbox" checked={isFree} onChange={(event) => setIsFree(event.target.checked)} /><span>Produit gratuit</span></label></div>
+          <label className="ac-field"><span className="ac-label">Instructions après achat</span><textarea className="ac-input" rows={3} value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={2000} placeholder="Expliquez à l’acheteur comment utiliser ou ouvrir les fichiers…" /></label>
           <button className="ac-btn ac-btn--primary" disabled={creating}>{creating ? "Création…" : "Créer le brouillon"}</button>
         </form>
 
@@ -192,7 +211,7 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
               <div><strong>{selectedProduct.name}</strong><p className="ac-text-xs" style={{ margin: "5px 0 0" }}>{KIND_LABELS[selectedProduct.file_kind]} · {formatFCFA(selectedProduct.price)}</p><span className={`ac-badge ${statusClass(selectedProduct.status)}`} style={{ marginTop: 8 }}>{STATUS_LABELS[selectedProduct.status]}</span></div>
             </div>
             <FileUploader bucket="products" userId={userId} label="Image de couverture · JPG, PNG ou WebP · 5 Mo maximum" accept="image/jpeg,image/png,image/webp" currentUrl={selectedProduct.cover_image_url ?? undefined} onUploaded={handleCoverUploaded} />
-            <div className="ac-mt-16"><p className="ac-label">Fichier original · maximum {bytesLabel(DIGITAL_MAX_FILE_SIZE)}</p><input ref={fileInputRef} type="file" hidden accept={MIME_BY_KIND[selectedProduct.file_kind].join(",")} onChange={(event) => void onFileSelected(event)} /><button className="ac-btn ac-btn--outline" disabled={uploadingId === selectedProduct.id} onClick={() => fileInputRef.current?.click()}>{uploadingId === selectedProduct.id ? "Contrôle et génération…" : selectedFile ? "Remplacer le fichier" : "Choisir le fichier"}</button>{selectedFile && <p className="ac-text-xs ac-mt-8">{selectedFile.original_file_name} · {bytesLabel(selectedFile.file_size_bytes)} · empreinte contrôlée</p>}</div>
+            <div className="ac-mt-16"><p className="ac-label">Fichiers livrables · plusieurs fichiers · maximum {bytesLabel(DIGITAL_MAX_FILE_SIZE)}</p><input ref={fileInputRef} type="file" hidden multiple accept={(selectedProduct.file_kind === "pdf" ? MIME_BY_KIND.pdf : ALL_DIGITAL_MIMES).join(",")} onChange={(event) => void onFileSelected(event)} /><button className="ac-btn ac-btn--outline" disabled={uploadingId === selectedProduct.id} onClick={() => fileInputRef.current?.click()}>{uploadingId === selectedProduct.id ? "Contrôle et génération…" : selectedFile ? "Ajouter / remplacer des fichiers" : "Choisir un ou plusieurs fichiers"}</button>{selectedProduct.digital_product_files?.filter((file) => file.is_current).map((file) => <p className="ac-text-xs ac-mt-8" key={file.id}>{file.original_file_name} · {bytesLabel(file.file_size_bytes)} · empreinte contrôlée</p>)}</div>
           </>}
         </div>
       </div>
@@ -201,12 +220,12 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
         <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}><div><p className="ac-eyebrow">Aperçu avant publication</p><h3 className="ac-section-title">Voici comment la fiche sera présentée</h3></div>{selectedProduct.status === "draft" || selectedProduct.status === "rejected" ? <button className="ac-btn ac-btn--primary" disabled={submittingId === selectedProduct.id || !selectedFile} onClick={() => void handleSubmit(selectedProduct)}>{submittingId === selectedProduct.id ? "Envoi aux administrateurs…" : "Soumettre à validation"}</button> : <span className={`ac-badge ${statusClass(selectedProduct.status)}`}>{STATUS_LABELS[selectedProduct.status]}</span>}</div>
         <div className="ac-digital-preview__grid">
           <div className="ac-card ac-digital-preview__product"><div className="ac-digital-preview__cover">{selectedProduct.cover_image_url ? <img src={selectedProduct.cover_image_url} alt="Aperçu de couverture" /> : <span aria-hidden="true">▧</span>}</div><div className="ac-digital-preview__product-body"><strong>{selectedProduct.name}</strong><p className="ac-text-sm">{selectedProduct.description || "Votre description apparaîtra ici."}</p><div className="ac-flex ac-justify-between ac-items-center"><span className="ac-product-card__price">{formatFCFA(selectedProduct.price)}</span><span className="ac-badge ac-badge--neutral">{KIND_LABELS[selectedProduct.file_kind]}</span></div></div></div>
-          <div className="ac-digital-preview__document">{previewLoading && <div className="ac-skeleton" style={{ height: 260 }} />}{!previewLoading && previewUrl && <><p className="ac-label">Aperçu sécurisé des pages 1–2</p><iframe title={`Aperçu de ${selectedProduct.name}`} src={previewUrl} /></>}{!previewLoading && !previewUrl && <div className="ac-empty"><div className="ac-empty__title">Aperçu documentaire indisponible</div><div className="ac-empty__text">La fiche visuelle et la couverture sont prêtes. L’aperçu des pages est généré automatiquement pour les PDF de deux pages ou plus.</div></div>}</div>
+          <div className="ac-digital-preview__document">{previewLoading && <div className="ac-skeleton" style={{ height: 260 }} />}{!previewLoading && previewUrl && <><p className="ac-label">Aperçu sécurisé · pages 1 à 5 maximum</p><iframe title={`Aperçu de ${selectedProduct.name}`} src={previewUrl} /></>}{!previewLoading && !previewUrl && <div className="ac-empty"><div className="ac-empty__title">Aperçu documentaire indisponible</div><div className="ac-empty__text">La fiche visuelle et la couverture sont prêtes. L’aperçu PDF contient les pages 1 à 5 maximum.</div></div>}</div>
         </div>
       </div>}
 
       <div className="ac-card ac-card--pad ac-mt-16"><div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12 }}><div><p className="ac-eyebrow">Vos contenus</p><h3 className="ac-section-title">Catalogue Digital</h3></div><button className="ac-btn ac-btn--ghost" onClick={() => void refresh()} disabled={loading}>↻ Actualiser</button></div>
-        {loading ? <div className="ac-skeleton" style={{ height: 120 }} /> : products.length === 0 ? <div className="ac-empty"><div className="ac-empty__title">Aucun contenu numérique</div><div className="ac-empty__text">Créez votre premier brouillon pour commencer.</div></div> : <div className="ac-list">{products.map((product) => { const file = product.digital_product_files?.find((item) => item.is_current); const preview = product.digital_previews?.find((item) => item.is_current); return <article className={`ac-row ${selectedId === product.id ? "is-selected" : ""}`} key={product.id}><div className="ac-row__main"><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {KIND_LABELS[product.file_kind]} · créé le {formatDateShort(product.created_at)}{file ? ` · ${bytesLabel(file.file_size_bytes)}` : " · fichier absent"}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className={`ac-badge ${statusClass(product.status)}`}>{STATUS_LABELS[product.status]}</span>{preview && <span className="ac-badge ac-badge--brand">Aperçu 2 p.</span>}<button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => setSelectedId(product.id)}>{selectedId === product.id ? "Sélectionné" : "Gérer"}</button></div></article>; })}</div>}
+        {loading ? <div className="ac-skeleton" style={{ height: 120 }} /> : products.length === 0 ? <div className="ac-empty"><div className="ac-empty__title">Aucun contenu numérique</div><div className="ac-empty__text">Créez votre premier brouillon pour commencer.</div></div> : <div className="ac-list">{products.map((product) => { const file = product.digital_product_files?.find((item) => item.is_current); const preview = product.digital_previews?.find((item) => item.is_current); return <article className={`ac-row ${selectedId === product.id ? "is-selected" : ""}`} key={product.id}><div className="ac-row__main"><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {KIND_LABELS[product.file_kind]} · créé le {formatDateShort(product.created_at)}{file ? ` · ${bytesLabel(file.file_size_bytes)}` : " · fichier absent"}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className={`ac-badge ${statusClass(product.status)}`}>{STATUS_LABELS[product.status]}</span>{preview && <span className="ac-badge ac-badge--brand">Aperçu 5 p. max</span>}<button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => setSelectedId(product.id)}>{selectedId === product.id ? "Sélectionné" : "Gérer"}</button></div></article>; })}</div>}
       </div>
     </section>
   );

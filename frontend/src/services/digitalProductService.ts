@@ -3,8 +3,8 @@ import { supabase } from "../lib/supabase";
 export const DIGITAL_FILE_BUCKET = "digital-files";
 export const DIGITAL_MAX_FILE_SIZE = 50 * 1024 * 1024;
 
-export type DigitalProductStatus = "draft" | "pending_review" | "published" | "rejected" | "suspended" | "archived";
-export type DigitalFileKind = "pdf" | "epub" | "zip" | "document" | "image" | "archive" | "other";
+export type DigitalProductStatus = "draft" | "pending_review" | "published" | "hidden" | "rejected" | "suspended" | "archived";
+export type DigitalFileKind = "pdf" | "epub" | "zip" | "document" | "image" | "audio" | "video" | "text" | "archive" | "other";
 export type DigitalPreview = {
   id: string;
   product_id: string;
@@ -24,6 +24,7 @@ export type DigitalFile = {
   file_size_bytes: number;
   sha256?: string | null;
   is_current: boolean;
+  sort_order?: number;
   created_at: string;
 };
 export type DigitalProduct = {
@@ -35,6 +36,9 @@ export type DigitalProduct = {
   cover_image_url?: string | null;
   category_id?: string | null;
   price: number;
+  promotional_price?: number | null;
+  is_free: boolean;
+  post_purchase_instructions?: string | null;
   file_kind: DigitalFileKind;
   status: DigitalProductStatus;
   created_at: string;
@@ -43,12 +47,27 @@ export type DigitalProduct = {
   digital_previews?: DigitalPreview[];
 };
 
-export type PublishedDigitalProduct = Pick<DigitalProduct, "id" | "shop_id" | "name" | "description" | "cover_image_url" | "price" | "file_kind" | "created_at">;
+export type PublishedDigitalProduct = Pick<DigitalProduct, "id" | "shop_id" | "name" | "description" | "cover_image_url" | "price" | "promotional_price" | "is_free" | "post_purchase_instructions" | "file_kind" | "created_at">;
+
+export type DigitalOrder = {
+  id: string;
+  customer_id: string;
+  status: "pending_payment" | "payment_processing" | "paid" | "delivered" | "completed" | "payment_failed" | "cancelled" | "refunded" | "disputed" | "blocked";
+  subtotal: number;
+  total_amount: number;
+  payment_id?: string | null;
+  paid_at?: string | null;
+  delivered_at?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+};
+
+export type DigitalOrderResult = { success: true; order: DigitalOrder } | { success: false; error: string; purchaseId?: string };
 
 export async function listPublishedDigitalProducts(search = ""): Promise<PublishedDigitalProduct[]> {
   let query = supabase
     .from("digital_products")
-    .select("id,shop_id,name,description,cover_image_url,price,file_kind,created_at")
+    .select("id,shop_id,name,description,cover_image_url,price,promotional_price,is_free,post_purchase_instructions,file_kind,created_at")
     .eq("status", "published")
     .order("created_at", { ascending: false })
     .limit(24);
@@ -61,10 +80,37 @@ export async function listPublishedDigitalProducts(search = ""): Promise<Publish
   return (data ?? []) as PublishedDigitalProduct[];
 }
 
+export async function createDigitalOrder(productId: string, phone: string): Promise<DigitalOrderResult> {
+  const { data, error } = await supabase.functions.invoke("digital-create-order", { body: { product_id: productId, phone } });
+  if (error || !data?.success || !data.order?.id) {
+    return { success: false, error: data?.error ?? error?.message ?? "La commande digitale n’a pas pu être créée.", purchaseId: data?.purchase_id };
+  }
+  return { success: true, order: data.order as DigitalOrder };
+}
+
+export async function createFeexPayDigitalPayment(orderId: string, network: string): Promise<{ success: boolean; paymentId?: string; reference?: string; status?: string; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("feexpay-create-digital-payment", { body: { digital_order_id: orderId, network } });
+  if (error) return { success: false, status: data?.status, paymentId: data?.payment_id, reference: data?.reference, error: data?.error ?? "Le paiement digital n’a pas pu être préparé." };
+  return { success: data?.success === true, paymentId: data?.payment_id, reference: data?.reference, status: data?.status, error: data?.error };
+}
+
+export async function getDigitalOrderStatus(orderId: string): Promise<{ order: DigitalOrder | null; payment: { id: string; status: string; transaction_reference?: string | null } | null }> {
+  const { data: order, error: orderError } = await supabase.from("digital_orders").select("id,customer_id,status,subtotal,total_amount,payment_id,paid_at,delivered_at,completed_at,created_at").eq("id", orderId).maybeSingle();
+  if (orderError || !order) return { order: null, payment: null };
+  const { data: payment } = await supabase.from("payments").select("id,status,transaction_reference").eq("digital_order_id", orderId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  return { order: order as DigitalOrder, payment: payment as { id: string; status: string; transaction_reference?: string | null } | null };
+}
+
+export async function getDigitalDownloadUrl(productId: string): Promise<{ files?: Array<{ file_id: string; file_name: string; mime_type: string; size_bytes: number; signed_url: string; expires_in_seconds: number }>; error?: string }> {
+  const { data, error } = await supabase.functions.invoke("digital-download", { body: { product_id: productId } });
+  if (error || !data?.success || !Array.isArray(data.files)) return { error: data?.error ?? error?.message ?? "Le téléchargement sécurisé n’est pas disponible." };
+  return { files: data.files };
+}
+
 export async function listDigitalProducts(shopId: string): Promise<DigitalProduct[]> {
   const { data, error } = await supabase
     .from("digital_products")
-    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,file_kind,status,created_at,updated_at,digital_product_files(id,product_id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,created_at),digital_previews(id,product_id,source_file_id,file_path,page_count,mime_type,is_current,created_at)")
+    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,promotional_price,is_free,post_purchase_instructions,file_kind,status,created_at,updated_at,digital_product_files(id,product_id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,sort_order,created_at),digital_previews(id,product_id,source_file_id,file_path,page_count,mime_type,is_current,created_at)")
     .eq("shop_id", shopId)
     .order("created_at", { ascending: false });
   if (error) {
@@ -80,13 +126,16 @@ export async function createDigitalProduct(payload: {
   name: string;
   description?: string;
   price: number;
+  promotional_price?: number | null;
+  is_free?: boolean;
+  post_purchase_instructions?: string;
   file_kind: DigitalFileKind;
   category_id?: string | null;
 }): Promise<{ product?: DigitalProduct; error?: string }> {
   const { data, error } = await supabase
     .from("digital_products")
     .insert({ ...payload, status: "draft" })
-    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,file_kind,status,created_at,updated_at")
+    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,promotional_price,is_free,post_purchase_instructions,file_kind,status,created_at,updated_at")
     .single();
   if (error || !data) {
     console.error("createDigitalProduct:", error?.message);

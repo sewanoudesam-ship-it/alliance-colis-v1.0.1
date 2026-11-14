@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Payment, PaymentStatus } from "../../types";
-import { getPaymentById, getPaymentForDeliveryRequest, getPaymentForOrder } from "../../services/paymentService";
+import { getPaymentById, getPaymentForDeliveryRequest, getPaymentForDigitalOrder, getPaymentForOrder } from "../../services/paymentService";
 import { supabase } from "../../lib/supabase";
 import { formatFCFA } from "../../utils/format";
 
 type Props = {
   orderId?: string;
+  digitalOrderId?: string;
   deliveryRequestId?: string;
   paymentId?: string;
   amount: number;
@@ -32,6 +33,7 @@ function pollingDelay(elapsedMs: number): number {
 
 export default function PaymentStatusAnimation({
   orderId,
+  digitalOrderId,
   deliveryRequestId,
   paymentId,
   amount,
@@ -54,6 +56,8 @@ export default function PaymentStatusAnimation({
     try {
       current = paymentId
         ? await getPaymentById(paymentId)
+        : digitalOrderId
+          ? await getPaymentForDigitalOrder(digitalOrderId)
         : orderId
           ? await getPaymentForOrder(orderId)
           : deliveryRequestId
@@ -75,23 +79,27 @@ export default function PaymentStatusAnimation({
     });
     if (countAttempt) setAttempt((value) => value + 1);
     return current?.status;
-  }, [deliveryRequestId, orderId, paymentId]);
+  }, [deliveryRequestId, digitalOrderId, orderId, paymentId]);
 
   const status = payment?.status ?? (isPaymentStatus(initialStatus) ? initialStatus : undefined);
   const databaseTerminal = payment != null && TERMINAL_STATUSES.has(payment.status);
 
   useEffect(() => {
     pollingStartedAt.current = Date.now();
-    if (!paymentId && !orderId && !deliveryRequestId) return;
+    if (!paymentId && !orderId && !digitalOrderId && !deliveryRequestId) return;
 
     let active = true;
     const filter = paymentId
       ? `id=eq.${paymentId}`
+      : digitalOrderId
+        ? `digital_order_id=eq.${digitalOrderId}`
       : orderId
         ? `order_id=eq.${orderId}`
         : `delivery_request_id=eq.${deliveryRequestId}`;
     const scope = paymentId
       ? `payment-${paymentId}`
+      : digitalOrderId
+        ? `digital-order-${digitalOrderId}`
       : orderId
         ? `order-${orderId}`
         : `delivery-${deliveryRequestId}`;
@@ -126,7 +134,7 @@ export default function PaymentStatusAnimation({
       readSequence.current += 1;
       void supabase.removeChannel(channel);
     };
-  }, [deliveryRequestId, loadLatestPayment, orderId, paymentId]);
+  }, [deliveryRequestId, digitalOrderId, loadLatestPayment, orderId, paymentId]);
 
   useEffect(() => {
     if (databaseTerminal) return;
@@ -151,7 +159,7 @@ export default function PaymentStatusAnimation({
     };
   }, [databaseTerminal, loadLatestPayment, status]);
 
-  const confirmedFromDatabase = payment?.status === "paid";
+  const confirmedFromDatabase = payment?.status === "paid" || (!paymentId && initialStatus === "paid");
   const isFailure = FAILURE_STATUSES.has(status as PaymentStatus);
   const phase = confirmedFromDatabase ? "success" : isFailure ? "failure" : "pending";
   const title = phase === "success" ? "Bravo !" : phase === "failure" ? "Paiement refusé" : "Validation en cours";

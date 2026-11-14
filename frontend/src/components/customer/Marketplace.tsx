@@ -8,6 +8,7 @@ import ProductDetails from "./ProductDetails";
 import { listActiveCategories } from "../../services/categoryService";
 import type { ProductCategory } from "../../types";
 import { listPublishedDigitalProducts, type PublishedDigitalProduct } from "../../services/digitalProductService";
+import DigitalPurchaseFlow from "./DigitalPurchaseFlow";
 
 type Props = { userId?: string; onAddedToCart?: (cartCount?: number) => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
@@ -26,6 +27,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
   const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [categoryLoadError, setCategoryLoadError] = useState<string | null>(null);
   const [digitalProducts, setDigitalProducts] = useState<PublishedDigitalProduct[]>([]);
+  const [digitalProductToBuy, setDigitalProductToBuy] = useState<PublishedDigitalProduct | null>(null);
   const requestId = useRef(0);
 
   const load = useCallback(async (query: string, offset: number, append: boolean) => {
@@ -110,6 +112,10 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
     />;
   }
 
+  if (digitalProductToBuy) {
+    return <DigitalPurchaseFlow product={digitalProductToBuy} onClose={() => setDigitalProductToBuy(null)} />;
+  }
+
   return (
     <div>
       <div className="ac-marketplace-heading">
@@ -152,7 +158,7 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
           <div className="ac-product-grid ac-mt-16">
             {digitalProducts.map((product) => <article className="ac-product-card" key={product.id}>
               <div className="ac-product-card__photo">{product.cover_image_url ? <img src={product.cover_image_url} alt={product.name} loading="lazy" decoding="async" /> : <span aria-hidden="true">▧</span>}</div>
-              <div className="ac-product-card__body"><span className="ac-product-card__shop">Fichier numérique vérifié</span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique disponible prochainement."}</span><span className="ac-product-card__price">{formatFCFA(product.price)}</span><span className="ac-badge ac-badge--neutral ac-mt-8">{product.file_kind.toUpperCase()} · bientôt disponible</span></div>
+              <div className="ac-product-card__body"><span className="ac-product-card__shop">Fichier numérique vérifié</span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique disponible immédiatement après paiement."}</span><span className="ac-product-card__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</span><span className="ac-badge ac-badge--neutral ac-mt-8">{product.file_kind.toUpperCase()} · accès immédiat</span><button type="button" className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8" onClick={() => { if (!userId) { onRequestAuth?.(); return; } setDigitalProductToBuy(product); }}>{product.is_free ? "Obtenir gratuitement" : "Acheter maintenant"}</button></div>
             </article>)}
           </div>
         </section>
