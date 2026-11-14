@@ -59,7 +59,11 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
     setBusy(false);
     if (!payment.success && ["failed", "cancelled"].includes(payment.status ?? "")) setError(payment.error ?? "Le paiement n’a pas abouti.");
     else if (payment.status === "paid") setNotice("Paiement confirmé. Votre fichier est maintenant disponible.");
-    else setNotice(payment.error ?? "Validez la demande Mobile Money sur votre téléphone. La confirmation sera vérifiée côté serveur.");
+    else setNotice(payment.status === "reconciliation_pending"
+      ? "Votre demande de paiement est enregistrée. Alliance Colis vérifie automatiquement la confirmation FeexPay; retrouvez le statut et le téléchargement dans Suivi."
+      : payment.status === "pending" || payment.status === "processing"
+        ? "Validez la demande Mobile Money sur votre téléphone. Alliance Colis mettra automatiquement à jour votre achat dans Suivi."
+        : payment.error ?? "La demande de paiement est en cours de vérification. Consultez Suivi pour connaître son statut.");
     setStep("result");
   }
 

@@ -12,10 +12,13 @@ Deno.serve(async (request) => {
   const service = createClient(url, key);
   const { data: auth, error: authError } = await service.auth.getUser(token);
   if (authError || !auth.user) return reply({ error: "unauthorized" }, 401);
-  let body: { product_id?: unknown };
+  let body: { product_id?: unknown; purchase_id?: unknown };
   try { body = await request.json(); } catch { return reply({ error: "invalid_json" }, 400); }
   if (!isUuid(body.product_id)) return reply({ error: "product_id_required" }, 422);
-  const { data: purchase, error: purchaseError } = await service.from("digital_purchases").select("id,customer_id,product_id,status").eq("customer_id", auth.user.id).eq("product_id", body.product_id).eq("status", "active").order("granted_at", { ascending: false }).limit(1).maybeSingle();
+  const purchaseQuery = service.from("digital_purchases").select("id,customer_id,product_id,status").eq("customer_id", auth.user.id).eq("product_id", body.product_id).eq("status", "active");
+  const { data: purchase, error: purchaseError } = await (isUuid(body.purchase_id)
+    ? purchaseQuery.eq("id", body.purchase_id).maybeSingle()
+    : purchaseQuery.order("granted_at", { ascending: false }).limit(1).maybeSingle());
   if (purchaseError) return reply({ error: "purchase_lookup_failed" }, 500);
   if (!purchase) return reply({ error: "digital_purchase_required" }, 403);
   const { data: purchaseFiles, error: fileError } = await service.from("digital_purchase_files").select("id,file_id,file_path,original_file_name,mime_type,file_size_bytes").eq("purchase_id", purchase.id).order("created_at", { ascending: true }).limit(50);

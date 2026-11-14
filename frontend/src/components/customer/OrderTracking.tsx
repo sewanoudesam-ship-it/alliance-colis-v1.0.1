@@ -10,6 +10,7 @@ import { brandVisuals } from "../../lib/brandVisuals";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import DigitalPurchaseHistory from "./DigitalPurchaseHistory";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
@@ -241,7 +242,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   return (
     <div>
       <h1 className="ac-page-title">Suivi de vos services</h1>
-      <p className="ac-page-subtitle">Retrouvez vos commandes Marketplace et toutes vos courses externes, avec leur statut et leur suivi.</p>
+      <p className="ac-page-subtitle">Retrouvez vos commandes Marketplace, vos achats Digital et toutes vos courses externes, avec leur statut et leur suivi.</p>
+      <DigitalPurchaseHistory userId={userId} />
       <div className="ac-card ac-card--pad ac-mb-8"><div className="ac-input-group"><input className="ac-input" placeholder="#EBFD5ACD ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} onClick={() => void handleSearchOrder()}>Rechercher</button></div>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }}>{searchError}</p>}</div>
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
       {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
