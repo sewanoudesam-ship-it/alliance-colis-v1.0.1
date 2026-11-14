@@ -691,3 +691,27 @@ Le client confirme officiellement la mise en production de la plateforme Allianc
 La surveillance post-lancement doit porter prioritairement sur les statuts Payin/Payout, les webhooks FeexPay, les crédits différés à 10 minutes et 24 heures, les notifications email et in-app, le dispatch dans un rayon maximal de 10 km, la précision GPS inférieure à 1 km et les erreurs RLS/RPC. Toute anomalie financière ou divergence de solde doit entraîner une suspension contrôlée du flux concerné, sans modification manuelle non tracée.
 
 **Décision : GO-LIVE opérationnel contrôlé confirmé par le client.**
+
+
+---
+## 15. Aperçus de partage personnalisés par boutique — 14 novembre 2026
+
+### 15.1 Incident constaté
+
+Le partage d’un lien public tel que `/boutique/houndevi-shop` dans WhatsApp affichait le logo, le titre et la description génériques d’Alliance Colis. La page boutique était rendue côté navigateur par la SPA, alors que WhatsApp lit uniquement le HTML initial et ses balises Open Graph/Twitter.
+
+### 15.2 Correction déployée
+
+- Une RPC publique contrôlée `get_public_shop_share_metadata()` expose uniquement les métadonnées non sensibles des boutiques ayant le statut `approved` et un lien public courant : slug, nom, description, logo et bannière.
+- Le pipeline de build génère automatiquement une page HTML de partage pour **chaque boutique approuvée**, avec son propre `title`, `description`, `og:title`, `og:description`, `og:url`, `og:image`, canonical et métadonnées Twitter.
+- Le rendu applicatif normal est conservé après l’ouverture du lien ; la correction ne modifie ni les droits d’accès, ni le catalogue, ni les données privées.
+- Une boutique nouvellement approuvée est intégrée à ses métadonnées de partage lors de la prochaine publication frontend.
+
+### 15.3 Preuves et état
+
+- Migration Supabase appliquée : `public_shop_share_metadata`.
+- La RPC retourne actuellement les boutiques approuvées `houndevi-shop` et `vision-dafrique01` avec leurs logos propres.
+- Build frontend validé avec génération de la page `/boutique/houndevi-shop/`.
+- Commit de généralisation : `fbdfcab` (`fix(seo): generate previews for every approved shop`).
+
+**État :** correction versionnée et backend appliqué ; propagation du build frontend à contrôler sur le domaine public avant de considérer la porte de partage comme totalement fermée.
