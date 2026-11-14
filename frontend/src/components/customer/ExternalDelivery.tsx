@@ -608,6 +608,13 @@ export default function ExternalDelivery() {
           </label>
         </div>
         <label className="ac-field ac-mt-8">
+          <span className="ac-label">Moyen de paiement</span>
+          <select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>
+            {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
+          </select>
+          <small className="ac-help">Choisissez l’opérateur Mobile Money correspondant au numéro qui sera débité.</small>
+        </label>
+        <label className="ac-field ac-mt-8">
           <span className="ac-label">Instructions (facultatif)</span>
           <textarea className="ac-input" rows={3} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" disabled={busy} />
         </label>

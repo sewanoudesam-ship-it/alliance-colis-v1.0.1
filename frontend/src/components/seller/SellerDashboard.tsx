@@ -133,10 +133,16 @@ export default function SellerDashboard({ userId }: Props) {
     }
     setBusyId(product.id);
     const nextStatus = product.status === "approved" ? "hidden" : "approved";
-    const ok = await updateProductStatus(product.id, nextStatus);
+    const result = await updateProductStatus(product.id, nextStatus);
     setBusyId(null);
-    if (!ok) {
-      flashError(`Échec de la mise à jour de "${product.name}". Réessayez.`);
+    if (!result.success) {
+      flashError(result.error?.includes("product_status_conflict")
+        ? "Le produit a changé entre-temps. Actualisez la liste puis réessayez."
+        : result.error?.includes("product_transition_not_allowed")
+          ? "Cette action n’est pas disponible pour le statut actuel du produit."
+          : result.error?.includes("product_has_finalized_sales")
+            ? "Ce produit ne peut plus être masqué ou supprimé après une vente finalisée."
+            : "Échec de la mise à jour du produit. Vérifiez votre session puis réessayez.");
       return;
     }
     flashSuccess(`"${product.name}" ${nextStatus === "approved" ? "visible" : "masqué"}.`);
@@ -280,14 +286,16 @@ export default function SellerDashboard({ userId }: Props) {
                     </div>
                     <div className="ac-flex ac-gap-8">
                       {p.status !== "deleted" && <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => setEditingProduct(p)}>Modifier</button>}
-                      {p.status === "pending" ? (
+                      {p.status === "deleted" ? (
+                        <span className="ac-badge ac-badge--neutral">Supprimé</span>
+                      ) : p.status === "pending" ? (
                         <span className="ac-badge ac-badge--warning">En validation administrative</span>
                       ) : (
                         <button className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === p.id} onClick={() => handleToggleProduct(p)}>
                           {p.status === "approved" ? "Masquer" : p.status === "rejected" ? "Corriger et soumettre" : "Soumettre à validation"}
                         </button>
                       )}
-                      <button className="ac-btn ac-btn--ghost" disabled={busyId === p.id} onClick={() => handleDeleteProduct(p)}>🗑️</button>
+                      {p.status !== "deleted" && <button className="ac-btn ac-btn--ghost" aria-label={`Supprimer ${p.name}`} disabled={busyId === p.id} onClick={() => handleDeleteProduct(p)}>🗑️</button>}
                     </div>
                   </div>
                 ))}

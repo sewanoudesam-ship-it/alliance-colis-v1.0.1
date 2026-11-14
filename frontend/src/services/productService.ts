@@ -116,19 +116,21 @@ export async function updateProduct(productId: string, payload: {
   return { success: true };
 }
 
-export async function updateProductStatus(productId: string, status: ProductStatus): Promise<boolean> {
+export async function updateProductStatus(productId: string, status: ProductStatus): Promise<{ success: boolean; error?: string }> {
   const { data: current, error: currentError } = await supabase.from("products").select("status").eq("id", productId).maybeSingle();
-  if (currentError || !current) return false;
+  if (currentError || !current) return { success: false, error: currentError?.message ?? "product_not_found" };
   const { data, error } = await supabase.rpc("seller_transition_product_status", {
     p_product_id: productId,
     p_expected_status: current.status,
     p_new_status: status,
   });
-  return !error && Boolean(data);
+  if (error || !data) return { success: false, error: error?.message ?? "product_transition_not_confirmed" };
+  return { success: true };
 }
 
 export async function deleteProduct(productId: string): Promise<boolean> {
-  return updateProductStatus(productId, "deleted");
+  const result = await updateProductStatus(productId, "deleted");
+  return result.success;
 }
 
 /** Admin : produits en attente de validation avant apparition sur le marketplace. */
@@ -157,7 +159,8 @@ export async function approveProduct(productId: string): Promise<boolean> {
 
 /** Vendeur : envoie un brouillon ou un produit rejeté dans la file de validation admin. */
 export async function submitProductForReview(productId: string): Promise<boolean> {
-  return updateProductStatus(productId, "pending");
+  const result = await updateProductStatus(productId, "pending");
+  return result.success;
 }
 
 export async function rejectProduct(productId: string, reason: string): Promise<{ success: boolean; emailSent?: boolean; error?: string }> {
