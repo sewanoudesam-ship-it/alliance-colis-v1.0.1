@@ -6,8 +6,16 @@ type PushSubscriptionJson = PushSubscriptionJSON & {
 
 export const CANONICAL_APP_ORIGIN = "https://alliancecolis.com";
 
-export function isCanonicalPushOrigin(): boolean {
-  return typeof window !== "undefined" && window.location.origin === CANONICAL_APP_ORIGIN;
+const OFFICIAL_PUSH_HOSTS = new Set([
+  "alliancecolis.com",
+  "www.alliancecolis.com",
+  "app.alliancecolis.com",
+]);
+
+export function isOfficialPushOrigin(): boolean {
+  return typeof window !== "undefined"
+    && window.location.protocol === "https:"
+    && OFFICIAL_PUSH_HOSTS.has(window.location.hostname);
 }
 
 function decodeBase64Url(value: string): ArrayBuffer {
@@ -25,7 +33,7 @@ export function isWebPushSupported(): boolean {
 
 export async function enableWebPush(userId: string): Promise<void> {
   if (!isWebPushSupported()) throw new Error("Les notifications natives ne sont pas disponibles sur ce navigateur.");
-  if (!isCanonicalPushOrigin()) {
+  if (!isOfficialPushOrigin()) {
     throw new Error(`Ouvrez ${CANONICAL_APP_ORIGIN} pour réactiver les notifications sur le domaine officiel.`);
   }
 

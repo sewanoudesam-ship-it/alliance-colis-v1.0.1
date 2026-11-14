@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../../services/notificationService";
 import type { AppNotification } from "../../services/notificationService";
 import { supabase } from "../../lib/supabase";
-import { CANONICAL_APP_ORIGIN, enableWebPush, isCanonicalPushOrigin, isWebPushSupported } from "../../services/webPushService";
+import { CANONICAL_APP_ORIGIN, enableWebPush, isOfficialPushOrigin, isWebPushSupported } from "../../services/webPushService";
 
 type Props = { userId: string };
 
@@ -16,7 +16,7 @@ export default function NotificationBell({ userId }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pushState, setPushState] = useState<"idle" | "enabling" | "enabled">("idle");
-  const canonicalPushOrigin = isCanonicalPushOrigin();
+  const officialPushOrigin = isOfficialPushOrigin();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -93,7 +93,7 @@ export default function NotificationBell({ userId }: Props) {
           <header><div><span className="ac-home__eyebrow">Alliance Colis</span><h2>Notifications</h2></div><button onClick={() => setOpen(false)} aria-label="Fermer">×</button></header>
           {error && <p className="ac-notification__error">{error}</p>}
           {isWebPushSupported() && pushState !== "enabled" && (
-            canonicalPushOrigin ? (
+            officialPushOrigin ? (
               <>
                 <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleEnablePush()}>
                   {pushState === "enabling" ? "Réactivation…" : "Réactiver les notifications sur ce téléphone"}
@@ -102,7 +102,7 @@ export default function NotificationBell({ userId }: Props) {
               </>
             ) : (
               <a className="ac-notification__read-all" href={`${CANONICAL_APP_ORIGIN}/?notifications=1`}>
-                Réactiver sur alliancecolis.com
+                Ouvrir le domaine officiel Alliance Colis
               </a>
             )
           )}
