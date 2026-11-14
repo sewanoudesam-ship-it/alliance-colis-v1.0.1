@@ -59,6 +59,21 @@ export async function listMarketplaceProducts(search?: string, shopId?: string, 
   };
 }
 
+/** Vitrine publique : récupère toutes les pages de produits physiques approuvés et disponibles. */
+export async function listAllAvailableMarketplaceProducts(): Promise<Product[]> {
+  const products: Product[] = [];
+  let offset = 0;
+  let hasMore = true;
+  while (hasMore && offset < 2000) {
+    const page = await listMarketplaceProducts(undefined, undefined, offset);
+    products.push(...page.products);
+    hasMore = page.hasMore;
+    offset = page.nextOffset;
+    if (page.products.length === 0 && !page.hasMore) break;
+  }
+  return products;
+}
+
 export async function listShopProducts(shopId: string): Promise<Product[]> {
   const { data, error } = await supabase
     .from("products")

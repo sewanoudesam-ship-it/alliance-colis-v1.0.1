@@ -1,4 +1,5 @@
 import { Suspense, type ComponentType } from "react";
+import PublicProductShowcase from "./PublicProductShowcase";
 
 type PublicLandingProps = {
   onRequestAuth: () => void;
@@ -60,6 +61,8 @@ export default function PublicLanding({ onRequestAuth, onExploreMarketplace }: P
         <section className="ac-public-metrics" aria-label="Alliance Colis en bref">
           {METRICS.map((metric) => <div key={metric.value}><strong>{metric.value}</strong><span>{metric.label}</span></div>)}
         </section>
+
+        <PublicProductShowcase onRequestAuth={onRequestAuth} onExploreMarketplace={onExploreMarketplace} />
 
         <section className="ac-public-landing__section" id="solution" aria-labelledby="solution-title">
           <div className="ac-public-section-intro"><span className="ac-public-kicker">Une expérience pensée pour vous</span><h2 id="solution-title">Tout ce qu’il faut pour livrer <em>avec confiance.</em></h2></div>
