@@ -58,6 +58,7 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
   const [products, setProducts] = useState<DigitalProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [showCreateForm, setShowCreateForm] = useState(false);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -132,7 +133,7 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
     const result = await createDigitalProduct({ shop_id: shopId, owner_id: userId, name: name.trim(), description: description.trim() || undefined, price: isFree ? 0 : numericPrice, promotional_price: isFree ? 0 : numericPromo, is_free: isFree, post_purchase_instructions: instructions.trim() || undefined, file_kind: fileKind });
     setCreating(false);
     if (result.error || !result.product) return setError(result.error ?? "Le brouillon n’a pas pu être créé.");
-    setName(""); setDescription(""); setPrice(""); setPromotionalPrice(""); setInstructions(""); setIsFree(false); setSelectedId(result.product.id);
+    setName(""); setDescription(""); setPrice(""); setPromotionalPrice(""); setInstructions(""); setIsFree(false); setSelectedId(result.product.id); setShowCreateForm(false);
     flash("success", "Brouillon créé. Ajoutez sa couverture et son fichier, puis envoyez-le à validation.");
     await refresh();
   }
@@ -188,12 +189,17 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
       <Toast toast={toast} />
       <div className="ac-card ac-card--pad ac-seller-settings__intro">
         <div><p className="ac-eyebrow">Catalogue numérique · vitrine vendeur</p><h2 id="digital-catalog-title" className="ac-section-title">Présentez vos fichiers comme une vraie boutique</h2><p className="ac-text-sm">Créez une fiche claire, ajoutez une couverture et contrôlez l’aperçu avant de soumettre le contenu. Un administrateur valide ensuite la publication sur Alliance Colis.</p></div>
-        <span className="ac-badge ac-badge--brand">Validation administrative</span>
+        <div className="ac-flex ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+          <span className="ac-badge ac-badge--brand">Validation administrative</span>
+          <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => setShowCreateForm((current) => !current)} aria-expanded={showCreateForm} aria-controls="digital-create-product-form">
+            {showCreateForm ? "Fermer" : "+ Ajouter un produit"}
+          </button>
+        </div>
       </div>
       {error && <div className="ac-alert ac-alert--danger" role="alert">{error}</div>}
 
-      <div className="ac-grid-2 ac-digital-workspace">
-        <form className="ac-card ac-card--pad ac-digital-form" onSubmit={(event) => void createDraft(event)}>
+      {showCreateForm && <div className="ac-grid-2 ac-digital-workspace">
+        <form id="digital-create-product-form" className="ac-card ac-card--pad ac-digital-form" onSubmit={(event) => void createDraft(event)}>
           <p className="ac-eyebrow">Nouveau contenu</p><h3 className="ac-section-title">Créer une fiche produit</h3>
           <label className="ac-field"><span className="ac-label">Titre</span><input className="ac-input" value={name} onChange={(event) => setName(event.target.value)} required maxLength={180} placeholder="Guide, formation ou document" /></label>
           <label className="ac-field"><span className="ac-label">Description commerciale</span><textarea className="ac-input" rows={4} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} placeholder="Expliquez clairement ce que l’acheteur recevra…" /></label>
@@ -214,7 +220,7 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
             <div className="ac-mt-16"><p className="ac-label">Fichiers livrables · plusieurs fichiers · maximum {bytesLabel(DIGITAL_MAX_FILE_SIZE)}</p><input ref={fileInputRef} type="file" hidden multiple accept={(selectedProduct.file_kind === "pdf" ? MIME_BY_KIND.pdf : ALL_DIGITAL_MIMES).join(",")} onChange={(event) => void onFileSelected(event)} /><button className="ac-btn ac-btn--outline" disabled={uploadingId === selectedProduct.id} onClick={() => fileInputRef.current?.click()}>{uploadingId === selectedProduct.id ? "Contrôle et génération…" : selectedFile ? "Ajouter / remplacer des fichiers" : "Choisir un ou plusieurs fichiers"}</button>{selectedProduct.digital_product_files?.filter((file) => file.is_current).map((file) => <p className="ac-text-xs ac-mt-8" key={file.id}>{file.original_file_name} · {bytesLabel(file.file_size_bytes)} · empreinte contrôlée</p>)}</div>
           </>}
         </div>
-      </div>
+      </div>}
 
       {selectedProduct && <div className="ac-card ac-card--pad ac-mt-16 ac-digital-preview">
         <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}><div><p className="ac-eyebrow">Aperçu avant publication</p><h3 className="ac-section-title">Voici comment la fiche sera présentée</h3></div>{selectedProduct.status === "draft" || selectedProduct.status === "rejected" ? <button className="ac-btn ac-btn--primary" disabled={submittingId === selectedProduct.id || !selectedFile} onClick={() => void handleSubmit(selectedProduct)}>{submittingId === selectedProduct.id ? "Envoi aux administrateurs…" : "Soumettre à validation"}</button> : <span className={`ac-badge ${statusClass(selectedProduct.status)}`}>{STATUS_LABELS[selectedProduct.status]}</span>}</div>
