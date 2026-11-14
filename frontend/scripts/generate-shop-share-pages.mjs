@@ -36,6 +36,33 @@ function normalizeShop(value) {
 }
 
 async function loadShops() {
+  const supabaseUrl = process.env.VITE_SUPABASE_URL;
+  const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY;
+  if (supabaseUrl && supabaseAnonKey) {
+    try {
+      const response = await fetch(`${supabaseUrl}/rest/v1/rpc/get_public_shop_share_metadata`, {
+        method: "POST",
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      });
+      if (response.ok) {
+        const shops = (await response.json()).map(normalizeShop).filter(Boolean);
+        if (shops.length) {
+          console.log(`Public shop share metadata loaded: ${shops.length} approved shop(s)`);
+          return shops;
+        }
+      } else {
+        console.warn(`Public shop share metadata RPC returned HTTP ${response.status}`);
+      }
+    } catch (error) {
+      console.warn("Impossible de charger les métadonnées publiques des boutiques:", error.message);
+    }
+  }
+
   const configured = process.env.SHOP_SHARE_METADATA_JSON;
   if (configured) {
     try {
