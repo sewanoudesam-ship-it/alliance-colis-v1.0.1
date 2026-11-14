@@ -200,7 +200,8 @@ Deno.serve(async (request) => {
   );
   pages.forEach((page) => previewPdf.addPage(page));
   const previewBytes = await previewPdf.save();
-  const previewPath = `${productId}/${inserted.id}/preview-pages-1-${previewPageCount}.pdf`;
+  const previewPath =
+    `${productId}/${inserted.id}/preview-pages-1-${previewPageCount}.pdf`;
   const { error: previewUploadError } = await service.storage.from(
     PREVIEW_BUCKET,
   ).upload(previewPath, previewBytes, {
