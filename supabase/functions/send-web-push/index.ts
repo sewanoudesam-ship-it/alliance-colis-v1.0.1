@@ -1,4 +1,4 @@
-import webpush from "npm:web-push";
+import webpush from "npm:web-push@3.6.7";
 import { corsHeaders, serviceClient } from "./_shared/supabaseAdmin.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
