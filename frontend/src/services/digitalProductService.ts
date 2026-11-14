@@ -125,39 +125,25 @@ export async function getDigitalDownloadUrl(productId: string, purchaseId?: stri
   return { files: data.files };
 }
 
-export async function listDigitalPurchaseHistory(userId: string): Promise<DigitalPurchaseHistoryItem[]> {
-  const { data: orders, error: ordersError } = await supabase
-    .from("digital_orders")
-    .select("id,status,total_amount,payment_id,paid_at,created_at,digital_order_items(id,product_id,product_name)")
-    .eq("customer_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (ordersError || !orders?.length) return [];
-
-  const orderIds = orders.map((order) => order.id);
-  const [{ data: payments }, { data: purchases }] = await Promise.all([
-    supabase.from("payments").select("id,digital_order_id,status,transaction_reference").in("digital_order_id", orderIds).order("created_at", { ascending: false }).limit(100),
-    supabase.from("digital_purchases").select("id,order_item_id,product_id,status").eq("customer_id", userId).in("product_id", orders.flatMap((order) => (order.digital_order_items ?? []).map((item) => item.product_id))).limit(100),
-  ]);
-  const paymentByOrder = new Map((payments ?? []).map((payment) => [payment.digital_order_id, payment]));
-  const purchaseByItem = new Map((purchases ?? []).map((purchase) => [purchase.order_item_id, purchase]));
-  return orders.flatMap((order) => (order.digital_order_items ?? []).map((item) => {
-    const payment = paymentByOrder.get(order.id);
-    const purchase = purchaseByItem.get(item.id);
-    return {
-      order_id: order.id,
-      order_status: order.status as DigitalOrder["status"],
-      order_amount: Number(order.total_amount),
-      order_created_at: order.created_at,
-      paid_at: order.paid_at,
-      purchase_id: purchase?.id ?? null,
-      purchase_status: purchase?.status ?? null,
-      product_id: item.product_id,
-      product_name: item.product_name,
-      payment_id: payment?.id ?? order.payment_id ?? null,
-      payment_status: payment?.status ?? null,
-      transaction_reference: payment?.transaction_reference ?? null,
-    };
+export async function listDigitalPurchaseHistory(): Promise<DigitalPurchaseHistoryItem[]> {
+  const { data, error } = await supabase.rpc("list_my_digital_purchase_history");
+  if (error) {
+    console.error("listDigitalPurchaseHistory:", error.message);
+    return [];
+  }
+  return (data ?? []).map((item) => ({
+    order_id: item.order_id,
+    order_status: item.order_status as DigitalOrder["status"],
+    order_amount: Number(item.order_amount),
+    order_created_at: item.order_created_at,
+    paid_at: item.paid_at,
+    purchase_id: item.purchase_id,
+    purchase_status: item.purchase_status,
+    product_id: item.product_id,
+    product_name: item.product_name,
+    payment_id: item.payment_id,
+    payment_status: item.payment_status,
+    transaction_reference: item.transaction_reference,
   }));
 }
 

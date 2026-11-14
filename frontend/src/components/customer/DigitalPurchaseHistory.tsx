@@ -37,10 +37,10 @@ export default function DigitalPurchaseHistory({ userId }: Props) {
   const [downloadErrors, setDownloadErrors] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
-    const history = await listDigitalPurchaseHistory(userId);
+    const history = await listDigitalPurchaseHistory();
     setItems(history);
     setLoading(false);
-  }, [userId]);
+  }, []);
 
   useEffect(() => {
     let active = true;
