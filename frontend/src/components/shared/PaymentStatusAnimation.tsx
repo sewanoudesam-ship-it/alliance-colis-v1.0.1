@@ -159,7 +159,7 @@ export default function PaymentStatusAnimation({
     };
   }, [databaseTerminal, loadLatestPayment, status]);
 
-  const confirmedFromDatabase = payment?.status === "paid" || (!paymentId && initialStatus === "paid");
+  const confirmedFromDatabase = payment?.status === "paid" || (!payment && initialStatus === "paid");
   const isFailure = FAILURE_STATUSES.has(status as PaymentStatus);
   const phase = confirmedFromDatabase ? "success" : isFailure ? "failure" : "pending";
   const title = phase === "success" ? "Bravo !" : phase === "failure" ? "Paiement refusé" : "Validation en cours";
