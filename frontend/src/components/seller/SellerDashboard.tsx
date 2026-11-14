@@ -20,8 +20,8 @@ import WalletPanel from "../shared/WalletPanel";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 
 type Props = { userId: string };
-type Tab = "products" | "digital" | "orders" | "wallet" | "settings";
-const SELLER_TABS = new Set<Tab>(["products", "digital", "orders", "wallet", "settings"]);
+type Tab = "products" | "digital" | "orders" | "wallet" | "inventory" | "settings";
+const SELLER_TABS = new Set<Tab>(["products", "digital", "orders", "wallet", "inventory", "settings"]);
 function readSellerTab(): Tab {
   const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
   return value && SELLER_TABS.has(value) ? value : "orders";
@@ -204,9 +204,9 @@ export default function SellerDashboard({ userId }: Props) {
 
   return (
     <div className="ac-professional-dashboard ac-professional-dashboard--seller">
-      <h1 className="ac-page-title">{shop.name}</h1>
+      <h1 className="ac-page-title">Espace boutiquier · {shop.name}</h1>
       <p className="ac-page-subtitle ac-flex ac-items-center ac-gap-8">
-        Statut boutique :{" "}
+        Administration de la boutique · statut :{" "}
         <span className={`ac-badge ${shop.status === "approved" ? "ac-badge--success" : shop.status === "suspended" ? "ac-badge--danger" : "ac-badge--warning"}`}>
           {shop.status === "approved" ? "Validée" : shop.status === "suspended" ? "Suspendue" : "En attente de validation"}
         </span>
@@ -224,19 +224,34 @@ export default function SellerDashboard({ userId }: Props) {
           {orders.length > 0 && <span className="ac-seller-nav__count">{orders.length}</span>}
         </button>
         <div className="ac-seller-nav__secondary">
-          <button className={`ac-seller-nav__item ${tab === "products" ? "is-active" : ""}`} onClick={() => selectTab("products")}><span aria-hidden="true">◈</span> Produits</button>
-          <button className={`ac-seller-nav__item ${tab === "digital" ? "is-active" : ""}`} onClick={() => selectTab("digital")}><span aria-hidden="true">▧</span> Digital</button>
-          <button className={`ac-seller-nav__item ${tab === "wallet" ? "is-active" : ""}`} onClick={() => selectTab("wallet")}><span aria-hidden="true">◌</span> Portefeuille</button>
-          <button className={`ac-seller-nav__item ${tab === "settings" ? "is-active" : ""}`} onClick={() => selectTab("settings")}><span aria-hidden="true">⚙</span> Paramètres</button>
+          <button className={`ac-seller-nav__item ${tab === "products" ? "is-active" : ""}`} onClick={() => selectTab("products")}><span aria-hidden="true">◈</span> Catalogue</button>
+          <button className={`ac-seller-nav__item ${tab === "digital" ? "is-active" : ""}`} onClick={() => selectTab("digital")}><span aria-hidden="true">▧</span> Catalogue digital</button>
+          <button className={`ac-seller-nav__item ${tab === "inventory" ? "is-active" : ""}`} onClick={() => selectTab("inventory")}><span aria-hidden="true">▥</span> Stock &amp; inventaire</button>
+          <button className={`ac-seller-nav__item ${tab === "wallet" ? "is-active" : ""}`} onClick={() => selectTab("wallet")}><span aria-hidden="true">◌</span> Finances</button>
+          <button className={`ac-seller-nav__item ${tab === "settings" ? "is-active" : ""}`} onClick={() => selectTab("settings")}><span aria-hidden="true">⚙</span> Configuration</button>
         </div>
       </nav>
 
       {tab === "digital" && <DigitalCatalog shopId={shop.id} userId={userId} />}
 
+      {tab === "inventory" && (
+        <section className="ac-seller-settings" aria-labelledby="seller-inventory-workspace-title">
+          <div className="ac-card ac-card--pad ac-seller-settings__intro">
+            <div>
+              <p className="ac-eyebrow">Opérations · gestion des stocks</p>
+              <h2 id="seller-inventory-workspace-title" className="ac-section-title">Stock &amp; inventaire</h2>
+              <p className="ac-text-sm">Pilotez les quantités disponibles, les réservations et les réassorts de votre catalogue physique.</p>
+            </div>
+            <span className="ac-badge ac-badge--info">Centre opérationnel</span>
+          </div>
+          <ShopInventorySettings shopId={shop.id} />
+        </section>
+      )}
+
       {tab === "settings" && (
         <section className="ac-seller-settings">
           <div className="ac-card ac-card--pad ac-seller-settings__intro">
-            <div><p className="ac-eyebrow">Configuration de la boutique</p><h2 className="ac-section-title">Paramètres vendeur</h2><p className="ac-text-sm">Gérez l’identité et la localisation utilisées pour vos livraisons. Les commandes restent dans leur espace prioritaire.</p></div>
+            <div><p className="ac-eyebrow">Administration · boutique</p><h2 className="ac-section-title">Configuration de la boutique</h2><p className="ac-text-sm">Gérez l’identité, la visibilité, le lien public et la localisation opérationnelle de votre boutique.</p></div>
             <span className={`ac-badge ${shop.status === "approved" ? "ac-badge--success" : "ac-badge--warning"}`}>{shop.status === "approved" ? "Boutique active" : "Validation en cours"}</span>
           </div>
           <div className="ac-card ac-card--pad">
@@ -244,13 +259,12 @@ export default function SellerDashboard({ userId }: Props) {
             <div className="ac-grid-2">
               <div><strong>Identité et visibilité</strong><p className="ac-text-sm">Nom, description et lien public de la boutique.</p></div>
               <div><strong>Opérations et livraison</strong><p className="ac-text-sm">Localisation de collecte et règles de disponibilité.</p></div>
-              <div><strong>Catalogue et inventaire</strong><p className="ac-text-sm">Réassort, stock réservé et disponibilité des produits physiques.</p></div>
+              <div><strong>Stock &amp; inventaire</strong><p className="ac-text-sm">Accédez à la section dédiée pour piloter le réassort, le stock réservé et la disponibilité.</p></div>
               <div><strong>Ventes et portefeuille</strong><p className="ac-text-sm">Suivi des commandes, préparations et revenus dans les espaces dédiés.</p></div>
             </div>
           </div>
           <ShopProfileSettings shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Profil de la boutique enregistré."); }} />
           <ShopPublicLinkSettings shopId={shop.id} />
-          <ShopInventorySettings shopId={shop.id} />
           <ShopLocationSettings key={`${shop.shop_lat ?? ""}:${shop.shop_lng ?? ""}`} shop={shop} onSaved={(updatedShop) => { setShop(updatedShop); flashSuccess("Localisation de la boutique enregistrée."); }} />
         </section>
       )}
