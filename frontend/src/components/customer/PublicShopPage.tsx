@@ -57,7 +57,7 @@ export default function PublicShopPage({ slug, userId, onRequestAuth }: Props) {
     <div className="ac-app ac-customer-app">
       <header className="ac-header ac-header--public">
         <div className="ac-header__bar">
-          <a className="ac-header__brand" href="/" aria-label="Retour à Alliance Colis"><img src={logo} alt="Alliance Colis" width={28} height={28} /><span>Alliance Colis</span></a>
+          <a className="ac-header__brand" href="/" aria-label={`Retour à la boutique ${shop.name}`}><img src={shop.logo_url || logo} alt={shop.logo_url ? shop.name : "Alliance Colis"} width={28} height={28} /><span>{shop.logo_url ? shop.name : "Alliance Colis"}</span></a>
           {!userId && <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={onRequestAuth}>Se connecter</button>}
         </div>
         <div className="ac-diamond-strip" />
