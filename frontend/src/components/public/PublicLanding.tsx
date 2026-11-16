@@ -89,10 +89,11 @@ export default function PublicLanding({ onRequestAuth, onExploreMarketplace }: P
 type PublicMarketplaceViewProps = {
   onRequestAuth: () => void;
   onBack: () => void;
-  Marketplace: ComponentType<{ onRequestAuth: () => void }>;
+  shopId?: string;
+  Marketplace: ComponentType<{ onRequestAuth: () => void; shopId?: string }>;
 };
 
-export function PublicMarketplaceView({ onRequestAuth, onBack, Marketplace }: PublicMarketplaceViewProps) {
+export function PublicMarketplaceView({ onRequestAuth, onBack, shopId, Marketplace }: PublicMarketplaceViewProps) {
   return <div className="ac-app ac-public-marketplace ac-customer-app">
     <header className="ac-header ac-header--public">
       <div className="ac-header__bar">
@@ -104,7 +105,7 @@ export function PublicMarketplaceView({ onRequestAuth, onBack, Marketplace }: Pu
     </header>
     <main className="ac-main">
       <Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la Marketplace…</div>}>
-        <Marketplace onRequestAuth={onRequestAuth} />
+        <Marketplace onRequestAuth={onRequestAuth} shopId={shopId} />
       </Suspense>
     </main>
   </div>;

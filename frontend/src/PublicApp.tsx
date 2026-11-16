@@ -196,7 +196,7 @@ export default function PublicApp() {
   // restauration évite de laisser l’écran vide sans exposer de données privées.
   if (initializing || !user) {
     if (showAuth) return <AuthGate />;
-    if (tab === "market") return <PublicMarketplaceView onRequestAuth={() => setShowAuth(true)} onBack={() => navigateWithParams({ workspace: undefined, tab: undefined, section: undefined, q: undefined, shop_id: undefined }, "replace")} Marketplace={Marketplace} />;
+    if (tab === "market") return <PublicMarketplaceView shopId={marketShopId} onRequestAuth={() => setShowAuth(true)} onBack={() => navigateWithParams({ workspace: undefined, tab: undefined, section: undefined, q: undefined, shop_id: undefined }, "replace")} Marketplace={Marketplace} />;
     return <PublicLanding onRequestAuth={() => setShowAuth(true)} onExploreMarketplace={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined })} />;
   }
 
