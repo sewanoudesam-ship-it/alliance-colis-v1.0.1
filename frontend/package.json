@@ -7,12 +7,20 @@
     "dev": "vite",
     "build": "node scripts/write-deployment-marker.mjs && tsc -b && vite build && node scripts/generate-shop-share-pages.mjs && node scripts/inject-pwa-precache.mjs",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cap:client:add": "npm run build && node scripts/select-capacitor-config.mjs client && cap add android",
+    "cap:client:sync": "npm run build && node scripts/select-capacitor-config.mjs client && cap sync android",
+    "cap:client:build": "node scripts/select-capacitor-config.mjs client && cap build android",
+    "cap:pro:add": "npm run build && node scripts/select-capacitor-config.mjs pro && cap add android",
+    "cap:pro:sync": "npm run build && node scripts/select-capacitor-config.mjs pro && cap sync android",
+    "cap:pro:build": "node scripts/select-capacitor-config.mjs pro && cap build android"
   },
   "engines": {
     "node": ">=24 <25"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.2",
+    "@capacitor/core": "^8.6.2",
     "@supabase/supabase-js": "^2.105.3",
     "@zxing/browser": "^0.2.1",
     "mapbox-gl": "^3.34.2",
@@ -21,6 +29,7 @@
     "react-dom": "^19.2.5"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.2",
     "@eslint/js": "^10.0.1",
     "@types/geojson": "^7946.0.16",
     "@types/mapbox-gl": "^3.4.1",
