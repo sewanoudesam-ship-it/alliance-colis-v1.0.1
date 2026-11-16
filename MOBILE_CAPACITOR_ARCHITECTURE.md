@@ -21,7 +21,7 @@ Il ne faut jamais utiliser un même dossier `android/` pour les deux application
 - `frontend/capacitor.pro.config.ts`
 - `frontend/scripts/select-capacitor-config.mjs`
 
-Le script sélectionne temporairement la configuration Capacitor standard attendue par la CLI. La configuration active et `capacitor.config.ts` sont ignorées par Git afin d’éviter qu’une cible écrase l’autre dans le dépôt.
+Le script sélectionne temporairement la configuration Capacitor standard attendue par la CLI. La configuration active et `capacitor.config.ts` sont ignorées par Git afin d’éviter qu’une cible écrase l’autre dans le dépôt. Les deux projets natifs générés sont désormais versionnés séparément dans `android-client` et `android-pro`.
 
 ## Commandes prévues
 
@@ -39,16 +39,27 @@ npm run cap:pro:build
 
 Chaque commande sélectionne sa configuration avant d’appeler Capacitor. Les commandes `add` ne doivent être exécutées qu’une seule fois par cible.
 
+## Validation sandbox effectuée
+
+- Node.js `v24.22.3` ;
+- Capacitor `8.6.2` ;
+- JDK `21.0.13` avec `javac` ;
+- Android SDK Platform 35/36, platform-tools et build-tools ;
+- projet Client généré avec `com.alliancecolis.client` ;
+- projet Professionnelle généré avec `com.alliancecolis.pro` ;
+- APK Client debug compilée ; SHA-256 : `296bf4378c0b584a5c21c29e4bfb70104ed154a31f6451afcb6402ab6fc5794f` ;
+- APK Professionnelle debug compilée ; SHA-256 : `089b5ae06a0819cd74fcef9d5224da69dd694bb32ad6c042620308febba96685`.
+
+Les APK sont des builds debug non signées pour publication et n’ont pas été publiées sur Google Play.
+
 ## Phase suivante obligatoire
 
 La présente préparation ne déclare pas les APK terminées. Avant génération debug :
 
-1. installer et vérifier Android SDK/ADB ;
-2. générer séparément les deux projets Android ;
-3. ajouter le routage applicatif Client/Professionnelle ;
-4. intégrer les permissions natives GPS et notifications ;
-5. compiler séparément les deux APK debug ;
-6. installer les deux APK sur Android et prouver leur coexistence ;
-7. seulement ensuite préparer les signatures release.
+1. ajouter le routage applicatif Client/Professionnelle ;
+2. intégrer les permissions natives GPS et notifications ;
+3. installer les deux APK sur un appareil Android et prouver leur coexistence ;
+4. tester le partage de session Supabase entre les deux applications ;
+5. seulement ensuite préparer les signatures release.
 
 Aucune clé `service_role` et aucun secret Supabase privé ne doivent entrer dans les bundles Android.
