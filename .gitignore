@@ -7,7 +7,15 @@ frontend/.env
 frontend/.env.local
 frontend/capacitor.config.ts
 frontend/capacitor.config.active.ts
-frontend/android-client/
-frontend/android-pro/
+frontend/android-client/.gradle/
+frontend/android-client/build/
+frontend/android-client/app/build/
+frontend/android-client/local.properties
+frontend/android-client/capacitor-cordova-android-plugins/build/
+frontend/android-pro/.gradle/
+frontend/android-pro/build/
+frontend/android-pro/app/build/
+frontend/android-pro/local.properties
+frontend/android-pro/capacitor-cordova-android-plugins/build/
 supabase/functions/.env
 supabase/.temp/
