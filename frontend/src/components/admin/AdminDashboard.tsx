@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getKycSignedUrl, listKycCases, reviewAdminKyc, type AdminKycItem } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
-import { listProfiles } from "../../services/profileService";
+import { listAdminUsers, listProfiles } from "../../services/profileService";
 import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
 import { assignDeliveryCourier, autoDispatchDelivery, listAdminCourierAssignmentOptions, listAllActiveDeliveries, listLogisticsQueue, type AdminCourierAssignmentOption } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
@@ -18,7 +18,7 @@ import AdminSupport from "./AdminSupport";
 import AdminReferrals from "./AdminReferrals";
 import AdminDigitalProducts from "./AdminDigitalProducts";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
-import type { Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
+import type { AdminUser, Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
@@ -34,6 +34,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [shops, setShops] = useState<Shop[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [confirmedOrderPayments, setConfirmedOrderPayments] = useState<AdminConfirmedOrderPayment[] | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
@@ -54,6 +55,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [incidentNoteId, setIncidentNoteId] = useState<string | null>(null);
   const [incidentNote, setIncidentNote] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
 
   useEffect(() => subscribeToNavigation(() => {
     setSelectedOrderId(new URLSearchParams(window.location.search).get("order_id"));
@@ -83,7 +85,7 @@ export default function AdminDashboard({ tab }: Props) {
         if (tab === "kyc") setKyc(await listKycCases("under_review"));
         if (tab === "shops") setShops(await listShops());
         if (tab === "products") setProducts(await listPendingProducts());
-        if (tab === "users") setProfiles(await listProfiles());
+        if (tab === "users") setAdminUsers(await listAdminUsers());
         if (tab === "deliveries") {
           const [activeDeliveries, eligibleCouriers] = await Promise.all([listAllActiveDeliveries(), listAdminCourierAssignmentOptions()]);
           setDeliveries(activeDeliveries);
@@ -288,6 +290,7 @@ export default function AdminDashboard({ tab }: Props) {
           {kyc.map((doc) => (
               <div key={`case-${doc.id}`} className="ac-card ac-card--pad">
               <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span></div></div>
+              <p className="ac-text-sm ac-mb-8"><strong>{doc.applicant?.full_name ?? "Demandeur non identifié"}</strong> · {doc.applicant?.phone ?? "Téléphone non renseigné"} · {doc.applicant?.email ?? "Email non renseigné"}</p>
               <p className="ac-text-sm ac-mb-8">{`${doc.documents?.length ?? 0} pièce(s)`} · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
               <div className="ac-flex ac-gap-8 ac-flex-wrap">{(doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
               {rejectingId === doc.id ? (
@@ -341,14 +344,13 @@ export default function AdminDashboard({ tab }: Props) {
 
       {!loading && tab === "users" && <div className="ac-list">
         <div className="ac-alert ac-alert--info">Les rôles vendeur et coursier sont attribués exclusivement par la décision KYC enregistrée.</div>
-        {profiles.map((profile) => <div key={profile.id} className="ac-row">
-          <div className="ac-row__main">
-            <span className="ac-row__title">{profile.full_name}</span>
-            <span className="ac-row__meta">{profile.email} · {profile.phone}</span>
-            <span className="ac-row__meta">Rôles : {profile.roles.join(", ") || "aucun"}</span>
-          </div>
-          <span className={`ac-badge ${profile.is_active ? "ac-badge--success" : "ac-badge--neutral"}`}>{profile.is_active ? "Actif" : "Désactivé"}</span>
-        </div>)}
+        {adminUsers.map((user) => <article key={user.id} className="ac-card ac-card--pad">
+          <button type="button" className="ac-flex ac-justify-between ac-items-center" style={{ width: "100%", border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => setSelectedUserId(selectedUserId === user.id ? null : user.id)} aria-expanded={selectedUserId === user.id}>
+            <span className="ac-row__main"><span className="ac-row__title">{user.full_name || "Utilisateur sans nom"}</span><span className="ac-row__meta">{user.email || "Email non renseigné"} · {user.phone || "Téléphone non renseigné"}</span></span>
+            <span className="ac-flex ac-gap-8 ac-items-center"><span className={`ac-badge ${user.email_confirmed ? "ac-badge--success" : "ac-badge--warning"}`}>{user.email_confirmed ? "Email confirmé" : "Email non confirmé"}</span><span className={`ac-badge ${user.is_active && user.email_confirmed ? "ac-badge--success" : "ac-badge--neutral"}`}>{user.is_active && user.email_confirmed ? "Actif et confirmé" : user.is_active ? "Créé · confirmation requise" : "Désactivé"}</span></span>
+          </button>
+          {selectedUserId === user.id && <div className="ac-detail-grid ac-mt-16"><div><span className="ac-detail-label">Nom et prénom</span><strong>{user.full_name || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Téléphone</span><strong>{user.phone || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Adresse email</span><strong>{user.email || "Non renseignée"}</strong></div><div><span className="ac-detail-label">Rôle(s)</span><strong>{user.roles.join(", ") || "Aucun rôle"}</strong></div><div><span className="ac-detail-label">Adresse</span><strong>{user.address || "Non renseignée"}</strong></div><div><span className="ac-detail-label">Créé le</span><strong>{formatDateShort(user.created_at)}</strong></div></div>}
+        </article>)}
       </div>}
 
       {!loading && tab === "deliveries" && <div className="ac-list">

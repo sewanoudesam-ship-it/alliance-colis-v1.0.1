@@ -24,6 +24,19 @@ export type Profile = {
   updated_at: string;
 };
 
+export type AdminUser = {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  roles: UserRole[];
+  is_active: boolean;
+  email_confirmed: boolean;
+  email_confirmed_at?: string | null;
+  address?: string | null;
+  created_at: string;
+};
+
 export type TabType = "home" | "market" | "cart" | "tracking" | "delivery";
 
 export type KycTarget = "seller" | "courier";
@@ -67,6 +80,7 @@ export type KycCase = {
   created_at: string;
   updated_at: string;
   documents?: KycCaseDocument[];
+  applicant?: { full_name?: string | null; email?: string | null; phone?: string | null } | null;
 };
 
 export type ShopStatus = "pending" | "approved" | "rejected" | "suspended";

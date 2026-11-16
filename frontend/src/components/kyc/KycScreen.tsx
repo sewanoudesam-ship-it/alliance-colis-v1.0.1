@@ -82,6 +82,12 @@ export default function KycScreen({ userId, target, onSubmitted, onClose }: Prop
   async function handleSubmit() {
     setError(null);
     if (!caseData) return;
+    const requiredFields = target === "courier"
+      ? ["residence_area", "vehicle_type", "emergency_contact_name", "emergency_contact_relation", "emergency_contact_phone"]
+      : ["shop_commune", "shop_neighborhood", "shop_address"];
+    const missingFields = requiredFields.filter((field) => !String(form[field] ?? "").trim());
+    if (target === "seller" && (form.shop_employee_count === undefined || form.shop_employee_count === null || Number(form.shop_employee_count) < 0)) missingFields.push("shop_employee_count");
+    if (missingFields.length) { setError("Tous les champs obligatoires doivent être renseignés avant l'envoi."); setStep(1); return; }
     const missing = requirements.filter((requirement) => requirement.required && !docs.has(requirement.type));
     if (missing.length) { setError(`Pièces obligatoires manquantes : ${missing.map((item) => item.label).join(", ")}.`); setStep(2); return; }
     if (!(await saveFields())) return;
@@ -109,5 +115,5 @@ export default function KycScreen({ userId, target, onSubmitted, onClose }: Prop
   </div>;
 }
 
-function Field({ label, value, onChange, placeholder, type = "text" }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string }) { return <label className="ac-field"><span className="ac-label">{label}</span><input className="ac-input" type={type} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /></label>; }
+function Field({ label, value, onChange, placeholder, type = "text", required = true }: { label: string; value: string; onChange: (value: string) => void; placeholder?: string; type?: string; required?: boolean }) { return <label className="ac-field"><span className="ac-label">{label} {required && <span className="ac-required">Obligatoire</span>}</span><input className="ac-input" required={required} type={type} value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} /></label>; }
 function StatusCard({ title, children, onClose }: { title: string; children: ReactNode; onClose?: () => void }) { return <div className="ac-card ac-card--pad ac-text-center"><h3>{title}</h3><p className="ac-text-sm ac-mb-8">{children}</p>{onClose && <button type="button" className="ac-btn ac-btn--outline" onClick={onClose}>Retour à l'accueil</button>}</div>; }

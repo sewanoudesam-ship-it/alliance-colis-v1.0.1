@@ -39,14 +39,16 @@ export async function addKycDocument(caseId: string, documentType: string, fileP
 
 export async function submitKycCase(caseId: string): Promise<{ success: boolean; error?: string }> {
   const { error } = await supabase.rpc("submit_kyc_case", { p_case_id: caseId });
-  return error ? { success: false, error: error.message } : { success: true };
+  if (!error) return { success: true };
+  if (error.message.includes("KYC_REQUIRED_FIELDS")) return { success: false, error: "Tous les champs et pièces obligatoires doivent être complétés avant la soumission." };
+  return { success: false, error: error.message };
 }
 
 export async function listKycCases(status: KycCaseStatus = "under_review"): Promise<AdminKycItem[]> {
   const statuses = status === "under_review" ? ["under_review", "submitted"] : [status];
   const { data: cases, error: casesError } = await supabase
     .from("kyc_cases")
-    .select("*, documents:kyc_case_documents(*)")
+    .select("*, documents:kyc_case_documents(*), applicant:profiles!kyc_cases_user_id_fkey(full_name, email, phone)")
     .in("status", statuses)
     .order("created_at", { ascending: true })
     .limit(100);

@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { KycTarget, Profile, UserRole } from "../types";
+import type { AdminUser, KycTarget, Profile, UserRole } from "../types";
 
 export async function getProfile(userId: string): Promise<Profile | null> {
   const { data, error } = await supabase
@@ -80,6 +80,15 @@ export async function listProfiles(role?: UserRole): Promise<Profile[]> {
     throw new Error(error.message);
   }
   return (data ?? []) as Profile[];
+}
+
+export async function listAdminUsers(): Promise<AdminUser[]> {
+  const { data, error } = await supabase.rpc("list_admin_user_directory");
+  if (error) {
+    console.error("listAdminUsers:", error.message);
+    throw new Error(error.message);
+  }
+  return (data ?? []) as AdminUser[];
 }
 
 export async function updateAvatar(userId: string, avatarUrl: string): Promise<{ success: boolean; error?: string }> {
