@@ -5,5 +5,9 @@ dist-ssr/
 .DS_Store
 frontend/.env
 frontend/.env.local
+frontend/capacitor.config.ts
+frontend/capacitor.config.active.ts
+frontend/android-client/
+frontend/android-pro/
 supabase/functions/.env
 supabase/.temp/
