@@ -21,6 +21,7 @@ import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { TabType } from "./types";
+import { getPrimaryRole } from "./types";
 import logo from "./assets/logo.webp";
 
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
@@ -61,6 +62,7 @@ function formatReferralWindowTime(value: string) {
 }
 
 export default function PublicApp() {
+  const appSurface = import.meta.env.VITE_APP_SURFACE ?? "all";
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
@@ -74,7 +76,7 @@ export default function PublicApp() {
   const [trackingOrderId, setTrackingOrderId] = useState<string | undefined>(initialNavigation.trackingOrderId);
   const [marketSearch, setMarketSearch] = useState(initialNavigation.marketSearch);
   const [marketShopId, setMarketShopId] = useState<string | undefined>(initialNavigation.marketShopId);
-  const [workspace, setWorkspace] = useState<"customer" | "professional">(initialNavigation.workspace);
+  const [workspace, setWorkspace] = useState<"customer" | "professional">(appSurface === "pro" ? "professional" : appSurface === "client" ? "customer" : initialNavigation.workspace);
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
@@ -100,12 +102,12 @@ export default function PublicApp() {
   useEffect(() => subscribeToNavigation(() => {
     const next = readPublicNavigation();
     setTab(next.tab);
-    setWorkspace(next.workspace);
+    setWorkspace(appSurface === "pro" ? "professional" : appSurface === "client" ? "customer" : next.workspace);
     setTrackingOrderId(next.trackingOrderId);
     setMarketSearch(next.marketSearch);
     setMarketShopId(next.marketShopId);
     setSection(next.section);
-  }), []);
+  }), [appSurface]);
 
   useEffect(() => {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
@@ -253,6 +255,7 @@ export default function PublicApp() {
           onOpenSupport={() => { setMenuOpen(false); navigateWithParams({ workspace: "customer", tab: "home", section: "support", order_id: undefined }); setSection("support"); }}
           onOpenReferral={openReferral}
           referralAvailable={Boolean(referralCampaignWindow)}
+          appSurface={appSurface}
         />
       )}
 
@@ -296,6 +299,16 @@ export default function PublicApp() {
           <DeferredScreen label="Vérification de la programmation du parrainage…" />
         ) : section === "referral" && profile && referralEligible && referralCampaignWindow ? (
           <ReferralPanel initialCode={referralCode} programWindow={referralCampaignWindow} canRegisterCode={profile.roles.includes("customer")} />
+        ) : profile && appSurface === "pro" && !["seller", "courier", "seller_pending", "courier_pending"].includes(getPrimaryRole(profile)) ? (
+          <section className="ac-card ac-card--pad ac-professional-entry" aria-labelledby="professional-entry-title">
+            <span className="ac-eyebrow">Alliance Colis Professionnelle</span>
+            <h1 id="professional-entry-title" className="ac-section-title">Choisissez votre activité professionnelle</h1>
+            <p className="ac-text-sm">Ce choix est exclusif dès l’ouverture du dossier. Après votre choix, l’autre profession restera masquée, même en cas de refus ou de correction.</p>
+            <div className="ac-flex ac-gap-8 ac-mt-16 ac-flex-wrap">
+              {(!kycOverview?.seller && !kycOverview?.courier) || Boolean(kycOverview?.seller) ? <button className="ac-btn ac-btn--primary" type="button" onClick={handleBecomeSeller}>{kycOverview?.seller ? "Suivre mon dossier vendeur" : "Devenir vendeur"}</button> : null}
+              {(!kycOverview?.seller && !kycOverview?.courier) || Boolean(kycOverview?.courier) ? <button className="ac-btn ac-btn--outline" type="button" onClick={handleBecomeCourier}>{kycOverview?.courier ? "Suivre mon dossier coursier" : "Devenir coursier"}</button> : null}
+            </div>
+          </section>
         ) : profile ? (
           <RoleRouter
             profile={profile}
@@ -326,7 +339,7 @@ export default function PublicApp() {
         <Footer onOpenTerms={() => setLegalView("terms")} onOpenPrivacy={() => setLegalView("privacy")} />
       )}
 
-      {profile && workspace === "customer" && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
+      {profile && appSurface !== "pro" && workspace === "customer" && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
         <nav className="ac-tabbar">
           {TABS.map((t) => (
             <button

@@ -20,9 +20,10 @@ type Props = {
   onOpenSupport: () => void;
   onOpenReferral: () => void;
   referralAvailable: boolean;
+  appSurface?: "all" | "client" | "pro";
 };
 
-export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onOpenCustomerSpace, onOpenProfessionalSpace, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy, onOpenSupport, onOpenReferral, referralAvailable }: Props) {
+export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSeller, onBecomeCourier, onOpenCustomerSpace, onOpenProfessionalSpace, kycOverview, onProfileUpdated, onOpenTerms, onOpenPrivacy, onOpenSupport, onOpenReferral, referralAvailable, appSurface = "all" }: Props) {
   const [editingAvatar, setEditingAvatar] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
 
@@ -85,15 +86,15 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
           </div>
         )}
 
-        {(role === "seller" || role === "courier") && (
+        {(role === "seller" || role === "courier") && appSurface !== "client" && (
           <>
             <p className="ac-drawer__section-label">Mes espaces</p>
-            <button className="ac-drawer__item" onClick={onOpenCustomerSpace}>🛍️ Espace client : achats et commandes</button>
+            {appSurface !== "pro" && <button className="ac-drawer__item" onClick={onOpenCustomerSpace}>🛍️ Espace client : achats et commandes</button>}
             <button className="ac-drawer__item" onClick={onOpenProfessionalSpace}>{role === "seller" ? "🏪" : "🛵"} Espace {role === "seller" ? "vendeur" : "coursier"}</button>
           </>
         )}
 
-        {role === "customer" && kycOverview && (
+        {role === "customer" && kycOverview && appSurface !== "client" && (
           <>
             <p className="ac-drawer__section-label">Devenir partenaire</p>
             {!kycOverview.seller && !kycOverview.courier && (
