@@ -1,35 +1,41 @@
-# Alliance Colis — Référentiel mobile
-
-Ce dossier centralise les artefacts Android actuellement disponibles et la documentation de reprise.
+# Alliance Colis — publication mobile
 
 ## Applications
 
-- Client : `com.alliancecolis.client`
-- Professionnelle : `com.alliancecolis.pro`
+| Application | Nom affiché | Package Android | APK stable |
+|---|---|---|---|
+| Client | Alliance Colis | `com.alliancecolis.client` | [Télécharger](https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-debug.apk) |
+| Professionnelle | Alliance Colis Partners | `com.alliancecolis.pro` | [Télécharger](https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-debug.apk) |
 
-## Artefacts présents
+Le fichier public de métadonnées est disponible dans le site Cloudflare Pages après publication : `/mobile/latest.json`. Sa copie source est `frontend/public/mobile/latest.json`.
 
-Les APK présentes dans `artifacts/debug-reference/` sont les APK debug fournies le 16 novembre 2026. Elles servent de références binaires et de fichiers de distribution contrôlée.
+## Compilation locale
 
-Elles ne remplacent pas les sources Android/Capacitor. Le dépôt ne contient pas encore le workspace Gradle original (`android-client`, `android-pro`, `gradlew`, manifests source et plugins). Un nouveau développeur doit récupérer ce workspace auprès du générateur initial avant de prétendre à une reconstruction reproductible.
+Prérequis : Node.js 24, Java 21 JDK, Android SDK avec `compileSdkVersion 36`, Android Build Tools et les licences Android acceptées.
 
-## Diagnostic connu
+```bash
+npm install --prefix frontend
+npm run mobile:sync
+(cd android-client && ./gradlew assembleDebug)
+(cd android-pro && ./gradlew assembleDebug)
+```
 
-Les deux APK ont été inspectées directement. Elles ciblent SDK 36, utilisent Capacitor, mais leur manifeste final ne contient que `INTERNET` et une permission interne AndroidX. Elles ne déclarent pas les permissions GPS, notification, caméra ou service foreground.
+Les deux identifiants de package sont conservés pour ne pas casser les installations existantes.
 
-La correction des permissions doit être réalisée dans le code Android/Capacitor source, puis vérifiée dans le manifeste fusionné et dans une nouvelle APK. Il ne faut pas modifier une APK directement.
+## Publication automatique
 
-## Processus de reprise
+Un push validé sur `master` déclenche `.github/workflows/mobile-android.yml`. Le workflow :
 
-1. Récupérer le workspace Android/Capacitor original.
-2. Versionner les sources, manifests, Gradle wrapper, plugins et configurations.
-3. Documenter les versions Node/JDK/Gradle/AGP.
-4. Reproduire ces APK de référence sans changement.
-5. Ajouter une CI qui construit Client et Professionnelle et vérifie leurs manifests.
-6. Corriger les permissions GPS et le service foreground coursier.
-7. Tester sur appareils réels.
-8. Publier une release versionnée avec APK, SHA-256, commit et changelog.
+1. installe Node, Java et Android SDK ;
+2. compile le frontend ;
+3. synchronise `android-client` et `android-pro` ;
+4. compile les deux APK ;
+5. calcule les SHA-256 ;
+6. met à jour `latest.json` ;
+7. remplace la release GitHub `mobile-latest`.
 
-## Attention
+Les mises à jour web ordinaires sont publiées par le déploiement Cloudflare Pages existant. Les changements natifs Android doivent passer par une nouvelle APK.
 
-Ces APK sont des builds `debug-reference`. Elles ne doivent pas être présentées comme des releases production signées tant que le processus de signature, les permissions natives, les tests appareils et la chaîne de release ne sont pas validés.
+## Règle OTA / APK
+
+Le code actuel vérifie les métadonnées depuis l’application et ouvre le parcours Android sécurisé pour une nouvelle APK. Il ne télécharge pas et n’exécute pas arbitrairement du JavaScript distant. Une solution OTA de bundles WebView telle que Capgo devra être évaluée séparément avant activation, avec signature, rollback, compatibilité Capacitor 8 et coût documentés.

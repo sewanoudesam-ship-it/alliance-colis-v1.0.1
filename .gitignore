@@ -19,3 +19,10 @@ frontend/android-pro/local.properties
 frontend/android-pro/capacitor-cordova-android-plugins/build/
 supabase/functions/.env
 supabase/.temp/
+frontend/android/
+android-client/.gradle/
+android-client/build/
+android-client/app/build/
+android-pro/.gradle/
+android-pro/build/
+android-pro/app/build/

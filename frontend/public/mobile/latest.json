@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-16T00:00:00Z",
+  "minimumSupportedVersion": {
+    "client": "1.0.0",
+    "professional": "1.0.0"
+  },
+  "client": {
+    "id": "com.alliancecolis.client",
+    "name": "Alliance Colis",
+    "versionName": "1.0.0",
+    "versionCode": 1,
+    "channel": "debug-reference",
+    "mandatory": false,
+    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-debug.apk",
+    "sha256": "c7ffe84f29f19805c8c55ddfe6b7974f76a0c599ab02060196ca7aedbbd5922a",
+    "releaseNotes": "Version de référence mobile. Les permissions natives GPS et le suivi arrière-plan seront finalisés dans une prochaine release Android."
+  },
+  "professional": {
+    "id": "com.alliancecolis.pro",
+    "name": "Alliance Colis Partners",
+    "versionName": "1.0.0",
+    "versionCode": 1,
+    "channel": "debug-reference",
+    "mandatory": false,
+    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-debug.apk",
+    "sha256": "01a078fa0084b92a84dce22b192b8f4af3c22b93ce62ab152e4733d22a23676d",
+    "releaseNotes": "Version de référence Partners. Le service de localisation foreground/background sera activé dans une release Android validée sur appareils réels."
+  }
+}
