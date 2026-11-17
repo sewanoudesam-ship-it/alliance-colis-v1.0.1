@@ -76,6 +76,18 @@ export async function reviewAdminKyc(item: AdminKycItem, decision: "approved" | 
   return reviewKycCase(item.id, decision, reason);
 }
 
+export async function reviewKycDocument(documentId: string, decision: "approved" | "needs_correction" | "rejected", reason?: string): Promise<{ success: boolean; error?: string }> {
+  if (decision !== "approved" && !reason?.trim()) return { success: false, error: "Un motif est obligatoire pour une pièce incorrecte." };
+  const { error } = await supabase.rpc("review_kyc_document", {
+    p_document_id: documentId,
+    p_decision: decision,
+    p_reason: reason?.trim() || null,
+  });
+  if (error) return { success: false, error: error.message };
+  if (decision !== "approved") await dispatchKycStatusEmail();
+  return { success: true };
+}
+
 export function latestDocuments(caseData: KycCase | null): KycCaseDocument[] {
   const latest = new Map<string, KycCaseDocument>();
   for (const doc of caseData?.documents ?? []) if (!latest.has(doc.document_type) || latest.get(doc.document_type)!.version < doc.version) latest.set(doc.document_type, doc);

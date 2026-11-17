@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getKycSignedUrl, listKycCases, reviewAdminKyc, type AdminKycItem } from "../../services/kycService";
+import { getKycSignedUrl, listKycCases, reviewAdminKyc, reviewKycDocument, type AdminKycItem } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listAdminUsers, listProfiles } from "../../services/profileService";
@@ -18,7 +18,7 @@ import AdminSupport from "./AdminSupport";
 import AdminReferrals from "./AdminReferrals";
 import AdminDigitalProducts from "./AdminDigitalProducts";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
-import type { AdminUser, Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident } from "../../types";
+import type { AdminUser, Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident, KycCaseDocument } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
@@ -56,6 +56,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [incidentNoteId, setIncidentNoteId] = useState<string | null>(null);
   const [incidentNote, setIncidentNote] = useState("");
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [expandedKycId, setExpandedKycId] = useState<string | null>(null);
 
   useEffect(() => subscribeToNavigation(() => {
     setSelectedOrderId(new URLSearchParams(window.location.search).get("order_id"));
@@ -138,6 +139,12 @@ export default function AdminDashboard({ tab }: Props) {
   }, [tab]);
 
   async function handleApproveKyc(doc: AdminKycItem) {
+    const documents = doc.documents ?? [];
+    if (documents.length === 0 || !documents.every((item) => item.status === "approved")) {
+      flashError("Validez chaque pièce individuellement avant de valider le dossier.");
+      setExpandedKycId(doc.id);
+      return;
+    }
     setBusyId(doc.id);
     const result = await reviewAdminKyc(doc, "approved");
     setBusyId(null);
@@ -288,15 +295,15 @@ export default function AdminDashboard({ tab }: Props) {
         <div className="ac-list">
           {kyc.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🪪</div><div className="ac-empty__title">Aucune demande en attente</div></div>}
           {kyc.map((doc) => (
-              <div key={`case-${doc.id}`} className="ac-card ac-card--pad">
-              <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span></div></div>
+              <div key={`case-${doc.id}`} className={`ac-card ac-card--pad ac-kyc-case ${expandedKycId === doc.id ? "is-expanded" : ""}`}>
+              <div className="ac-flex ac-justify-between ac-items-center ac-mb-8" style={{ gap: 12, flexWrap: "wrap" }}><div><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta ac-block">{doc.requested_role === "seller" ? "Validation vendeur" : "Validation coursier"} · {formatDateShort(doc.submitted_at ?? doc.created_at)}</span></div><div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span><span className="ac-badge ac-badge--warning">{(doc.documents ?? []).filter((item) => item.status === "approved").length}/{doc.documents?.length ?? 0} pièce(s) validée(s)</span></div></div>
               <p className="ac-text-sm ac-mb-8"><strong>{doc.applicant?.full_name ?? "Demandeur non identifié"}</strong> · {doc.applicant?.phone ?? "Téléphone non renseigné"} · {doc.applicant?.email ?? "Email non renseigné"}</p>
-              <p className="ac-text-sm ac-mb-8">{`${doc.documents?.length ?? 0} pièce(s)`} · soumis le {formatDateShort(doc.submitted_at ?? doc.created_at)}</p>
-              <div className="ac-flex ac-gap-8 ac-flex-wrap">{(doc.documents ?? []).map((item) => <SecureDocumentLink key={item.id} label={`${item.document_type} · v${item.version}`} filePath={item.file_path} />)}</div>
+              <button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mb-8" onClick={() => setExpandedKycId(expandedKycId === doc.id ? null : doc.id)} aria-expanded={expandedKycId === doc.id}>{expandedKycId === doc.id ? "Réduire la revue" : "Ouvrir la revue documentaire"}</button>
+              {expandedKycId === doc.id && <KycDocumentReviewPanel documents={doc.documents ?? []} onChanged={() => void refresh()} />}
               {rejectingId === doc.id ? (
                 <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : la notification email sera mise en file" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Enregistrer le refus</button></div></div>
               ) : (
-                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Demander une correction</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
+                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Décision globale / correction</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id || !(doc.documents ?? []).length || !(doc.documents ?? []).every((item) => item.status === "approved")} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
               )}
             </div>
           ))}
@@ -448,15 +455,71 @@ export default function AdminDashboard({ tab }: Props) {
   );
 }
 
-function SecureDocumentLink({ label, filePath }: { label: string; filePath: string }) {
-  const [loading, setLoading] = useState(false);
-  async function open() {
-    setLoading(true);
-    const url = await getKycSignedUrl(filePath);
-    setLoading(false);
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
+const KYC_DOCUMENT_LABELS: Record<string, string> = {
+  identity_front: "Pièce d’identité — recto",
+  identity_back: "Pièce d’identité — verso",
+  selfie: "Selfie de vérification",
+  shop_photo: "Photo de la boutique",
+  business_registration: "Document d’enregistrement commercial",
+  driver_license: "Permis de conduire",
+  vehicle_registration: "Carte grise / document du véhicule",
+};
+
+function kycDocumentLabel(type: string) {
+  return KYC_DOCUMENT_LABELS[type] ?? type.replaceAll("_", " ");
+}
+
+function KycDocumentReviewPanel({ documents, onChanged }: { documents: KycCaseDocument[]; onChanged: () => void }) {
+  const [activeDocumentId, setActiveDocumentId] = useState<string | null>(null);
+  const [activeUrl, setActiveUrl] = useState<string | null>(null);
+  const [loadingDocumentId, setLoadingDocumentId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [rotation, setRotation] = useState(0);
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const activeDocument = documents.find((document) => document.id === activeDocumentId) ?? null;
+
+  async function openDocument(document: KycCaseDocument) {
+    setLoadingDocumentId(document.id);
+    const url = await getKycSignedUrl(document.file_path);
+    setLoadingDocumentId(null);
+    if (!url) return;
+    setActiveDocumentId(document.id);
+    setActiveUrl(url);
+    setZoom(1);
+    setRotation(0);
+    setReason(document.correction_reason ?? "");
   }
-  return <button type="button" className="ac-badge ac-badge--neutral" onClick={() => void open()} disabled={loading}>{loading ? "Ouverture…" : `Voir ${label} ↗`}</button>;
+
+  async function decide(decision: "approved" | "needs_correction" | "rejected") {
+    if (!activeDocument) return;
+    if (decision !== "approved" && !reason.trim()) return;
+    setSaving(true);
+    const result = await reviewKycDocument(activeDocument.id, decision, reason);
+    setSaving(false);
+    if (!result.success) return;
+    setActiveDocumentId(null);
+    setActiveUrl(null);
+    setReason("");
+    onChanged();
+  }
+
+  return <div className="ac-kyc-review ac-mt-16">
+    <div className="ac-kyc-review__header"><div><span className="ac-eyebrow">Contrôle documentaire</span><h3 className="ac-section-title">Vérifiez chaque pièce avant décision</h3><p className="ac-text-sm">Ouvrez la pièce, contrôlez sa lisibilité et conservez un motif précis pour toute correction.</p></div><span className="ac-badge ac-badge--neutral">Accès sécurisé · lien temporaire</span></div>
+    <div className="ac-kyc-document-grid">{documents.map((document) => <article className={`ac-kyc-document ${document.status === "approved" ? "is-approved" : document.status === "needs_correction" || document.status === "rejected" ? "is-attention" : ""}`} key={document.id}>
+      <div className="ac-kyc-document__top"><div className="ac-kyc-document__icon">{document.document_type.includes("selfie") ? "◉" : "▣"}</div><div><strong>{kycDocumentLabel(document.document_type)}</strong><span className="ac-text-xs ac-block">Type attendu · version {document.version}</span></div></div>
+      <div className="ac-flex ac-justify-between ac-items-center ac-mt-12"><span className={`ac-badge ${document.status === "approved" ? "ac-badge--success" : document.status === "needs_correction" || document.status === "rejected" ? "ac-badge--danger" : "ac-badge--warning"}`}>{document.status === "approved" ? "Validée" : document.status === "needs_correction" ? "Correction demandée" : document.status === "rejected" ? "Incorrecte" : "À examiner"}</span><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => void openDocument(document)} disabled={loadingDocumentId === document.id}>{loadingDocumentId === document.id ? "Ouverture…" : "Ouvrir la pièce"}</button></div>
+      {document.correction_reason && <p className="ac-kyc-document__reason">Motif conservé : {document.correction_reason}</p>}
+    </article>)}</div>
+    {activeDocument && activeUrl && <div className="ac-kyc-lightbox" role="dialog" aria-modal="true" aria-label={`Revue de ${kycDocumentLabel(activeDocument.document_type)}`} onClick={(event) => { if (event.target === event.currentTarget) { setActiveDocumentId(null); setActiveUrl(null); } }}>
+      <div className="ac-kyc-lightbox__panel"><div className="ac-kyc-lightbox__bar"><div><span className="ac-eyebrow">Type attendu</span><h3>{kycDocumentLabel(activeDocument.document_type)}</h3></div><button type="button" className="ac-btn ac-btn--ghost" onClick={() => { setActiveDocumentId(null); setActiveUrl(null); }}>Fermer ×</button></div>
+        <div className="ac-kyc-viewer"><img src={activeUrl} alt={kycDocumentLabel(activeDocument.document_type)} style={{ transform: `scale(${zoom}) rotate(${rotation}deg)` }} /></div>
+        <div className="ac-kyc-lightbox__tools"><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => setZoom((value) => Math.max(.6, value - .2))}>− Zoom</button><span className="ac-text-xs">{Math.round(zoom * 100)}%</span><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => setZoom((value) => Math.min(3, value + .2))}>+ Zoom</button><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => setRotation((value) => value + 90)}>Pivoter ↻</button><button className="ac-btn ac-btn--ghost ac-btn--sm" onClick={() => { setZoom(1); setRotation(0); }}>Réinitialiser</button></div>
+        <label className="ac-field ac-mt-12"><span className="ac-label">Motif de correction ciblée <span className="ac-required">obligatoire si incorrecte</span></span><textarea className="ac-input" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ex. Le recto est flou, le nom est illisible ou le document ne correspond pas au type attendu." /></label>
+        <div className="ac-flex ac-gap-8 ac-mt-12" style={{ flexWrap: "wrap" }}><button className="ac-btn ac-btn--primary" disabled={saving} onClick={() => void decide("approved")}>Valider cette pièce</button><button className="ac-btn ac-btn--outline" disabled={saving || !reason.trim()} onClick={() => void decide("needs_correction")}>Demander une correction</button><button className="ac-btn ac-btn--danger" disabled={saving || !reason.trim()} onClick={() => void decide("rejected")}>Marquer incorrecte</button></div>
+      </div>
+    </div>}
+  </div>;
 }
 
 function incidentLabel(code: DeliveryIncident["code"]): string {
