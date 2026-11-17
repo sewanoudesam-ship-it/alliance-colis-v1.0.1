@@ -2,6 +2,9 @@ name: Frontend CI
 
 on:
   push:
+    paths-ignore:
+      - "frontend/public/mobile/latest.json"
+      - "frontend/public/mobile/apks/**"
   pull_request:
 
 permissions:

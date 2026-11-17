@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "frontend/**"
+      - "!frontend/public/mobile/latest.json"
+      - "!frontend/public/mobile/apks/**"
       - "frontend/android-client/**"
       - "frontend/android-pro/**"
       - "scripts/sync-mobile.mjs"
@@ -12,6 +14,8 @@ on:
     branches: [master]
     paths:
       - "frontend/**"
+      - "!frontend/public/mobile/latest.json"
+      - "!frontend/public/mobile/apks/**"
       - "frontend/android-client/**"
       - "frontend/android-pro/**"
       - "scripts/sync-mobile.mjs"
@@ -168,7 +172,8 @@ jobs:
           cp mobile-release/Alliance-Colis-debug.apk frontend/public/mobile/apks/Alliance-Colis-debug.apk
           cp mobile-release/Alliance-Colis-Partners-debug.apk frontend/public/mobile/apks/Alliance-Colis-Partners-debug.apk
           git add frontend/public/mobile/latest.json frontend/public/mobile/apks/*.apk
-          git commit -m "chore(mobile): publish continuous APK manifest [skip ci]" || exit 0
+          # Let Cloudflare Pages deploy the files; path filters above prevent a mobile-build loop.
+          git commit -m "chore(mobile): publish continuous APK manifest" || exit 0
           git push origin HEAD:master
 
       - name: Replace stable mobile-latest release
