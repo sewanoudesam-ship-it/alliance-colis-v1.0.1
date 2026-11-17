@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Alliance Colis Professionnelle</string>
-    <string name="title_activity_main">Alliance Colis Professionnelle</string>
+    <string name="app_name">Alliance Colis Partners</string>
+    <string name="title_activity_main">Alliance Colis Partners</string>
     <string name="package_name">com.alliancecolis.pro</string>
     <string name="custom_url_scheme">com.alliancecolis.pro</string>
 </resources>

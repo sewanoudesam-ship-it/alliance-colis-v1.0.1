@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 import ErrorBoundary from "./ErrorBoundary";
 import { isSupabaseConfigured } from "./lib/supabase";
 import PublicApp from "./PublicApp";
+import MobileUpdateBanner from "./components/layout/MobileUpdateBanner";
 import "./index.css";
 
 const AdminApp = lazy(() => import("./AdminApp"));
@@ -53,7 +54,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       {isSupabaseConfigured ? (
-        isAdminRoute ? <Suspense fallback={<AppLoadingScreen />}><AdminApp /></Suspense> : <PublicApp />
+        isAdminRoute ? <Suspense fallback={<AppLoadingScreen />}><AdminApp /></Suspense> : <><MobileUpdateBanner /><PublicApp /></>
       ) : <MissingEnvScreen />}
     </ErrorBoundary>
   </React.StrictMode>

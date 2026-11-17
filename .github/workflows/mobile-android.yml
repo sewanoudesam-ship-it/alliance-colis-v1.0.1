@@ -1,0 +1,182 @@
+name: Mobile Android Build and Update
+
+on:
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "frontend/android-client/**"
+      - "frontend/android-pro/**"
+      - "scripts/sync-mobile.mjs"
+      - ".github/workflows/mobile-android.yml"
+  push:
+    branches: [master]
+    paths:
+      - "frontend/**"
+      - "frontend/android-client/**"
+      - "frontend/android-pro/**"
+      - "scripts/sync-mobile.mjs"
+      - ".github/workflows/mobile-android.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-android-master
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build Android ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: client
+            project: frontend/android-client
+            package: com.alliancecolis.client
+            apk: Alliance-Colis-debug.apk
+          - variant: professional
+            project: frontend/android-pro
+            package: com.alliancecolis.pro
+            apk: Alliance-Colis-Partners-debug.apk
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Build web application
+        run: npm --prefix frontend run build
+
+      - name: Synchronize Capacitor projects
+        run: node scripts/sync-mobile.mjs
+
+      - name: Set continuous version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUMBER}/" "${{ matrix.project }}/app/build.gradle"
+          sed -i -E "s/versionName \"[^"]+\"/versionName \"1.0.${RUN_NUMBER}\"/" "${{ matrix.project }}/app/build.gradle"
+
+      - name: Build debug APK
+        working-directory: ${{ matrix.project }}
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK
+        env:
+          APK_NAME: ${{ matrix.apk }}
+        run: cp "${{ matrix.project }}/app/build/outputs/apk/debug/app-debug.apk" "${APK_NAME}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alliance-colis-${{ matrix.variant }}-apk
+          path: ${{ matrix.apk }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish continuous APKs and latest.json
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Download Client APK
+        uses: actions/download-artifact@v4
+        with:
+          name: alliance-colis-client-apk
+          path: mobile-release
+
+      - name: Download Partners APK
+        uses: actions/download-artifact@v4
+        with:
+          name: alliance-colis-professional-apk
+          path: mobile-release
+
+      - name: Update release manifest
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          client_sha=$(sha256sum mobile-release/Alliance-Colis-debug.apk | awk '{print $1}')
+          partners_sha=$(sha256sum mobile-release/Alliance-Colis-Partners-debug.apk | awk '{print $1}')
+          export CLIENT_SHA="$client_sha"
+          export PARTNERS_SHA="$partners_sha"
+          python3 - <<'PY'
+          import json, os
+          from datetime import datetime, timezone
+          path = "frontend/public/mobile/latest.json"
+          with open(path, encoding="utf-8") as handle:
+              manifest = json.load(handle)
+          version_code = int(os.environ["RUN_NUMBER"])
+          version_name = f"1.0.{version_code}"
+          manifest["generatedAt"] = datetime.now(timezone.utc).isoformat()
+          manifest["buildCommit"] = os.environ["COMMIT_SHA"]
+          for key, filename, sha in [
+              ("client", "Alliance-Colis-debug.apk", os.environ["CLIENT_SHA"]),
+              ("professional", "Alliance-Colis-Partners-debug.apk", os.environ["PARTNERS_SHA"]),
+          ]:
+              channel = manifest[key]
+              channel["versionName"] = version_name
+              channel["versionCode"] = version_code
+              channel["channel"] = "continuous-debug"
+              channel["downloadUrl"] = f"https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/{filename}"
+              channel["sha256"] = sha
+              channel["releaseNotes"] = f"Build automatique {version_name} depuis le commit {os.environ['COMMIT_SHA'][:7]}."
+          with open(path, "w", encoding="utf-8") as handle:
+              json.dump(manifest, handle, ensure_ascii=False, indent=2)
+              handle.write("\n")
+          PY
+
+      - name: Commit latest.json to master
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add frontend/public/mobile/latest.json
+          git commit -m "chore(mobile): publish continuous APK manifest [skip ci]" || exit 0
+          git push origin HEAD:master
+
+      - name: Replace stable mobile-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release delete mobile-latest --repo "$GITHUB_REPOSITORY" --yes || true
+          git push origin :refs/tags/mobile-latest || true
+          gh release create mobile-latest \
+            mobile-release/Alliance-Colis-debug.apk \
+            mobile-release/Alliance-Colis-Partners-debug.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Alliance Colis mobile continuous ${{ github.run_number }}" \
+            --notes "Build automatique depuis master. Les APK sont des builds debug de validation." \
+            --latest
