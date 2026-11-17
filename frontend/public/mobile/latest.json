@@ -12,7 +12,7 @@
     "versionCode": 4,
     "channel": "continuous-debug",
     "mandatory": false,
-    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-debug.apk",
+    "downloadUrl": "https://www.alliancecolis.com/mobile/apks/Alliance-Colis-debug.apk",
     "sha256": "d8fe1eebf3cf0b3993c8b73e57215e86409045fc01673e92221af6ac303f1b7c",
     "releaseNotes": "Build automatique 1.0.4 depuis le commit aa3085c."
   },
@@ -23,7 +23,7 @@
     "versionCode": 4,
     "channel": "continuous-debug",
     "mandatory": false,
-    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-debug.apk",
+    "downloadUrl": "https://www.alliancecolis.com/mobile/apks/Alliance-Colis-Partners-debug.apk",
     "sha256": "642b977616a2336f9f58204138ae8a191082d87d077a652752244106023bb104",
     "releaseNotes": "Build automatique 1.0.4 depuis le commit aa3085c."
   },

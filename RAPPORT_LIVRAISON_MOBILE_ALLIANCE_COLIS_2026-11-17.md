@@ -39,8 +39,8 @@ Le bouton d’action ouvre le parcours sécurisé de téléchargement Android. L
 
 Le job de publication met à jour `frontend/public/mobile/latest.json`, puis remplace la release GitHub `mobile-latest`. Les liens stables sont :
 
-- Client : <https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-debug.apk>
-- Partners : <https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-debug.apk>
+- Client : <https://www.alliancecolis.com/mobile/apks/Alliance-Colis-debug.apk>
+- Partners : <https://www.alliancecolis.com/mobile/apks/Alliance-Colis-Partners-debug.apk>
 
 Le fichier de métadonnées sera servi par le site Cloudflare Pages à l’adresse relative `/mobile/latest.json` dès que le déploiement Cloudflare du commit master sera terminé.
 

@@ -151,7 +151,7 @@ jobs:
               channel["versionName"] = version_name
               channel["versionCode"] = version_code
               channel["channel"] = "continuous-debug"
-              channel["downloadUrl"] = f"https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/{filename}"
+              channel["downloadUrl"] = f"https://www.alliancecolis.com/mobile/apks/{filename}"
               channel["sha256"] = sha
               channel["releaseNotes"] = f"Build automatique {version_name} depuis le commit {os.environ['COMMIT_SHA'][:7]}."
           with open(path, "w", encoding="utf-8") as handle:
@@ -164,7 +164,10 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/public/mobile/latest.json
+          mkdir -p frontend/public/mobile/apks
+          cp mobile-release/Alliance-Colis-debug.apk frontend/public/mobile/apks/Alliance-Colis-debug.apk
+          cp mobile-release/Alliance-Colis-Partners-debug.apk frontend/public/mobile/apks/Alliance-Colis-Partners-debug.apk
+          git add frontend/public/mobile/latest.json frontend/public/mobile/apks/*.apk
           git commit -m "chore(mobile): publish continuous APK manifest [skip ci]" || exit 0
           git push origin HEAD:master
 

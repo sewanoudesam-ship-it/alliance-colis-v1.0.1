@@ -4,8 +4,8 @@
 
 | Application | Nom affiché | Package Android | APK stable |
 |---|---|---|---|
-| Client | Alliance Colis | `com.alliancecolis.client` | [Télécharger](https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-debug.apk) |
-| Professionnelle | Alliance Colis Partners | `com.alliancecolis.pro` | [Télécharger](https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-debug.apk) |
+| Client | Alliance Colis | `com.alliancecolis.client` | [Télécharger](https://www.alliancecolis.com/mobile/apks/Alliance-Colis-debug.apk) |
+| Professionnelle | Alliance Colis Partners | `com.alliancecolis.pro` | [Télécharger](https://www.alliancecolis.com/mobile/apks/Alliance-Colis-Partners-debug.apk) |
 
 Le fichier public de métadonnées est disponible dans le site Cloudflare Pages après publication : `/mobile/latest.json`. Sa copie source est `frontend/public/mobile/latest.json`.
 
