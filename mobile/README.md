@@ -4,8 +4,8 @@
 
 | Application | Nom affiché | Package Android | APK stable |
 |---|---|---|---|
-| Client | Alliance Colis | `com.alliancecolis.client` | [Télécharger](https://www.alliancecolis.com/mobile/apks/Alliance-Colis-debug.apk) |
-| Professionnelle | Alliance Colis Partners | `com.alliancecolis.pro` | [Télécharger](https://www.alliancecolis.com/mobile/apks/Alliance-Colis-Partners-debug.apk) |
+| Client | Alliance Colis | `com.alliancecolis.client` | [Télécharger la release](https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-release.apk) |
+| Professionnelle | Alliance Colis Partners | `com.alliancecolis.pro` | [Télécharger la release](https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-release.apk) |
 
 Le fichier public de métadonnées est disponible dans le site Cloudflare Pages après publication : `/mobile/latest.json`. Sa copie source est `frontend/public/mobile/latest.json`.
 
@@ -16,8 +16,8 @@ Prérequis : Node.js 24, Java 21 JDK, Android SDK avec `compileSdkVersion 36`, A
 ```bash
 npm install --prefix frontend
 npm run mobile:sync
-(cd android-client && ./gradlew assembleDebug)
-(cd android-pro && ./gradlew assembleDebug)
+(cd android-client && ./gradlew assembleRelease)
+(cd android-pro && ./gradlew assembleRelease)
 ```
 
 Les deux identifiants de package sont conservés pour ne pas casser les installations existantes.

@@ -39,11 +39,11 @@ jobs:
           - variant: client
             project: frontend/android-client
             package: com.alliancecolis.client
-            apk: Alliance-Colis-debug.apk
+            apk: Alliance-Colis-release.apk
           - variant: professional
             project: frontend/android-pro
             package: com.alliancecolis.pro
-            apk: Alliance-Colis-Partners-debug.apk
+            apk: Alliance-Colis-Partners-release.apk
     defaults:
       run:
         working-directory: .
@@ -73,6 +73,9 @@ jobs:
         run: npm --prefix frontend ci
 
       - name: Build web application
+        env:
+          VITE_SUPABASE_URL: https://cyhegnomrlzdbeepfnia.supabase.co
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5aGVnbm9tcmx6ZGJlZXBmbmlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc1OTk2NDQsImV4cCI6MjA5MzE3NTY0NH0.NLjpFUavXjwPwYqLAwGfFPDBaFAruuLShSHFUxY5s1k
         run: npm --prefix frontend run build
 
       - name: Synchronize Capacitor projects
@@ -87,14 +90,14 @@ jobs:
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUMBER}/" "$file"
           perl -0pi -e 's/versionName "[^"]+"/versionName "1.0.$ENV{RUN_NUMBER}"/' "$file"
 
-      - name: Build debug APK
+      - name: Build release APK
         working-directory: ${{ matrix.project }}
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
         env:
           APK_NAME: ${{ matrix.apk }}
-        run: cp "${{ matrix.project }}/app/build/outputs/apk/debug/app-debug.apk" "${APK_NAME}"
+        run: cp "${{ matrix.project }}/app/build/outputs/apk/release/app-release-unsigned.apk" "${APK_NAME}"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -133,8 +136,8 @@ jobs:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          client_sha=$(sha256sum mobile-release/Alliance-Colis-debug.apk | awk '{print $1}')
-          partners_sha=$(sha256sum mobile-release/Alliance-Colis-Partners-debug.apk | awk '{print $1}')
+          client_sha=$(sha256sum mobile-release/Alliance-Colis-release.apk | awk '{print $1}')
+          partners_sha=$(sha256sum mobile-release/Alliance-Colis-Partners-release.apk | awk '{print $1}')
           export CLIENT_SHA="$client_sha"
           export PARTNERS_SHA="$partners_sha"
           python3 - <<'PY'
@@ -148,14 +151,14 @@ jobs:
           manifest["generatedAt"] = datetime.now(timezone.utc).isoformat()
           manifest["buildCommit"] = os.environ["COMMIT_SHA"]
           for key, filename, sha in [
-              ("client", "Alliance-Colis-debug.apk", os.environ["CLIENT_SHA"]),
-              ("professional", "Alliance-Colis-Partners-debug.apk", os.environ["PARTNERS_SHA"]),
+              ("client", "Alliance-Colis-release.apk", os.environ["CLIENT_SHA"]),
+              ("professional", "Alliance-Colis-Partners-release.apk", os.environ["PARTNERS_SHA"]),
           ]:
               channel = manifest[key]
               channel["versionName"] = version_name
               channel["versionCode"] = version_code
-              channel["channel"] = "continuous-debug"
-              channel["downloadUrl"] = f"https://www.alliancecolis.com/mobile/apks/{filename}"
+              channel["channel"] = "production-release"
+              channel["downloadUrl"] = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/mobile-latest/{filename}"
               channel["sha256"] = sha
               channel["releaseNotes"] = f"Build automatique {version_name} depuis le commit {os.environ['COMMIT_SHA'][:7]}."
           with open(path, "w", encoding="utf-8") as handle:
@@ -168,11 +171,8 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          mkdir -p frontend/public/mobile/apks
-          cp mobile-release/Alliance-Colis-debug.apk frontend/public/mobile/apks/Alliance-Colis-debug.apk
-          cp mobile-release/Alliance-Colis-Partners-debug.apk frontend/public/mobile/apks/Alliance-Colis-Partners-debug.apk
-          git add frontend/public/mobile/latest.json frontend/public/mobile/apks/*.apk
-          # Let Cloudflare Pages deploy the files; path filters above prevent a mobile-build loop.
+          git add frontend/public/mobile/latest.json
+          # APK binaries stay as GitHub Release assets; GitHub rejects files over 100 MB in Git.
           git commit -m "chore(mobile): publish continuous APK manifest" || exit 0
           git push origin HEAD:master
 
@@ -184,10 +184,10 @@ jobs:
           gh release delete mobile-latest --repo "$GITHUB_REPOSITORY" --yes || true
           git push origin :refs/tags/mobile-latest || true
           gh release create mobile-latest \
-            mobile-release/Alliance-Colis-debug.apk \
-            mobile-release/Alliance-Colis-Partners-debug.apk \
+            mobile-release/Alliance-Colis-release.apk \
+            mobile-release/Alliance-Colis-Partners-release.apk \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Alliance Colis mobile continuous ${{ github.run_number }}" \
-            --notes "Build automatique depuis master. Les APK sont des builds debug de validation." \
+            --notes "Build release automatique depuis master. APK destinées à l’application réelle Alliance Colis." \
             --latest
