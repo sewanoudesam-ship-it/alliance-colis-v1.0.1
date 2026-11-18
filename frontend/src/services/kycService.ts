@@ -88,6 +88,17 @@ export async function reviewKycDocument(documentId: string, decision: "approved"
   return { success: true };
 }
 
+export async function reviewKycEmergencyContact(caseId: string, decision: "approved" | "needs_correction" | "rejected", reason?: string): Promise<{ success: boolean; error?: string }> {
+  if (decision !== "approved" && !reason?.trim()) return { success: false, error: "Un motif est obligatoire pour une correction du contact d’urgence." };
+  const { error } = await supabase.rpc("review_kyc_emergency_contact", {
+    p_case_id: caseId,
+    p_decision: decision,
+    p_reason: reason?.trim() || null,
+  });
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
 export function latestDocuments(caseData: KycCase | null): KycCaseDocument[] {
   const latest = new Map<string, KycCaseDocument>();
   for (const doc of caseData?.documents ?? []) if (!latest.has(doc.document_type) || latest.get(doc.document_type)!.version < doc.version) latest.set(doc.document_type, doc);

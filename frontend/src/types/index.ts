@@ -63,11 +63,16 @@ export type KycCase = {
   user_id: string;
   requested_role: KycTarget;
   status: KycCaseStatus;
+  signup_phone?: string | null;
   vehicle_type?: string | null;
   residence_area?: string | null;
   emergency_contact_name?: string | null;
   emergency_contact_relation?: string | null;
   emergency_contact_phone?: string | null;
+  emergency_contact_review_status?: "pending" | "approved" | "needs_correction" | "rejected" | null;
+  emergency_contact_reviewed_by?: string | null;
+  emergency_contact_reviewed_at?: string | null;
+  emergency_contact_review_reason?: string | null;
   shop_commune?: string | null;
   shop_neighborhood?: string | null;
   shop_address?: string | null;

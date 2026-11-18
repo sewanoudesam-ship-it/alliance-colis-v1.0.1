@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getKycSignedUrl, listKycCases, reviewAdminKyc, reviewKycDocument, type AdminKycItem } from "../../services/kycService";
+import { getKycSignedUrl, listKycCases, reviewAdminKyc, reviewKycDocument, reviewKycEmergencyContact, type AdminKycItem } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listAdminUsers, listProfiles } from "../../services/profileService";
@@ -142,6 +142,11 @@ export default function AdminDashboard({ tab }: Props) {
     const documents = doc.documents ?? [];
     if (documents.length === 0 || !documents.every((item) => item.status === "approved")) {
       flashError("Validez chaque pièce individuellement avant de valider le dossier.");
+      setExpandedKycId(doc.id);
+      return;
+    }
+    if (doc.requested_role === "courier" && doc.emergency_contact_review_status !== "approved") {
+      flashError("Validez le contact d’urgence avant de valider le dossier.");
       setExpandedKycId(doc.id);
       return;
     }
@@ -297,13 +302,25 @@ export default function AdminDashboard({ tab }: Props) {
           {kyc.map((doc) => (
               <div key={`case-${doc.id}`} className={`ac-card ac-card--pad ac-kyc-case ${expandedKycId === doc.id ? "is-expanded" : ""}`}>
               <div className="ac-flex ac-justify-between ac-items-center ac-mb-8" style={{ gap: 12, flexWrap: "wrap" }}><div><span className="ac-row__title">Dossier #{doc.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta ac-block">{doc.requested_role === "seller" ? "Validation vendeur" : "Validation coursier"} · {formatDateShort(doc.submitted_at ?? doc.created_at)}</span></div><div className="ac-flex ac-gap-8"><span className="ac-badge ac-badge--brand">{doc.requested_role === "seller" ? "Vendeur" : "Coursier"}</span><span className="ac-badge ac-badge--warning">{(doc.documents ?? []).filter((item) => item.status === "approved").length}/{doc.documents?.length ?? 0} pièce(s) validée(s)</span></div></div>
-              <p className="ac-text-sm ac-mb-8"><strong>{doc.applicant?.full_name ?? "Demandeur non identifié"}</strong> · {doc.applicant?.phone ?? "Téléphone non renseigné"} · {doc.applicant?.email ?? "Email non renseigné"}</p>
+              <p className="ac-text-sm ac-mb-8"><strong>{doc.applicant?.full_name ?? "Demandeur non identifié"}</strong> · {doc.signup_phone ?? doc.applicant?.phone ?? "Téléphone non renseigné"} · {doc.applicant?.email ?? "Email non renseigné"}</p>
+              <div className="ac-detail-grid ac-mb-8">
+                <div><span className="ac-detail-label">Nom complet</span><strong>{doc.applicant?.full_name ?? "Non renseigné"}</strong></div>
+                <div><span className="ac-detail-label">Téléphone utilisé à l’inscription</span><strong>{doc.signup_phone ?? doc.applicant?.phone ?? "Non renseigné"}</strong></div>
+                <div><span className="ac-detail-label">Email d’inscription</span><strong>{doc.applicant?.email ?? "Non renseigné"}</strong></div>
+                <div><span className="ac-detail-label">Zone de résidence</span><strong>{doc.residence_area ?? "Non renseignée"}</strong></div>
+                <div><span className="ac-detail-label">Type de véhicule</span><strong>{doc.vehicle_type ?? "Non renseigné"}</strong></div>
+                <div><span className="ac-detail-label">Commune boutique</span><strong>{doc.shop_commune ?? "Non renseignée"}</strong></div>
+                <div><span className="ac-detail-label">Quartier boutique</span><strong>{doc.shop_neighborhood ?? "Non renseigné"}</strong></div>
+                <div><span className="ac-detail-label">Adresse boutique</span><strong>{doc.shop_address ?? "Non renseignée"}</strong></div>
+                <div><span className="ac-detail-label">Nombre d’employés</span><strong>{doc.shop_employee_count ?? "Non renseigné"}</strong></div>
+                <div><span className="ac-detail-label">Soumis le</span><strong>{formatDateShort(doc.submitted_at ?? doc.created_at)}</strong></div>
+              </div>
               <button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mb-8" onClick={() => setExpandedKycId(expandedKycId === doc.id ? null : doc.id)} aria-expanded={expandedKycId === doc.id}>{expandedKycId === doc.id ? "Réduire la revue" : "Ouvrir la revue documentaire"}</button>
-              {expandedKycId === doc.id && <KycDocumentReviewPanel documents={doc.documents ?? []} onChanged={() => void refresh()} />}
+              {expandedKycId === doc.id && <><KycContactReviewPanel caseData={doc} onChanged={() => void refresh()} /><KycDocumentReviewPanel documents={doc.documents ?? []} onChanged={() => void refresh()} /></>}
               {rejectingId === doc.id ? (
                 <div className="ac-mt-16"><textarea className="ac-input ac-mb-8" rows={3} required placeholder="Motif obligatoire : la notification email sera mise en file" value={rejectComment} onChange={(e) => setRejectComment(e.target.value)} /><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline" onClick={() => setRejectingId(null)}>Annuler</button><button className="ac-btn ac-btn--danger" disabled={busyId === doc.id || !rejectComment.trim()} onClick={() => handleRejectKyc(doc)}>Enregistrer le refus</button></div></div>
               ) : (
-                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Décision globale / correction</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id || !(doc.documents ?? []).length || !(doc.documents ?? []).every((item) => item.status === "approved")} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
+                <div className="ac-flex ac-gap-8 ac-mt-16"><button className="ac-btn ac-btn--outline" disabled={busyId === doc.id} onClick={() => setRejectingId(doc.id)}>Décision globale / correction</button><button className="ac-btn ac-btn--primary" disabled={busyId === doc.id || !(doc.documents ?? []).length || !(doc.documents ?? []).every((item) => item.status === "approved") || (doc.requested_role === "courier" && doc.emergency_contact_review_status !== "approved")} onClick={() => handleApproveKyc(doc)}>Valider le dossier</button></div>
               )}
             </div>
           ))}
@@ -467,6 +484,32 @@ const KYC_DOCUMENT_LABELS: Record<string, string> = {
 
 function kycDocumentLabel(type: string) {
   return KYC_DOCUMENT_LABELS[type] ?? type.replaceAll("_", " ");
+}
+
+function KycContactReviewPanel({ caseData, onChanged }: { caseData: AdminKycItem; onChanged: () => void }) {
+  const [reason, setReason] = useState(caseData.emergency_contact_review_reason ?? "");
+  const [saving, setSaving] = useState(false);
+  if (caseData.requested_role !== "courier") return null;
+  const status = caseData.emergency_contact_review_status ?? "pending";
+  const statusLabel = status === "approved" ? "Validé" : status === "needs_correction" ? "Correction demandée" : status === "rejected" ? "Incorrect" : "À examiner";
+  async function decide(decision: "approved" | "needs_correction" | "rejected") {
+    if (decision !== "approved" && !reason.trim()) return;
+    setSaving(true);
+    const result = await reviewKycEmergencyContact(caseData.id, decision, reason);
+    setSaving(false);
+    if (!result.success) return;
+    onChanged();
+  }
+  return <section className={`ac-card ac-card--pad ac-mb-16 ${status === "approved" ? "ac-kyc-contact--approved" : ""}`} aria-label="Validation du contact d’urgence">
+    <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}>
+      <div><span className="ac-eyebrow">Informations à vérifier</span><h3 className="ac-section-title">Contact d’urgence</h3><p className="ac-text-sm">Ces coordonnées font partie du dossier soumis et doivent être validées avant l’approbation globale.</p></div>
+      <span className={`ac-badge ${status === "approved" ? "ac-badge--success" : status === "needs_correction" || status === "rejected" ? "ac-badge--danger" : "ac-badge--warning"}`}>{statusLabel}</span>
+    </div>
+    <div className="ac-detail-grid ac-mt-12"><div><span className="ac-detail-label">Nom du contact</span><strong>{caseData.emergency_contact_name || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Lien avec le demandeur</span><strong>{caseData.emergency_contact_relation || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Téléphone du contact</span><strong>{caseData.emergency_contact_phone || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Dernière revue</span><strong>{caseData.emergency_contact_reviewed_at ? formatDateShort(caseData.emergency_contact_reviewed_at) : "Pas encore revue"}</strong></div></div>
+    {caseData.emergency_contact_review_reason && <p className="ac-kyc-document__reason ac-mt-12">Motif conservé : {caseData.emergency_contact_review_reason}</p>}
+    <label className="ac-field ac-mt-12"><span className="ac-label">Motif si correction ou refus</span><textarea className="ac-input" rows={2} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ex. numéro injoignable ou lien familial incohérent." /></label>
+    <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}><button type="button" className="ac-btn ac-btn--primary" disabled={saving} onClick={() => void decide("approved")}>Valider le contact</button><button type="button" className="ac-btn ac-btn--outline" disabled={saving || !reason.trim()} onClick={() => void decide("needs_correction")}>Demander une correction</button><button type="button" className="ac-btn ac-btn--danger" disabled={saving || !reason.trim()} onClick={() => void decide("rejected")}>Refuser le contact</button></div>
+  </section>;
 }
 
 function KycDocumentReviewPanel({ documents, onChanged }: { documents: KycCaseDocument[]; onChanged: () => void }) {
