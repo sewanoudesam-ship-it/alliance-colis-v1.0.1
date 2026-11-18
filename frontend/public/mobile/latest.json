@@ -12,7 +12,7 @@
     "versionCode": 14,
     "channel": "production-release",
     "mandatory": false,
-    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-release.apk",
+    "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-release.apk",
     "sha256": "1a28b0f62aa189b65d6540d1eeca2eb008403e7b1a78c5ec8038119de584d9e8",
     "releaseNotes": "Build automatique 1.0.14 depuis le commit 9c8ef7b."
   },
@@ -23,7 +23,7 @@
     "versionCode": 14,
     "channel": "production-release",
     "mandatory": false,
-    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-release.apk",
+    "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-Partners-release.apk",
     "sha256": "e941541b04ed8c86f1eb3133aa736b3e8eaa1350654f1dc34d5738961265526e",
     "releaseNotes": "Build automatique 1.0.14 depuis le commit 9c8ef7b."
   },
