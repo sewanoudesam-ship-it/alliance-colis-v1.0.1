@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/write-deployment-marker.mjs && tsc -b && vite build && node scripts/generate-shop-share-pages.mjs && node scripts/inject-pwa-precache.mjs",
+    "build": "node scripts/write-deployment-marker.mjs && tsc -b && vite build && node scripts/generate-shop-share-pages.mjs && node scripts/inject-pwa-precache.mjs && rm -rf dist/mobile/apks",
     "build:client": "VITE_APP_SURFACE=client npm run build",
     "build:pro": "VITE_APP_SURFACE=pro npm run build",
     "lint": "eslint .",
