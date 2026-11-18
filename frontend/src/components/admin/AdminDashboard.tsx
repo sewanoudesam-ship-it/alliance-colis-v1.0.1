@@ -313,6 +313,13 @@ export default function AdminDashboard({ tab }: Props) {
                 <div><span className="ac-detail-label">Quartier boutique</span><strong>{doc.shop_neighborhood ?? "Non renseigné"}</strong></div>
                 <div><span className="ac-detail-label">Adresse boutique</span><strong>{doc.shop_address ?? "Non renseignée"}</strong></div>
                 <div><span className="ac-detail-label">Nombre d’employés</span><strong>{doc.shop_employee_count ?? "Non renseigné"}</strong></div>
+                {doc.requested_role === "courier" && <>
+                  <div><span className="ac-detail-label">Contact d’urgence</span><strong>{doc.emergency_contact_name ?? "Non renseigné"}</strong></div>
+                  <div><span className="ac-detail-label">Lien du contact</span><strong>{doc.emergency_contact_relation ?? "Non renseigné"}</strong></div>
+                  <div><span className="ac-detail-label">Téléphone d’urgence</span><strong>{doc.emergency_contact_phone ?? "Non renseigné"}</strong></div>
+                  <div><span className="ac-detail-label">Validation du contact</span><strong>{doc.emergency_contact_review_status === "approved" ? "Validé" : doc.emergency_contact_review_status === "needs_correction" ? "Correction demandée" : doc.emergency_contact_review_status === "rejected" ? "Refusé" : "À examiner"}</strong></div>
+                  {doc.emergency_contact_review_reason && <div><span className="ac-detail-label">Motif contact</span><strong>{doc.emergency_contact_review_reason}</strong></div>}
+                </>}
                 <div><span className="ac-detail-label">Soumis le</span><strong>{formatDateShort(doc.submitted_at ?? doc.created_at)}</strong></div>
               </div>
               <button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mb-8" onClick={() => setExpandedKycId(expandedKycId === doc.id ? null : doc.id)} aria-expanded={expandedKycId === doc.id}>{expandedKycId === doc.id ? "Réduire la revue" : "Ouvrir la revue documentaire"}</button>

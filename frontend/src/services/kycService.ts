@@ -54,7 +54,16 @@ export async function listKycCases(status: KycCaseStatus = "under_review"): Prom
     .limit(100);
   if (casesError) throw new Error(casesError.message);
   return ((cases ?? []) as KycCase[])
-    .map((item) => ({ ...item, source: "case" as const }))
+    .map((item) => ({
+      ...item,
+      // signup_phone est le snapshot utile du numéro saisi à l'inscription.
+      // Le fallback couvre les anciens dossiers dont le snapshot est absent.
+      signup_phone: item.signup_phone ?? item.applicant?.phone ?? null,
+      applicant: item.applicant
+        ? { ...item.applicant, phone: item.applicant.phone ?? item.signup_phone ?? null }
+        : item.applicant,
+      source: "case" as const,
+    }))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
