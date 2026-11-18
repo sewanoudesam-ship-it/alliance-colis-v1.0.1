@@ -488,16 +488,18 @@ function kycDocumentLabel(type: string) {
 
 function KycContactReviewPanel({ caseData, onChanged }: { caseData: AdminKycItem; onChanged: () => void }) {
   const [reason, setReason] = useState(caseData.emergency_contact_review_reason ?? "");
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   if (caseData.requested_role !== "courier") return null;
   const status = caseData.emergency_contact_review_status ?? "pending";
   const statusLabel = status === "approved" ? "Validé" : status === "needs_correction" ? "Correction demandée" : status === "rejected" ? "Incorrect" : "À examiner";
   async function decide(decision: "approved" | "needs_correction" | "rejected") {
     if (decision !== "approved" && !reason.trim()) return;
+    setError(null);
     setSaving(true);
     const result = await reviewKycEmergencyContact(caseData.id, decision, reason);
     setSaving(false);
-    if (!result.success) return;
+    if (!result.success) { setError(result.error ?? "La validation du contact d’urgence a échoué."); return; }
     onChanged();
   }
   return <section className={`ac-card ac-card--pad ac-mb-16 ${status === "approved" ? "ac-kyc-contact--approved" : ""}`} aria-label="Validation du contact d’urgence">
@@ -507,6 +509,7 @@ function KycContactReviewPanel({ caseData, onChanged }: { caseData: AdminKycItem
     </div>
     <div className="ac-detail-grid ac-mt-12"><div><span className="ac-detail-label">Nom du contact</span><strong>{caseData.emergency_contact_name || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Lien avec le demandeur</span><strong>{caseData.emergency_contact_relation || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Téléphone du contact</span><strong>{caseData.emergency_contact_phone || "Non renseigné"}</strong></div><div><span className="ac-detail-label">Dernière revue</span><strong>{caseData.emergency_contact_reviewed_at ? formatDateShort(caseData.emergency_contact_reviewed_at) : "Pas encore revue"}</strong></div></div>
     {caseData.emergency_contact_review_reason && <p className="ac-kyc-document__reason ac-mt-12">Motif conservé : {caseData.emergency_contact_review_reason}</p>}
+    {error && <p className="ac-kyc-document__reason ac-mt-12" role="alert">{error}</p>}
     <label className="ac-field ac-mt-12"><span className="ac-label">Motif si correction ou refus</span><textarea className="ac-input" rows={2} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Ex. numéro injoignable ou lien familial incohérent." /></label>
     <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}><button type="button" className="ac-btn ac-btn--primary" disabled={saving} onClick={() => void decide("approved")}>Valider le contact</button><button type="button" className="ac-btn ac-btn--outline" disabled={saving || !reason.trim()} onClick={() => void decide("needs_correction")}>Demander une correction</button><button type="button" className="ac-btn ac-btn--danger" disabled={saving || !reason.trim()} onClick={() => void decide("rejected")}>Refuser le contact</button></div>
   </section>;
