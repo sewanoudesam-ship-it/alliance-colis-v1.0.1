@@ -21,9 +21,6 @@ on:
       - "scripts/sync-mobile.mjs"
       - ".github/workflows/mobile-android.yml"
 
-permissions:
-  contents: write
-
 concurrency:
   group: mobile-android-master
   cancel-in-progress: false
@@ -32,15 +29,19 @@ jobs:
   build:
     name: Build Android ${{ matrix.variant }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
           - variant: client
+            signing_key: CLIENT
             project: frontend/android-client
             package: com.alliancecolis.client
             apk: Alliance-Colis-release.apk
           - variant: professional
+            signing_key: PARTNERS
             project: frontend/android-pro
             package: com.alliancecolis.pro
             apk: Alliance-Colis-Partners-release.apk
@@ -76,6 +77,7 @@ jobs:
         env:
           VITE_SUPABASE_URL: https://cyhegnomrlzdbeepfnia.supabase.co
           VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5aGVnbm9tcmx6ZGJlZXBmbmlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc1OTk2NDQsImV4cCI6MjA5MzE3NTY0NH0.NLjpFUavXjwPwYqLAwGfFPDBaFAruuLShSHFUxY5s1k
+          VITE_MOBILE_APP_ID: ${{ matrix.package }}
         run: npm --prefix frontend run build
 
       - name: Synchronize Capacitor projects
@@ -90,16 +92,105 @@ jobs:
           sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUMBER}/" "$file"
           perl -0pi -e 's/versionName "[^"]+"/versionName "1.0.$ENV{RUN_NUMBER}"/' "$file"
 
+      - name: Validate production signing and Firebase secrets
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          SIGNING_KEY: ${{ matrix.signing_key }}
+          KEYSTORE_BASE64: ${{ secrets[format('ANDROID_{0}_KEYSTORE_BASE64', matrix.signing_key)] }}
+          KEYSTORE_PASSWORD: ${{ secrets[format('ANDROID_{0}_KEYSTORE_PASSWORD', matrix.signing_key)] }}
+          KEY_ALIAS: ${{ secrets[format('ANDROID_{0}_KEY_ALIAS', matrix.signing_key)] }}
+          KEY_PASSWORD: ${{ secrets[format('ANDROID_{0}_KEY_PASSWORD', matrix.signing_key)] }}
+          EXPECTED_CERT_SHA256: ${{ vars[format('ANDROID_{0}_SIGNING_CERT_SHA256', matrix.signing_key)] }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD EXPECTED_CERT_SHA256 GOOGLE_SERVICES_JSON_BASE64; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Secret ou variable requis manquant pour Android ${SIGNING_KEY}: ${name}. Aucun APK de production ne sera publié."
+              exit 1
+            fi
+          done
+
+      - name: Configure Firebase Android clients
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          PROJECT_DIR: ${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          target="${PROJECT_DIR}/app/google-services.json"
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$target"
+          python3 - "$target" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              config = json.load(handle)
+          packages = {
+              client.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              for client in config.get("client", [])
+          }
+          expected = {"com.alliancecolis.client", "com.alliancecolis.pro"}
+          if not expected.issubset(packages):
+              raise SystemExit("google-services.json ne contient pas les deux applications Android attendues")
+          if not config.get("project_info", {}).get("project_id"):
+              raise SystemExit("google-services.json ne contient pas de projet Firebase valide")
+          PY
+
+      - name: Validate keystore certificate fingerprint
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          SIGNING_KEY: ${{ matrix.signing_key }}
+          KEYSTORE_BASE64: ${{ secrets[format('ANDROID_{0}_KEYSTORE_BASE64', matrix.signing_key)] }}
+          KEYSTORE_PASSWORD: ${{ secrets[format('ANDROID_{0}_KEYSTORE_PASSWORD', matrix.signing_key)] }}
+          KEY_ALIAS: ${{ secrets[format('ANDROID_{0}_KEY_ALIAS', matrix.signing_key)] }}
+          EXPECTED_CERT_SHA256: ${{ vars[format('ANDROID_{0}_SIGNING_CERT_SHA256', matrix.signing_key)] }}
+        run: |
+          set -euo pipefail
+          store="$RUNNER_TEMP/alliance-${SIGNING_KEY,,}-release.keystore"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$store"
+          chmod 600 "$store"
+          actual="$(keytool -list -v -keystore "$store" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ -z "$actual" || -z "$expected" || "$actual" != "$expected" ]]; then
+            echo "::error::L’empreinte du keystore Android ${SIGNING_KEY} ne correspond pas à l’empreinte approuvée. Aucun APK ne sera publié."
+            exit 1
+          fi
+          echo "ANDROID_KEYSTORE_FILE=$store" >> "$GITHUB_ENV"
+
       - name: Build release APK
         working-directory: ${{ matrix.project }}
+        env:
+          ANDROID_STORE_PASSWORD: ${{ secrets[format('ANDROID_{0}_KEYSTORE_PASSWORD', matrix.signing_key)] }}
+          ANDROID_KEY_ALIAS: ${{ secrets[format('ANDROID_{0}_KEY_ALIAS', matrix.signing_key)] }}
+          ANDROID_KEY_PASSWORD: ${{ secrets[format('ANDROID_{0}_KEY_PASSWORD', matrix.signing_key)] }}
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
-      - name: Rename APK
+      - name: Verify and stage signed APK
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         env:
+          SIGNING_KEY: ${{ matrix.signing_key }}
           APK_NAME: ${{ matrix.apk }}
-        run: cp "${{ matrix.project }}/app/build/outputs/apk/release/app-release-unsigned.apk" "${APK_NAME}"
+          PROJECT_DIR: ${{ matrix.project }}
+          EXPECTED_CERT_SHA256: ${{ vars[format('ANDROID_{0}_SIGNING_CERT_SHA256', matrix.signing_key)] }}
+        run: |
+          set -euo pipefail
+          apk="${PROJECT_DIR}/app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -s "$apk" ]]; then
+            echo "::error::L’APK Release signée est absente. Publication refusée."
+            exit 1
+          fi
+          verification="$RUNNER_TEMP/apksigner-${SIGNING_KEY}.txt"
+          sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK non configuré}}"
+          "$sdk_dir/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" > "$verification"
+          actual="$(awk -F': ' '/Signer #1 certificate SHA-256 digest:/{print $2; exit}' "$verification" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          expected="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+          if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+            echo "::error::La signature de l’APK produite ne correspond pas au certificat approuvé. Publication refusée."
+            exit 1
+          fi
+          cp "$apk" "$APK_NAME"
 
-      - name: Upload APK artifact
+      - name: Upload signed APK artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4
         with:
           name: alliance-colis-${{ matrix.variant }}-apk
@@ -107,16 +198,29 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish continuous APKs and latest.json
+    name: Publish signed APKs and notify subscribers
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ce5359b9f39985ad44bafbf63dac56c6
+      MOBILE_UPDATE_PUSH_TOKEN: ${{ secrets.MOBILE_UPDATE_PUSH_TOKEN }}
+      SUPABASE_FUNCTION_URL: https://cyhegnomrlzdbeepfnia.supabase.co/functions/v1/notify-mobile-update
     steps:
-      - name: Checkout
+      - name: Checkout master
         uses: actions/checkout@v4
         with:
           ref: master
           fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
 
       - name: Download Client APK
         uses: actions/download-artifact@v4
@@ -130,14 +234,118 @@ jobs:
           name: alliance-colis-professional-apk
           path: mobile-release
 
-      - name: Update release manifest
+      - name: Check Cloudflare access and Supabase FCM readiness
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$MOBILE_UPDATE_PUSH_TOKEN" ]]; then
+            echo "::error::CLOUDFLARE_API_TOKEN ou MOBILE_UPDATE_PUSH_TOKEN manque. Aucun APK ni manifeste ne sera publié."
+            exit 1
+          fi
+          cloudflare_project="$RUNNER_TEMP/cloudflare-project.json"
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/alliance-colis-mobile-downloads" \
+            -o "$cloudflare_project"
+          python3 - "$cloudflare_project" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              data = json.load(handle)
+          if not data.get("success") or data.get("result", {}).get("name") != "alliance-colis-mobile-downloads":
+              raise SystemExit("Le projet Cloudflare Pages de téléchargement n’est pas accessible")
+          PY
+          readiness="$RUNNER_TEMP/fcm-readiness.json"
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $MOBILE_UPDATE_PUSH_TOKEN" \
+            "$SUPABASE_FUNCTION_URL" -o "$readiness"
+          python3 - "$readiness" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              data = json.load(handle)
+          if data.get("ready") is not True:
+              raise SystemExit("La fonction de notifications Supabase n’est pas prête")
+          PY
+
+      - name: Prepare Cloudflare download deployment
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-downloads
+          cp mobile-release/Alliance-Colis-release.apk mobile-downloads/Alliance-Colis-release.apk
+          cp mobile-release/Alliance-Colis-Partners-release.apk mobile-downloads/Alliance-Colis-Partners-release.apk
+          sha256sum mobile-downloads/*.apk
+
+      - name: Upload signed APKs to Cloudflare Pages
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: npx --yes wrangler@4 pages deploy mobile-downloads --project-name alliance-colis-mobile-downloads --branch production
+
+      - name: Verify public APK downloads by checksum
+        env:
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          verify_download() {
+            local filename="$1"
+            local expected="$2"
+            local url="https://alliance-colis-mobile-downloads.pages.dev/${filename}"
+            local output="$RUNNER_TEMP/${filename}"
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent --show-error --location "${url}?ci=${RUN_ID}-${attempt}" -o "$output"; then
+                local actual
+                actual="$(sha256sum "$output" | awk '{print $1}')"
+                if [[ "$actual" == "$expected" ]]; then
+                  echo "Vérifié: ${filename}"
+                  return 0
+                fi
+              fi
+              sleep 10
+            done
+            echo "::error::Téléchargement public absent ou checksum différent pour ${filename}."
+            return 1
+          }
+          client_sha="$(sha256sum mobile-release/Alliance-Colis-release.apk | awk '{print $1}')"
+          partners_sha="$(sha256sum mobile-release/Alliance-Colis-Partners-release.apk | awk '{print $1}')"
+          verify_download "Alliance-Colis-release.apk" "$client_sha"
+          verify_download "Alliance-Colis-Partners-release.apk" "$partners_sha"
+
+      - name: Archive signed APKs in the GitHub mobile release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          title="Alliance Colis Android 1.0.${RUN_NUMBER}"
+          notes="APK signées, générées depuis master (${SOURCE_SHA:0:7}). Les liens publics de téléchargement sont hébergés sur Cloudflare Pages."
+          if gh release view mobile-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload mobile-latest \
+              mobile-release/Alliance-Colis-release.apk \
+              mobile-release/Alliance-Colis-Partners-release.apk \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit mobile-latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
+            git push origin "${GITHUB_SHA}:refs/tags/mobile-latest" --force
+          else
+            gh release create mobile-latest \
+              mobile-release/Alliance-Colis-release.apk \
+              mobile-release/Alliance-Colis-Partners-release.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$title" \
+              --notes "$notes" \
+              --latest
+          fi
+
+      - name: Update mobile manifest
         env:
           RUN_NUMBER: ${{ github.run_number }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          client_sha=$(sha256sum mobile-release/Alliance-Colis-release.apk | awk '{print $1}')
-          partners_sha=$(sha256sum mobile-release/Alliance-Colis-Partners-release.apk | awk '{print $1}')
+          client_sha="$(sha256sum mobile-release/Alliance-Colis-release.apk | awk '{print $1}')"
+          partners_sha="$(sha256sum mobile-release/Alliance-Colis-Partners-release.apk | awk '{print $1}')"
           export CLIENT_SHA="$client_sha"
           export PARTNERS_SHA="$partners_sha"
           python3 - <<'PY'
@@ -158,7 +366,7 @@ jobs:
               channel["versionName"] = version_name
               channel["versionCode"] = version_code
               channel["channel"] = "production-release"
-              channel["downloadUrl"] = f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/mobile-latest/{filename}"
+              channel["downloadUrl"] = f"https://alliance-colis-mobile-downloads.pages.dev/{filename}"
               channel["sha256"] = sha
               channel["releaseNotes"] = f"Build automatique {version_name} depuis le commit {os.environ['COMMIT_SHA'][:7]}."
           with open(path, "w", encoding="utf-8") as handle:
@@ -166,28 +374,91 @@ jobs:
               handle.write("\n")
           PY
 
-      - name: Commit latest.json to master
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/public/mobile/latest.json
-          # APK binaries stay as GitHub Release assets; GitHub rejects files over 100 MB in Git.
-          git commit -m "chore(mobile): publish continuous APK manifest" || exit 0
-          git push origin HEAD:master
-
-      - name: Replace stable mobile-latest release
+      - name: Commit mobile manifest to master
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release delete mobile-latest --repo "$GITHUB_REPOSITORY" --yes || true
-          git push origin :refs/tags/mobile-latest || true
-          gh release create mobile-latest \
-            mobile-release/Alliance-Colis-release.apk \
-            mobile-release/Alliance-Colis-Partners-release.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "Alliance Colis mobile continuous ${{ github.run_number }}" \
-            --notes "Build release automatique depuis master. APK destinées à l’application réelle Alliance Colis." \
-            --latest
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin master
+          git rebase origin/master
+          git add frontend/public/mobile/latest.json
+          git commit -m "chore(mobile): publish signed APK manifest"
+          git push origin HEAD:master
+
+      - name: Wait for the public manifest deployment
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          url="https://alliancecolis.com/mobile/latest.json?ci=${GITHUB_RUN_ID}"
+          manifest="$RUNNER_TEMP/latest-live.json"
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error --location "$url" -o "$manifest"; then
+              if python3 - "$manifest" "$RUN_NUMBER" "$SOURCE_SHA" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              data = json.load(handle)
+          expected_version = int(sys.argv[2])
+          expected_commit = sys.argv[3]
+          if data.get("buildCommit") != expected_commit:
+              raise SystemExit(1)
+          for channel, filename in [("client", "Alliance-Colis-release.apk"), ("professional", "Alliance-Colis-Partners-release.apk")]:
+              item = data.get(channel, {})
+              if item.get("versionCode") != expected_version:
+                  raise SystemExit(1)
+              if item.get("downloadUrl") != f"https://alliance-colis-mobile-downloads.pages.dev/{filename}":
+                  raise SystemExit(1)
+          PY
+              then
+                echo "Manifeste public confirmé pour 1.0.${RUN_NUMBER}."
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "::error::Le manifeste public n’a pas confirmé le build attendu. Aucune notification FCM ne sera envoyée."
+          exit 1
+
+      - name: Send FCM update notifications
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          manifest="$RUNNER_TEMP/latest-live.json"
+          for channel in client professional; do
+            payload="$RUNNER_TEMP/push-${channel}.json"
+            response="$RUNNER_TEMP/push-${channel}-response.json"
+            python3 - "$manifest" "$channel" > "$payload" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              data = json.load(handle)
+          item = data[sys.argv[2]]
+          print(json.dumps({
+              "appId": item["id"],
+              "versionName": item["versionName"],
+              "versionCode": item["versionCode"],
+              "downloadUrl": item["downloadUrl"],
+              "sha256": item["sha256"],
+              "releaseNotes": item.get("releaseNotes", ""),
+          }))
+          PY
+            curl --fail --silent --show-error --request POST \
+              -H "Authorization: Bearer $MOBILE_UPDATE_PUSH_TOKEN" \
+              -H "Content-Type: application/json" \
+              --data-binary "@$payload" \
+              "$SUPABASE_FUNCTION_URL" -o "$response"
+            cat "$response"
+            python3 - "$response" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              result = json.load(handle)
+          if not isinstance(result.get("failed"), int) or result["failed"] != 0:
+              raise SystemExit("L’envoi FCM a rencontré un échec; consulter les compteurs, aucun jeton n’est exposé.")
+          if result.get("targeted", 0) == 0:
+              print("Aucun appareil inscrit pour cette application; aucune notification n’était à envoyer.")
+          PY
+          done

@@ -3,6 +3,7 @@ import { listNotifications, markAllNotificationsRead, markNotificationRead } fro
 import type { AppNotification } from "../../services/notificationService";
 import { supabase } from "../../lib/supabase";
 import { CANONICAL_APP_ORIGIN, enableWebPush, isOfficialPushOrigin, isWebPushSupported } from "../../services/webPushService";
+import { disableMobileUpdatePush, enableMobileUpdatePush, isMobileUpdatePushAvailable, isMobileUpdatePushEnabled, refreshMobileUpdatePushSubscription } from "../../services/mobileUpdatePushService";
 
 type Props = { userId: string };
 
@@ -16,7 +17,16 @@ export default function NotificationBell({ userId }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pushState, setPushState] = useState<"idle" | "enabling" | "enabled">("idle");
+  const nativePush = isMobileUpdatePushAvailable();
+  const mobileUpdateEnabled = nativePush && isMobileUpdatePushEnabled(userId);
   const officialPushOrigin = isOfficialPushOrigin();
+
+  useEffect(() => {
+    const active = nativePush && isMobileUpdatePushEnabled(userId);
+    if (active) void refreshMobileUpdatePushSubscription(userId).catch((cause) => {
+      setError(cause instanceof Error ? cause.message : "Impossible d’actualiser les alertes de mise à jour.");
+    });
+  }, [nativePush, userId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,6 +71,22 @@ export default function NotificationBell({ userId }: Props) {
     }
   }
 
+  async function handleMobileUpdatePush() {
+    setPushState("enabling");
+    setError(null);
+    try {
+      if (mobileUpdateEnabled) {
+        await disableMobileUpdatePush(userId);
+      } else {
+        await enableMobileUpdatePush(userId);
+      }
+      setPushState("idle");
+    } catch (cause) {
+      setPushState("idle");
+      setError(cause instanceof Error ? cause.message : "Impossible de modifier les alertes de mise à jour.");
+    }
+  }
+
   async function handleRead(notificationId: string) {
     try {
       await markNotificationRead(notificationId, userId);
@@ -92,7 +118,15 @@ export default function NotificationBell({ userId }: Props) {
         <section className="ac-notification__panel" aria-label="Notifications">
           <header><div><span className="ac-home__eyebrow">Alliance Colis</span><h2>Notifications</h2></div><button onClick={() => setOpen(false)} aria-label="Fermer">×</button></header>
           {error && <p className="ac-notification__error">{error}</p>}
-          {isWebPushSupported() && pushState !== "enabled" && (
+          {nativePush && (
+            <>
+              <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleMobileUpdatePush()}>
+                {pushState === "enabling" ? "Activation…" : mobileUpdateEnabled ? "Désactiver les alertes de mise à jour" : "Activer les alertes de mise à jour"}
+              </button>
+              <p className="ac-notification__empty">{mobileUpdateEnabled ? "Alertes de mise à jour activées sur cet appareil." : "Recevez une notification directe lorsqu’une nouvelle version Android est disponible."}</p>
+            </>
+          )}
+          {!nativePush && isWebPushSupported() && pushState !== "enabled" && (
             officialPushOrigin ? (
               <>
                 <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleEnablePush()}>
@@ -106,7 +140,7 @@ export default function NotificationBell({ userId }: Props) {
               </a>
             )
           )}
-          {pushState === "enabled" && <p className="ac-notification__empty">Notifications natives activées sur ce téléphone.</p>}
+          {!nativePush && pushState === "enabled" && <p className="ac-notification__empty">Notifications activées sur ce téléphone.</p>}
           {loading && <p className="ac-notification__empty">Chargement…</p>}
           {!loading && !error && items.length === 0 && <p className="ac-notification__empty">Aucune notification pour le moment.</p>}
           {!loading && items.length > 0 && <>

@@ -1,21 +1,25 @@
 import { useEffect, useState } from "react";
 import { checkForMobileUpdate, openMobileUpdate, type MobileUpdateAvailable } from "../../services/mobileUpdateService";
+import { initializeMobileUpdatePushListeners, onMobileUpdatePushRefresh } from "../../services/mobileUpdatePushService";
 
 export default function MobileUpdateBanner() {
   const [update, setUpdate] = useState<MobileUpdateAvailable | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    void checkForMobileUpdate()
-      .then((available) => {
+    void initializeMobileUpdatePushListeners().catch(() => undefined);
+    const refresh = () => {
+      void checkForMobileUpdate().then((available) => {
         if (active) setUpdate(available);
-      })
-      .catch((error) => {
-        console.warn("Vérification de mise à jour mobile ignorée :", error);
-      });
+      }).catch(() => undefined);
+    };
+    refresh();
+    const unsubscribe = onMobileUpdatePushRefresh(refresh);
     return () => {
+      unsubscribe();
       active = false;
     };
   }, []);
@@ -26,8 +30,11 @@ export default function MobileUpdateBanner() {
     const availableUpdate = update;
     if (!availableUpdate) return;
     setOpening(true);
+    setError(null);
     try {
       await openMobileUpdate(availableUpdate.channel);
+    } catch {
+      setError("Le lien de téléchargement n’a pas pu être ouvert. Réessayez plus tard.");
     } finally {
       setOpening(false);
     }
@@ -40,6 +47,7 @@ export default function MobileUpdateBanner() {
       <p className="ac-text-sm">
         Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections.
       </p>
+      {error && <p className="ac-text-sm" role="alert">{error}</p>}
       {update.channel.releaseNotes && <p className="ac-text-sm">{update.channel.releaseNotes}</p>}
       <div className="ac-mobile-update__actions">
         <button className="ac-btn ac-btn--primary" type="button" onClick={() => void handleUpdate()} disabled={opening}>

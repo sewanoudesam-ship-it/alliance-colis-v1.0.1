@@ -85,5 +85,17 @@ export async function checkForMobileUpdate(): Promise<MobileUpdateAvailable | nu
 }
 
 export async function openMobileUpdate(channel: MobileChannel): Promise<void> {
-  await Browser.open({ url: channel.downloadUrl, presentationStyle: "popover" });
+  const expectedFile = channel.id === "com.alliancecolis.client" ? "Alliance-Colis-release.apk" : channel.id === "com.alliancecolis.pro" ? "Alliance-Colis-Partners-release.apk" : null;
+  let url: URL;
+  try { url = new URL(channel.downloadUrl); } catch { throw new Error("URL de mise à jour invalide."); }
+  const cloudflareDownload = expectedFile !== null
+    && url.origin === "https://alliance-colis-mobile-downloads.pages.dev"
+    && url.pathname === `/${expectedFile}`;
+  const legacyReleaseDownload = expectedFile !== null
+    && url.origin === "https://github.com"
+    && url.pathname === `/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/${expectedFile}`;
+  if (!expectedFile || url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash || (!cloudflareDownload && !legacyReleaseDownload)) {
+    throw new Error("URL de mise à jour non autorisée.");
+  }
+  await Browser.open({ url: url.toString(), presentationStyle: "popover" });
 }
