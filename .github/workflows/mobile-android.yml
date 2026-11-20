@@ -382,7 +382,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin master
-          git rebase origin/master
+          git rebase --autostash origin/master
           git add frontend/public/mobile/latest.json
           git commit -m "chore(mobile): publish signed APK manifest"
           git push origin HEAD:master
