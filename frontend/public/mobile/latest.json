@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-18T07:52:50.520197+00:00",
+  "generatedAt": "2026-11-20T06:56:16.103940+00:00",
   "minimumSupportedVersion": {
     "client": "1.0.0",
     "professional": "1.0.0"
@@ -8,24 +8,24 @@
   "client": {
     "id": "com.alliancecolis.client",
     "name": "Alliance Colis",
-    "versionName": "1.0.14",
-    "versionCode": 14,
+    "versionName": "1.0.17",
+    "versionCode": 17,
     "channel": "production-release",
     "mandatory": false,
-    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-release.apk",
-    "sha256": "1a28b0f62aa189b65d6540d1eeca2eb008403e7b1a78c5ec8038119de584d9e8",
-    "releaseNotes": "Build automatique 1.0.14 depuis le commit 9c8ef7b."
+    "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-release.apk",
+    "sha256": "76e647a1c48a0b19563b6db3e192eff5b9b16556367c9e143de11f239402190a",
+    "releaseNotes": "Build automatique 1.0.17 depuis le commit 96a2dce."
   },
   "professional": {
     "id": "com.alliancecolis.pro",
     "name": "Alliance Colis Partners",
-    "versionName": "1.0.14",
-    "versionCode": 14,
+    "versionName": "1.0.17",
+    "versionCode": 17,
     "channel": "production-release",
     "mandatory": false,
-    "downloadUrl": "https://github.com/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/Alliance-Colis-Partners-release.apk",
-    "sha256": "e941541b04ed8c86f1eb3133aa736b3e8eaa1350654f1dc34d5738961265526e",
-    "releaseNotes": "Build automatique 1.0.14 depuis le commit 9c8ef7b."
+    "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-Partners-release.apk",
+    "sha256": "40817ddecff87db50001e3e7b13b189586e956b0323845ca4b9126f205ee85da",
+    "releaseNotes": "Build automatique 1.0.17 depuis le commit 96a2dce."
   },
-  "buildCommit": "9c8ef7b32bc2f2b9f97b8529f82f220c612a0688"
+  "buildCommit": "96a2dce74ab50e3066fb10c37a94902922391f9c"
 }
