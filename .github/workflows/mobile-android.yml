@@ -39,11 +39,13 @@ jobs:
             signing_key: CLIENT
             project: frontend/android-client
             package: com.alliancecolis.client
+            surface: client
             apk: Alliance-Colis-release.apk
           - variant: professional
             signing_key: PARTNERS
             project: frontend/android-pro
             package: com.alliancecolis.pro
+            surface: pro
             apk: Alliance-Colis-Partners-release.apk
     defaults:
       run:
@@ -73,6 +75,17 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
 
+      - name: Validate production Mapbox configuration
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${MAPBOX_PUBLIC_TOKEN:-}" ]]; then
+            echo "::error::Le secret GitHub MAPBOX_PUBLIC_TOKEN est requis pour produire une APK avec la carte Mapbox."
+            exit 1
+          fi
+
       - name: Ensure Client and Partners signing certificates are distinct
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         env:
@@ -96,8 +109,10 @@ jobs:
       - name: Build web application
         env:
           VITE_SUPABASE_URL: https://cyhegnomrlzdbeepfnia.supabase.co
-          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN5aGVnbm9tcmx6ZGJlZXBmbmlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc1OTk2NDQsImV4cCI6MjA5MzE3NTY0NH0.NLjpFUavXjwPwYqLAwGfFPDBaFAruuLShSHFUxY5s1k
+          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFub24iLCJpYXQiOjE3Nzc1OTk2NDQsImV4cCI6MjA5MzE3NTY0NH0.NLjpFUavXjwPwYqLAwGfFPDBaFAruuLShSHFUxY5s1k
           VITE_MOBILE_APP_ID: ${{ matrix.package }}
+          VITE_APP_SURFACE: ${{ matrix.surface }}
+          VITE_MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
         run: npm --prefix frontend run build
 
       - name: Synchronize Capacitor projects
