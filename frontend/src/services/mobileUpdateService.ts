@@ -2,7 +2,7 @@ import { App } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 
-const UPDATE_MANIFEST_URL = "/mobile/latest.json";
+const UPDATE_MANIFEST_URL = "https://alliance-colis-v1-0-1.pages.dev/mobile/latest.json";
 
 type MobileChannel = {
   id: string;

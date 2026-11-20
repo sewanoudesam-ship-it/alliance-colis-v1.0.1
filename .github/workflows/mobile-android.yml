@@ -73,6 +73,26 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
 
+      - name: Ensure Client and Partners signing certificates are distinct
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          CLIENT_CERT_SHA256: ${{ vars.ANDROID_CLIENT_SIGNING_CERT_SHA256 }}
+          PARTNERS_CERT_SHA256: ${{ vars.ANDROID_PARTNERS_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          normalize() { printf '%s' "$1" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]'; }
+          client="$(normalize "$CLIENT_CERT_SHA256")"
+          partners="$(normalize "$PARTNERS_CERT_SHA256")"
+          if [[ ! "$client" =~ ^[[:xdigit:]]{64}$ || ! "$partners" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Les empreintes de signature attendues des deux applications sont absentes ou invalides."
+            exit 1
+          fi
+          if [[ "$client" == "$partners" ]]; then
+            echo "::error::Client et Partenaires doivent utiliser des certificats de signature distincts."
+            exit 1
+          fi
+          echo "Certificats de signature Client et Partenaires distincts confirmés."
+
       - name: Build web application
         env:
           VITE_SUPABASE_URL: https://cyhegnomrlzdbeepfnia.supabase.co
@@ -403,7 +423,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          url="https://alliancecolis.com/mobile/latest.json?ci=${GITHUB_RUN_ID}"
+          url="https://alliance-colis-v1-0-1.pages.dev/mobile/latest.json?ci=${GITHUB_RUN_ID}"
           manifest="$RUNNER_TEMP/latest-live.json"
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error --location "$url" -o "$manifest"; then

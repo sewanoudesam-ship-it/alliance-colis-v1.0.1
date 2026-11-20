@@ -16,6 +16,14 @@ frontend/android-pro/.gradle/
 frontend/android-pro/build/
 frontend/android-pro/app/build/
 frontend/android-pro/local.properties
+# Keep signing material and per-developer Firebase configuration out of Git.
+*.jks
+*.keystore
+*.p12
+*.pfx
+**/keystore.properties
+**/signing.properties
+**/google-services.json
 frontend/android-pro/capacitor-cordova-android-plugins/build/
 supabase/functions/.env
 supabase/.temp/
