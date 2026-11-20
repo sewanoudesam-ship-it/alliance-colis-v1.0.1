@@ -73,6 +73,26 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
 
+      - name: Ensure Client and Partners signing certificates are distinct
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        env:
+          CLIENT_CERT_SHA256: ${{ vars.ANDROID_CLIENT_SIGNING_CERT_SHA256 }}
+          PARTNERS_CERT_SHA256: ${{ vars.ANDROID_PARTNERS_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          normalize() { printf '%s' "$1" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]'; }
+          client="$(normalize "$CLIENT_CERT_SHA256")"
+          partners="$(normalize "$PARTNERS_CERT_SHA256")"
+          if [[ ! "$client" =~ ^[[:xdigit:]]{64}$ || ! "$partners" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Les empreintes de signature attendues des deux applications sont absentes ou invalides."
+            exit 1
+          fi
+          if [[ "$client" == "$partners" ]]; then
+            echo "::error::Client et Partenaires doivent utiliser des certificats de signature distincts."
+            exit 1
+          fi
+          echo "Certificats de signature Client et Partenaires distincts confirmés."
+
       - name: Build web application
         env:
           VITE_SUPABASE_URL: https://cyhegnomrlzdbeepfnia.supabase.co
@@ -244,10 +264,15 @@ jobs:
             exit 1
           fi
           cloudflare_project="$RUNNER_TEMP/cloudflare-project.json"
-          curl --fail --silent --show-error \
+          cloudflare_status="$(curl --silent --show-error --location --write-out '%{http_code}' \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/alliance-colis-mobile-downloads" \
-            -o "$cloudflare_project"
+            -o "$cloudflare_project")"
+          if [[ "$cloudflare_status" != "200" ]]; then
+            echo "::error::Cloudflare Pages readiness failed with HTTP ${cloudflare_status}."
+            cat "$cloudflare_project"
+            exit 1
+          fi
           python3 - "$cloudflare_project" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8") as handle:
@@ -256,9 +281,14 @@ jobs:
               raise SystemExit("Le projet Cloudflare Pages de téléchargement n’est pas accessible")
           PY
           readiness="$RUNNER_TEMP/fcm-readiness.json"
-          curl --fail --silent --show-error \
+          supabase_status="$(curl --silent --show-error --location --write-out '%{http_code}' \
             -H "Authorization: Bearer $MOBILE_UPDATE_PUSH_TOKEN" \
-            "$SUPABASE_FUNCTION_URL" -o "$readiness"
+            "$SUPABASE_FUNCTION_URL" -o "$readiness")"
+          if [[ "$supabase_status" != "200" ]]; then
+            echo "::error::Supabase FCM readiness failed with HTTP ${supabase_status}."
+            cat "$readiness"
+            exit 1
+          fi
           python3 - "$readiness" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8") as handle:
@@ -393,7 +423,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          url="https://alliancecolis.com/mobile/latest.json?ci=${GITHUB_RUN_ID}"
+          url="https://alliance-colis-v1-0-1.pages.dev/mobile/latest.json?ci=${GITHUB_RUN_ID}"
           manifest="$RUNNER_TEMP/latest-live.json"
           for attempt in $(seq 1 30); do
             if curl --fail --silent --show-error --location "$url" -o "$manifest"; then
