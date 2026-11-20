@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-20T06:56:16.103940+00:00",
+  "generatedAt": "2026-11-20T07:25:46.996764+00:00",
   "minimumSupportedVersion": {
     "client": "1.0.0",
     "professional": "1.0.0"
@@ -13,7 +13,7 @@
     "channel": "production-release",
     "mandatory": false,
     "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-release.apk",
-    "sha256": "76e647a1c48a0b19563b6db3e192eff5b9b16556367c9e143de11f239402190a",
+    "sha256": "f382fd74e4c149745b48737e46675e8431059c434103e464c1117d98f47d3a29",
     "releaseNotes": "Build automatique 1.0.17 depuis le commit 96a2dce."
   },
   "professional": {
@@ -24,7 +24,7 @@
     "channel": "production-release",
     "mandatory": false,
     "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-Partners-release.apk",
-    "sha256": "40817ddecff87db50001e3e7b13b189586e956b0323845ca4b9126f205ee85da",
+    "sha256": "c2065dfc65f8ebf4db61dd4290f3113c73fb6913ee21420f5da43a2fb6a04337",
     "releaseNotes": "Build automatique 1.0.17 depuis le commit 96a2dce."
   },
   "buildCommit": "96a2dce74ab50e3066fb10c37a94902922391f9c"
