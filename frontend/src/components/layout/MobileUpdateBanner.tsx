@@ -42,13 +42,10 @@ export default function MobileUpdateBanner() {
 
   return (
     <section className="ac-card ac-card--pad ac-mobile-update" role="status" aria-live="polite">
-      <p className="ac-eyebrow">Nouvelle version disponible</p>
-      <h2 className="ac-section-title">Alliance Colis {update.channel.versionName}</h2>
       <p className="ac-text-sm">
-        Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections.
+        Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections
       </p>
       {error && <p className="ac-text-sm" role="alert">{error}</p>}
-      {update.channel.releaseNotes && <p className="ac-text-sm">{update.channel.releaseNotes}</p>}
       <div className="ac-mobile-update__actions">
         <button className="ac-btn ac-btn--primary" type="button" onClick={() => void handleUpdate()} disabled={opening}>
           {opening ? "Ouverture…" : "Télécharger la mise à jour"}

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
 import { getCart } from "./services/cartService";
@@ -62,9 +63,11 @@ function formatReferralWindowTime(value: string) {
 }
 
 export default function PublicApp() {
-  const appSurface = import.meta.env.VITE_APP_SURFACE ?? "all";
+  const configuredSurface = import.meta.env.VITE_APP_SURFACE;
+  const appSurface: "all" | "client" | "pro" = configuredSurface === "client" || configuredSurface === "pro" ? configuredSurface : "all";
+  const invalidNativeSurface = Capacitor.isNativePlatform() && configuredSurface !== "client" && configuredSurface !== "pro";
   const { user, initializing, logout } = useAuth();
-  const { profile, loading: profileLoading, refresh: refreshProfile } = useProfile(user?.id);
+  const { profile, loading: profileLoading, errorKind: profileErrorKind, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
   // Un compte client peut être filleul, mais ne participe jamais au programme.
   // L'accès partenaire exige un rôle vendeur/coursier effectivement actif.
@@ -183,6 +186,7 @@ export default function PublicApp() {
 
   // Le lien Supabase de récupération doit toujours rester dans AuthGate,
   // même si Supabase a déjà restauré une session de récupération.
+  if (invalidNativeSurface) return <NotFoundScreen onLogout={logout} />;
   if (isPasswordResetRoute) return <AuthGate />;
 
   if (publicShopSlug) {
@@ -320,6 +324,7 @@ export default function PublicApp() {
             }}
             trackingOrderId={trackingOrderId}
             workspace={workspace}
+            appSurface={appSurface}
             onOpenMarketplace={(query, shopId) => {
               navigateWithParams({ workspace: "customer", tab: "market", q: query?.trim() || undefined, shop_id: shopId, order_id: undefined });
             }}
@@ -329,8 +334,9 @@ export default function PublicApp() {
         ) : (
           <div className="ac-empty">
             <div className="ac-empty__icon">⏳</div>
-            <div className="ac-empty__title">{profileLoading ? "Chargement de votre profil…" : "Profil indisponible"}</div>
-            <div className="ac-empty__text">Le menu reste disponible pour vous déconnecter ou consulter les informations légales.</div>
+            <div className="ac-empty__title">{profileLoading ? "Chargement de votre profil…" : profileErrorKind === "missing" ? "Profil introuvable" : "Profil indisponible"}</div>
+            <div className="ac-empty__text">{profileLoading ? "" : profileErrorKind === "missing" ? "Votre compte est authentifié, mais son profil n’a pas été trouvé. Déconnectez-vous puis reconnectez-vous." : "Vérifiez votre connexion puis réessayez."}</div>
+            {!profileLoading && <button className="ac-btn ac-btn--primary ac-mt-8" type="button" onClick={() => { void refreshProfile(); }}>Réessayer</button>}
           </div>
         )}
       </main>

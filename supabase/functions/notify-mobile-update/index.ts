@@ -242,9 +242,8 @@ Deno.serve(async (request) => {
               message: {
                 token: device.fcm_token,
                 notification: {
-                  title: "Mise à jour disponible",
-                  body:
-                    `Version ${versionName} disponible. Touchez pour la télécharger.`,
+                  title: "Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections",
+                  body: "",
                 },
                 data: messageData,
                 android: { priority: "HIGH", ttl: "86400s" },

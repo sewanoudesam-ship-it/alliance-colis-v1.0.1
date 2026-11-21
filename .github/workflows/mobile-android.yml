@@ -413,7 +413,7 @@ jobs:
               channel["channel"] = "production-release"
               channel["downloadUrl"] = f"https://alliance-colis-mobile-downloads.pages.dev/{filename}"
               channel["sha256"] = sha
-              channel["releaseNotes"] = f"Build automatique {version_name} depuis le commit {os.environ['COMMIT_SHA'][:7]}."
+              channel["releaseNotes"] = "Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections"
           with open(path, "w", encoding="utf-8") as handle:
               json.dump(manifest, handle, ensure_ascii=False, indent=2)
               handle.write("\n")
@@ -488,7 +488,7 @@ jobs:
               "versionCode": item["versionCode"],
               "downloadUrl": item["downloadUrl"],
               "sha256": item["sha256"],
-              "releaseNotes": item.get("releaseNotes", ""),
+              "releaseNotes": "Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections",
           }))
           PY
             curl --fail --silent --show-error --request POST \

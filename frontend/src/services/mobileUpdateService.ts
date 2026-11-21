@@ -1,10 +1,9 @@
 import { App } from "@capacitor/app";
-import { Browser } from "@capacitor/browser";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 
 const UPDATE_MANIFEST_URL = "https://alliancecolis.com/mobile/latest.json";
 
-type MobileChannel = {
+export type MobileChannel = {
   id: string;
   name: string;
   versionName: string;
@@ -15,6 +14,12 @@ type MobileChannel = {
   sha256: string;
   releaseNotes?: string;
 };
+
+type NativeUpdaterPlugin = {
+  downloadAndInstall(options: { url: string; fileName: string; sha256: string }): Promise<void>;
+};
+
+const NativeUpdater = registerPlugin<NativeUpdaterPlugin>("NativeUpdater");
 
 type MobileUpdateManifest = {
   schemaVersion: number;
@@ -91,11 +96,15 @@ export async function openMobileUpdate(channel: MobileChannel): Promise<void> {
   const cloudflareDownload = expectedFile !== null
     && url.origin === "https://alliance-colis-mobile-downloads.pages.dev"
     && url.pathname === `/${expectedFile}`;
-  const legacyReleaseDownload = expectedFile !== null
-    && url.origin === "https://github.com"
-    && url.pathname === `/sewanoudesam-ship-it/alliance-colis-v1.0.1/releases/download/mobile-latest/${expectedFile}`;
-  if (!expectedFile || url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash || (!cloudflareDownload && !legacyReleaseDownload)) {
+  if (!expectedFile || url.protocol !== "https:" || url.port || url.username || url.password || url.search || url.hash || !cloudflareDownload) {
     throw new Error("URL de mise à jour non autorisée.");
   }
-  await Browser.open({ url: url.toString(), presentationStyle: "popover" });
+  if (!Capacitor.isNativePlatform()) {
+    throw new Error("Les mises à jour sont disponibles dans l’application Android.");
+  }
+  await NativeUpdater.downloadAndInstall({
+    url: url.toString(),
+    fileName: expectedFile,
+    sha256: channel.sha256,
+  });
 }
