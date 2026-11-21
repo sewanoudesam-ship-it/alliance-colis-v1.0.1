@@ -23,6 +23,7 @@ type Props = {
   onPaymentConfirmed: (orderId: string) => void;
   trackingOrderId?: string;
   workspace: "customer" | "professional";
+  appSurface?: "all" | "client" | "pro";
   onOpenMarketplace: (query?: string, shopId?: string) => void;
   marketSearch: string;
   marketShopId?: string;
@@ -33,12 +34,13 @@ type Props = {
  * routes existantes restent inchangés; seul l’habillage de l’accueil client
  * est présenté dans un nouveau système visuel.
  */
-export default function RoleRouter({ profile, tab, onCartChanged, onPaymentConfirmed, trackingOrderId, workspace, onOpenMarketplace, marketSearch, marketShopId }: Props) {
+export default function RoleRouter({ profile, tab, onCartChanged, onPaymentConfirmed, trackingOrderId, workspace, appSurface = "all", onOpenMarketplace, marketSearch, marketShopId }: Props) {
   const role = getPrimaryRole(profile);
   const { id: userId } = profile;
+  const effectiveWorkspace = appSurface === "client" ? "customer" : appSurface === "pro" ? "professional" : workspace;
 
-  if (workspace === "professional" && role === "seller") return <Suspense fallback={<DeferredRoleScreen />}><SellerDashboard userId={userId} /></Suspense>;
-  if (workspace === "professional" && role === "courier") return <Suspense fallback={<DeferredRoleScreen />}><CourierDashboard userId={userId} /></Suspense>;
+  if (effectiveWorkspace === "professional" && role === "seller") return <Suspense fallback={<DeferredRoleScreen />}><SellerDashboard userId={userId} /></Suspense>;
+  if (effectiveWorkspace === "professional" && role === "courier") return <Suspense fallback={<DeferredRoleScreen />}><CourierDashboard userId={userId} /></Suspense>;
 
   if (role === "seller_pending") return <Suspense fallback={<DeferredRoleScreen />}><KycScreen userId={userId} target="seller" /></Suspense>;
   if (role === "courier_pending") return <Suspense fallback={<DeferredRoleScreen />}><KycScreen userId={userId} target="courier" /></Suspense>;

@@ -1,7 +1,7 @@
-import { Browser } from "@capacitor/browser";
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { supabase } from "../lib/supabase";
+import { openMobileUpdate } from "./mobileUpdateService";
 
 const APP_ID = import.meta.env.VITE_MOBILE_APP_ID;
 const STORAGE_PREFIX = "alliance-colis.mobile-update-push";
@@ -36,7 +36,20 @@ function appIdForUrl(url: string): string | null {
 async function handleNotificationAction(data: Record<string, unknown> | undefined): Promise<void> {
   if (data?.type !== "mobile_update" || data.appId !== APP_ID || typeof data.downloadUrl !== "string") return;
   if (!appIdForUrl(data.downloadUrl)) return;
-  await Browser.open({ url: data.downloadUrl, presentationStyle: "popover" });
+  const versionName = typeof data.versionName === "string" ? data.versionName : "1.0.0";
+  const versionCode = Number(data.versionCode);
+  const sha256 = typeof data.sha256 === "string" ? data.sha256 : "";
+  if (!Number.isSafeInteger(versionCode) || !/^[a-fA-F0-9]{64}$/.test(sha256)) return;
+  await openMobileUpdate({
+    id: APP_ID,
+    name: "Alliance Colis",
+    versionName,
+    versionCode,
+    channel: "production-release",
+    mandatory: false,
+    downloadUrl: data.downloadUrl,
+    sha256,
+  });
 }
 async function setupListeners(): Promise<void> {
   if (listenerSetup) return listenerSetup;
