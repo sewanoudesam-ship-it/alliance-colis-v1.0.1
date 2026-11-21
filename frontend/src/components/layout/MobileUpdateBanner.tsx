@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { checkForMobileUpdate, openMobileUpdate, type MobileUpdateAvailable } from "../../services/mobileUpdateService";
-import { initializeMobileUpdatePushListeners, onMobileUpdatePushRefresh } from "../../services/mobileUpdatePushService";
+import { initializeMobileUpdatePushListeners, onMobileUpdatePushAction, onMobileUpdatePushRefresh } from "../../services/mobileUpdatePushService";
 
 export default function MobileUpdateBanner() {
   const [update, setUpdate] = useState<MobileUpdateAvailable | null>(null);
@@ -18,8 +18,12 @@ export default function MobileUpdateBanner() {
     };
     refresh();
     const unsubscribe = onMobileUpdatePushRefresh(refresh);
+    const unsubscribeAction = onMobileUpdatePushAction(() => {
+      if (active) setDismissed(true);
+    });
     return () => {
       unsubscribe();
+      unsubscribeAction();
       active = false;
     };
   }, []);
