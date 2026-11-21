@@ -63,12 +63,27 @@ public class NativeUpdatePlugin extends Plugin {
             if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) throw new Exception("download_failed");
 
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            long totalBytes = connection.getContentLengthLong();
+            long downloadedBytes = 0;
+            int lastReportedPercent = -1;
             try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(apk)) {
                 byte[] buffer = new byte[8192];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
                     digest.update(buffer, 0, count);
                     output.write(buffer, 0, count);
+                    downloadedBytes += count;
+                    if (totalBytes > 0) {
+                        int percent = (int) Math.min(100, (downloadedBytes * 100) / totalBytes);
+                        if (percent != lastReportedPercent) {
+                            lastReportedPercent = percent;
+                            JSObject progress = new JSObject();
+                            progress.put("downloadedBytes", downloadedBytes);
+                            progress.put("totalBytes", totalBytes);
+                            progress.put("progress", percent / 100.0);
+                            notifyListeners("downloadProgress", progress);
+                        }
+                    }
                 }
             }
             if (!toHex(digest.digest()).equals(expectedSha256)) throw new Exception("checksum_mismatch");
