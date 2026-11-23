@@ -31,7 +31,7 @@ export function isWebPushSupported(): boolean {
   return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
-export async function enableWebPush(userId: string): Promise<void> {
+export async function enableWebPush(userId: string, targetSurface: "customer" | "professional"): Promise<void> {
   if (!isWebPushSupported()) throw new Error("Les notifications natives ne sont pas disponibles sur ce navigateur.");
   if (!isOfficialPushOrigin()) {
     throw new Error(`Ouvrez ${CANONICAL_APP_ORIGIN} pour réactiver les notifications sur le domaine officiel.`);
@@ -60,6 +60,7 @@ export async function enableWebPush(userId: string): Promise<void> {
   const expirationTime = (subscription as PushSubscription & { expirationTime?: number | null }).expirationTime;
   const { error } = await supabase.from("push_subscriptions").upsert({
     user_id: userId,
+    target_surface: targetSurface,
     endpoint: subscription.endpoint,
     p256dh,
     auth,

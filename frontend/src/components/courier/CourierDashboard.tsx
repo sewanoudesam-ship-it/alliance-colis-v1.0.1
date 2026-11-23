@@ -282,7 +282,7 @@ export default function CourierDashboard({ userId }: Props) {
     writeCourierAvailabilityIntent(userId, !activeDelivery);
     setPresenceMessage("Autorisez la géolocalisation pour passer en ligne.");
     if (isWebPushSupported()) {
-      void enableWebPush(userId).catch((error: unknown) => {
+      void enableWebPush(userId, "professional").catch((error: unknown) => {
         setPresenceMessage(error instanceof Error ? `${error.message} Vous resterez visible dans l'application.` : "Activez les notifications pour recevoir les courses sur ce téléphone.");
       });
     }

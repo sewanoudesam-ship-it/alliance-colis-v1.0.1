@@ -234,7 +234,7 @@ export default function PublicApp() {
             <img src={logo} alt="Alliance Colis" width={28} height={28} />
             <span>Alliance Colis</span>
           </div>
-          <NotificationBell userId={user.id} />
+          <NotificationBell userId={user.id} surface={workspace === "professional" ? "professional" : "customer"} />
         </div>
         <div className="ac-diamond-strip" />
       </header>
@@ -282,8 +282,9 @@ export default function PublicApp() {
             cancelled={isPaymentCancelled}
             orderId={params.get("order_id") ?? undefined}
             onDone={() => {
+              const returnedOrderId = params.get("order_id") ?? undefined;
               clearPaymentReturnParams();
-              setTab("tracking");
+              navigateWithParams({ workspace: "customer", tab: "tracking", order_id: returnedOrderId });
             }}
           />
         ) : kycTarget ? (

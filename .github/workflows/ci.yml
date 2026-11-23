@@ -82,6 +82,9 @@ jobs:
           deno fmt --check supabase/functions/notify-mobile-update/index.ts
           deno lint supabase/functions/notify-mobile-update/index.ts
           deno check --node-modules-dir=auto supabase/functions/notify-mobile-update/index.ts
+          deno fmt --check supabase/functions/send-web-push/index.ts
+          deno lint supabase/functions/send-web-push/index.ts
+          deno check --node-modules-dir=auto supabase/functions/send-web-push/index.ts
 
   deploy_l2_l3_delivery_functions:
     name: Deploy L2/L3 delivery Edge Functions
@@ -138,6 +141,8 @@ jobs:
           supabase functions deploy feexpay-webhook --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
           # Mobile update pushes use a dedicated bearer token and FCM service-account OAuth, not a user JWT.
           supabase functions deploy notify-mobile-update --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
+          # Business notifications are authenticated by the database Vault trigger token.
+          supabase functions deploy send-web-push --project-ref "$SUPABASE_PROJECT_REF" --no-verify-jwt --yes
 
   deploy_live_navigation:
     name: Deploy live courier navigation

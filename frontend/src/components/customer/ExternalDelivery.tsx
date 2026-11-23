@@ -10,6 +10,7 @@ import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import { navigateWithParams } from "../../lib/navigation";
 
 type Point = {
   address: string;
@@ -82,7 +83,6 @@ export default function ExternalDelivery() {
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
-  const [fulfillmentPending, setFulfillmentPending] = useState(false);
   const mapAddressRequestRef = useRef<Record<"pickup" | "destination", number>>({ pickup: 0, destination: 0 });
 
   function updatePoint(kind: "pickup" | "destination", patch: Partial<Point>) {
@@ -387,7 +387,6 @@ export default function ExternalDelivery() {
     setPaymentStatus(null);
     setPaymentReference(null);
     setPaymentId(null);
-    setFulfillmentPending(false);
     setError(null);
     setNotice("Aucun paiement n’a été lancé. Vous pouvez recommencer le parcours.");
   }
@@ -474,7 +473,6 @@ export default function ExternalDelivery() {
     setNotice(null);
     try {
       const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
-      setFulfillmentPending(Boolean(result.fulfillmentPending));
       setPaymentId(result.paymentId ?? null);
       if (result.status) setPaymentStatus(result.status);
       setPaymentReference(result.reference ?? null);
@@ -658,11 +656,9 @@ export default function ExternalDelivery() {
                 setNotice("Le paiement n’est pas encore confirmé par le serveur. Ne le relancez pas; son statut continue d’être vérifié.");
                 return;
               }
-              setNotice(fulfillmentPending
-                ? "Paiement confirmé; la livraison reste en reprise technique. Ne payez pas à nouveau. Le dispatch demeure exclusivement administrateur."
-                : "Le paiement est confirmé par le serveur. Le dispatch reste exclusivement administrateur.");
+              navigateWithParams({ workspace: "customer", tab: "tracking", order_id: requestId });
             }}
-            onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setPaymentId(null); setFulfillmentPending(false); setNotice(null); window.setTimeout(() => void pay(), 0); }}
+            onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setPaymentId(null); setNotice(null); window.setTimeout(() => void pay(), 0); }}
             continueLabel="Continuer"
           />}
         </div>}

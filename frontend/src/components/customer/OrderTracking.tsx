@@ -86,7 +86,12 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       if (!initialOrderId) return;
       const initialOrder = data.find((order) => order.id === initialOrderId)
         ?? await getCustomerOrder(userId, initialOrderId);
-      if (mounted && initialOrder) await openOrder(initialOrder);
+      if (mounted && initialOrder) {
+        await openOrder(initialOrder);
+        return;
+      }
+      const initialService = history.find((item) => item.service_id === initialOrderId);
+      if (mounted && initialService) await openDeliveryRequest(initialService);
     }
     void loadOrders();
     return () => { mounted = false; };

@@ -6,6 +6,7 @@ import { openMobileUpdate } from "./mobileUpdateService";
 const APP_ID = import.meta.env.VITE_MOBILE_APP_ID;
 const STORAGE_PREFIX = "alliance-colis.mobile-update-push";
 const REFRESH_EVENT = "alliance-colis:mobile-update-push-refresh";
+export const NATIVE_NOTIFICATION_REFRESH_EVENT = "alliance-colis:native-notification-refresh";
 let listenerSetup: Promise<void> | null = null;
 let tokenHandler: ((token: string) => Promise<void>) | null = null;
 let tokenRegistration: Promise<void> | null = null;
@@ -62,6 +63,7 @@ async function setupListeners(): Promise<void> {
     }));
     listenerHandles.push(await PushNotifications.addListener("pushNotificationReceived", (notification) => {
       if (notification.data?.type === "mobile_update") window.dispatchEvent(new Event(REFRESH_EVENT));
+      if (notification.data?.type === "app_notification") window.dispatchEvent(new Event(NATIVE_NOTIFICATION_REFRESH_EVENT));
     }));
     listenerHandles.push(await PushNotifications.addListener("pushNotificationActionPerformed", ({ notification }) => {
       void handleNotificationAction(notification.data as Record<string, unknown> | undefined);

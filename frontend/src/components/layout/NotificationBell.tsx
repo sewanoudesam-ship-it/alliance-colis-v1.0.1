@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
-import { listNotifications, markAllNotificationsRead, markNotificationRead } from "../../services/notificationService";
+import { listNotifications, markAllNotificationsRead, markNotificationRead, type NotificationSurface } from "../../services/notificationService";
 import type { AppNotification } from "../../services/notificationService";
 import { supabase } from "../../lib/supabase";
 import { CANONICAL_APP_ORIGIN, enableWebPush, isOfficialPushOrigin, isWebPushSupported } from "../../services/webPushService";
-import { disableMobileUpdatePush, enableMobileUpdatePush, isMobileUpdatePushAvailable, isMobileUpdatePushEnabled, refreshMobileUpdatePushSubscription } from "../../services/mobileUpdatePushService";
+import { disableMobileUpdatePush, enableMobileUpdatePush, isMobileUpdatePushAvailable, isMobileUpdatePushEnabled, NATIVE_NOTIFICATION_REFRESH_EVENT, refreshMobileUpdatePushSubscription } from "../../services/mobileUpdatePushService";
 
-type Props = { userId: string };
+type Props = { userId: string; surface: NotificationSurface };
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
-export default function NotificationBell({ userId }: Props) {
+export default function NotificationBell({ userId, surface }: Props) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(false);
@@ -32,13 +32,13 @@ export default function NotificationBell({ userId }: Props) {
     setLoading(true);
     setError(null);
     try {
-      setItems(await listNotifications(userId));
+      setItems(await listNotifications(userId, surface));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Les notifications sont indisponibles.");
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [surface, userId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load(); }, 0);
@@ -50,6 +50,7 @@ export default function NotificationBell({ userId }: Props) {
       .channel(`notifications-${userId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${userId}` }, (payload) => {
         const notification = payload.new as AppNotification;
+        if (notification.target_surface !== surface) return;
         if (notification.type === "delivery" && typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
           new Notification(notification.title, { body: notification.message, icon: "/icon-192.png", tag: `alliance-colis-${notification.reference_id ?? notification.id}` });
         }
@@ -57,13 +58,19 @@ export default function NotificationBell({ userId }: Props) {
       })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [load, userId]);
+  }, [load, surface, userId]);
+
+  useEffect(() => {
+    const refreshFromNativePush = () => { void load(); };
+    window.addEventListener(NATIVE_NOTIFICATION_REFRESH_EVENT, refreshFromNativePush);
+    return () => window.removeEventListener(NATIVE_NOTIFICATION_REFRESH_EVENT, refreshFromNativePush);
+  }, [load]);
 
   async function handleEnablePush() {
     setPushState("enabling");
     setError(null);
     try {
-      await enableWebPush(userId);
+      await enableWebPush(userId, surface);
       setPushState("enabled");
     } catch (cause) {
       setPushState("idle");
@@ -89,7 +96,7 @@ export default function NotificationBell({ userId }: Props) {
 
   async function handleRead(notificationId: string) {
     try {
-      await markNotificationRead(notificationId, userId);
+      await markNotificationRead(notificationId, userId, surface);
       setItems((current) => current.map((item) => item.id === notificationId ? { ...item, is_read: true, read_at: new Date().toISOString() } : item));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Impossible de marquer la notification.");
@@ -98,7 +105,7 @@ export default function NotificationBell({ userId }: Props) {
 
   async function handleReadAll() {
     try {
-      await markAllNotificationsRead(userId);
+      await markAllNotificationsRead(userId, surface);
       setItems((current) => current.map((item) => ({ ...item, is_read: true, read_at: new Date().toISOString() })));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Impossible de marquer les notifications.");
@@ -121,9 +128,9 @@ export default function NotificationBell({ userId }: Props) {
           {nativePush && (
             <>
               <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleMobileUpdatePush()}>
-                {pushState === "enabling" ? "Activation…" : mobileUpdateEnabled ? "Désactiver les alertes de mise à jour" : "Activer les alertes de mise à jour"}
+                {pushState === "enabling" ? "Activation…" : mobileUpdateEnabled ? "Désactiver les notifications sur ce téléphone" : "Activer les notifications sur ce téléphone"}
               </button>
-              <p className="ac-notification__empty">{mobileUpdateEnabled ? "Alertes de mise à jour activées sur cet appareil." : "Recevez une notification directe lorsqu’une nouvelle version Android est disponible."}</p>
+              <p className="ac-notification__empty">{mobileUpdateEnabled ? "Notifications importantes et alertes de mise à jour activées sur cet appareil." : "Recevez les notifications importantes de votre espace sur ce téléphone."}</p>
             </>
           )}
           {!nativePush && isWebPushSupported() && pushState !== "enabled" && (
