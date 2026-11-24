@@ -50,6 +50,10 @@ function AppLoadingScreen() {
 
 const isAdminRoute = window.location.pathname.startsWith("/admin");
 
+if (import.meta.env.VITE_APP_SURFACE === "pro" && !isAdminRoute) {
+  document.documentElement.classList.add("ac-surface-pro");
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>

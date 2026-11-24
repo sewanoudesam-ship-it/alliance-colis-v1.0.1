@@ -1,5 +1,5 @@
 import { App } from "@capacitor/app";
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 
 const UPDATE_MANIFEST_URL = "https://alliancecolis.com/mobile/latest.json";
 
@@ -17,6 +17,10 @@ export type MobileChannel = {
 
 type NativeUpdaterPlugin = {
   downloadAndInstall(options: { url: string; fileName: string; sha256: string }): Promise<void>;
+  addListener(
+    eventName: "downloadProgress",
+    listenerFunc: (event: { downloadedBytes: number; totalBytes: number; progress: number }) => void,
+  ): Promise<PluginListenerHandle>;
 };
 
 const NativeUpdater = registerPlugin<NativeUpdaterPlugin>("NativeUpdater");
@@ -89,7 +93,10 @@ export async function checkForMobileUpdate(): Promise<MobileUpdateAvailable | nu
   };
 }
 
-export async function openMobileUpdate(channel: MobileChannel): Promise<void> {
+export async function openMobileUpdate(
+  channel: MobileChannel,
+  onProgress?: (progress: number) => void,
+): Promise<void> {
   const expectedFile = channel.id === "com.alliancecolis.client" ? "Alliance-Colis-release.apk" : channel.id === "com.alliancecolis.pro" ? "Alliance-Colis-Partners-release.apk" : null;
   let url: URL;
   try { url = new URL(channel.downloadUrl); } catch { throw new Error("URL de mise à jour invalide."); }
@@ -102,9 +109,19 @@ export async function openMobileUpdate(channel: MobileChannel): Promise<void> {
   if (!Capacitor.isNativePlatform()) {
     throw new Error("Les mises à jour sont disponibles dans l’application Android.");
   }
-  await NativeUpdater.downloadAndInstall({
-    url: url.toString(),
-    fileName: expectedFile,
-    sha256: channel.sha256,
-  });
+  let progressListener: PluginListenerHandle | null = null;
+  try {
+    if (onProgress) {
+      progressListener = await NativeUpdater.addListener("downloadProgress", ({ progress }) => {
+        if (Number.isFinite(progress)) onProgress(Math.max(0, Math.min(1, progress)));
+      });
+    }
+    await NativeUpdater.downloadAndInstall({
+      url: url.toString(),
+      fileName: expectedFile,
+      sha256: channel.sha256,
+    });
+  } finally {
+    await progressListener?.remove();
+  }
 }

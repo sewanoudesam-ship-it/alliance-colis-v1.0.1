@@ -242,7 +242,8 @@ Deno.serve(async (request) => {
               message: {
                 token: device.fcm_token,
                 notification: {
-                  title: "Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections",
+                  title:
+                    "Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections",
                   body: "",
                 },
                 data: messageData,

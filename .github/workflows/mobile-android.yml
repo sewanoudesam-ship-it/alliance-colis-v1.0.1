@@ -109,7 +109,7 @@ jobs:
       - name: Build web application
         env:
           VITE_SUPABASE_URL: https://cyhegnomrlzdbeepfnia.supabase.co
-          VITE_SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFub24iLCJpYXQiOjE3Nzc1OTk2NDQsImV4cCI6MjA5MzE3NTY0NH0.NLjpFUavXjwPwYqLAwGfFPDBaFAruuLShSHFUxY5s1k
+          VITE_SUPABASE_ANON_KEY: sb_publishable_6yhgAnsw71za7bpST5Pe5w_JefzxKNr
           VITE_MOBILE_APP_ID: ${{ matrix.package }}
           VITE_APP_SURFACE: ${{ matrix.surface }}
           VITE_MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}

@@ -7,6 +7,7 @@ const APP_ID = import.meta.env.VITE_MOBILE_APP_ID;
 const STORAGE_PREFIX = "alliance-colis.mobile-update-push";
 const REFRESH_EVENT = "alliance-colis:mobile-update-push-refresh";
 export const NATIVE_NOTIFICATION_REFRESH_EVENT = "alliance-colis:native-notification-refresh";
+const ACTION_EVENT = "alliance-colis:mobile-update-push-action";
 let listenerSetup: Promise<void> | null = null;
 let tokenHandler: ((token: string) => Promise<void>) | null = null;
 let tokenRegistration: Promise<void> | null = null;
@@ -41,6 +42,7 @@ async function handleNotificationAction(data: Record<string, unknown> | undefine
   const versionCode = Number(data.versionCode);
   const sha256 = typeof data.sha256 === "string" ? data.sha256 : "";
   if (!Number.isSafeInteger(versionCode) || !/^[a-fA-F0-9]{64}$/.test(sha256)) return;
+  window.dispatchEvent(new Event(ACTION_EVENT));
   await openMobileUpdate({
     id: APP_ID,
     name: "Alliance Colis",
@@ -165,4 +167,9 @@ export async function disableMobileUpdatePush(userId: string): Promise<void> {
 export function onMobileUpdatePushRefresh(callback: () => void): () => void {
   window.addEventListener(REFRESH_EVENT, callback);
   return () => window.removeEventListener(REFRESH_EVENT, callback);
+}
+
+export function onMobileUpdatePushAction(callback: () => void): () => void {
+  window.addEventListener(ACTION_EVENT, callback);
+  return () => window.removeEventListener(ACTION_EVENT, callback);
 }
