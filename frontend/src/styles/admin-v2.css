@@ -1,0 +1,59 @@
+/* Admin V2 visual layer: scoped to the administrative surface only. */
+.ac-admin-app { --admin-navy: #0b1f3a; --admin-royal: #174ea6; --admin-blue: #2563eb; --admin-tint: #eaf2ff; --admin-orange: #f28c28; background: #f4f7fb; color: #132238; }
+.ac-admin-app .ac-header--admin { background: var(--admin-navy) !important; color: #fff; border-bottom: 1px solid rgba(255,255,255,.12); }
+.ac-admin-app .ac-header--admin .ac-header__bar { min-height: 76px; gap: 24px; padding: 12px 28px; }
+.ac-admin-app .ac-header--admin .ac-header__brand { min-width: 236px; color: #fff; gap: 11px; font-size: 17px; letter-spacing: -.02em; }
+.ac-admin-app .ac-header--admin .ac-header__brand img { width: 42px; height: 42px; border-radius: 11px; background: #fff; object-fit: contain; }
+.ac-admin-app .ac-header--admin .ac-header__brand span { display: grid; gap: 2px; }
+.ac-admin-app .ac-header--admin .ac-header__brand small { color: #8eb5ff; font-size: 9px; font-weight: 800; letter-spacing: .12em; }
+.ac-admin-app .ac-admin-global-search { position: relative; flex: 1; max-width: 610px; margin-right: auto; }
+.ac-admin-app .ac-admin-global-search__field { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 14px; border: 1px solid rgba(255,255,255,.15); border-radius: 12px; background: rgba(255,255,255,.1); }
+.ac-admin-app .ac-admin-global-search__field:focus-within { border-color: #8eb5ff; background: #fff; color: #132238; box-shadow: 0 0 0 4px rgba(37,99,235,.22); }
+.ac-admin-app .ac-admin-global-search__field input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; }
+.ac-admin-app .ac-admin-global-search__field input::placeholder { color: rgba(255,255,255,.68); }
+.ac-admin-app .ac-admin-global-search__field:focus-within input::placeholder { color: #8190a5; }
+.ac-admin-app .ac-admin-global-search__icon { font-size: 22px; line-height: 1; }
+.ac-admin-app .ac-admin-global-search__status { color: var(--admin-blue); font-weight: 800; }
+.ac-admin-app .ac-admin-global-search__results { position: absolute; z-index: 60; top: 50px; right: 0; left: 0; overflow: hidden; border: 1px solid #dbe5f2; border-radius: 14px; background: #fff; box-shadow: 0 20px 45px rgba(11,31,58,.2); }
+.ac-admin-app .ac-admin-global-search__result { display: grid; grid-template-columns: 28px minmax(0,1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 0; border-bottom: 1px solid #edf2f8; background: #fff; color: #132238; cursor: pointer; text-align: left; }
+.ac-admin-app .ac-admin-global-search__result:hover { background: var(--admin-tint); }
+.ac-admin-app .ac-admin-global-search__result strong, .ac-admin-global-search__result small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-admin-app .ac-admin-global-search__result small { margin-top: 3px; color: #718198; font-size: 11px; }
+.ac-admin-app .ac-admin-global-search__result em { color: var(--admin-royal); font-size: 11px; font-style: normal; font-weight: 800; }
+.ac-admin-app .ac-admin-global-search__result-icon { display: grid; width: 26px; height: 26px; place-items: center; border-radius: 8px; background: var(--admin-tint); color: var(--admin-royal); font-weight: 900; }
+.ac-admin-app .ac-admin-global-search__message { margin: 0; padding: 16px; color: #718198; font-size: 12px; }
+.ac-admin-app .ac-admin-global-search__message.is-error { color: #b42318; }
+.ac-admin-app .ac-admin-header-profile { display: grid; gap: 2px; min-width: 120px; }
+.ac-admin-app .ac-admin-header-profile strong { font-size: 12px; }
+.ac-admin-app .ac-admin-header-profile span { color: #8eb5ff; font-size: 10px; }
+.ac-admin-app .ac-admin-live-pill { border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.08); }
+.ac-admin-app .ac-admin-sidebar { top: 76px; width: 258px; background: var(--admin-navy); border-right: 0; color: #fff; }
+.ac-admin-app .ac-admin-sidebar__profile { border-bottom-color: rgba(255,255,255,.14); }
+.ac-admin-app .ac-admin-sidebar__profile strong { color: #fff; }
+.ac-admin-app .ac-admin-sidebar__profile span, .ac-admin-app .ac-admin-sidebar__group-toggle { color: #9eb3d3; }
+.ac-admin-app .ac-admin-sidebar__item { color: #d7e4f7; }
+.ac-admin-app .ac-admin-sidebar__item:hover { background: rgba(37,99,235,.3); color: #fff; }
+.ac-admin-app .ac-admin-sidebar__item.is-active { background: var(--admin-blue); box-shadow: 0 10px 22px rgba(0,0,0,.2); }
+.ac-admin-app .ac-admin-sidebar__item.is-active .ac-admin-nav-item__icon { background: #fff; color: var(--admin-royal); }
+.ac-admin-app .ac-admin-nav-item__icon { background: rgba(255,255,255,.12); color: #d7e4f7; }
+.ac-admin-app .ac-admin-sidebar__logout { border-top-color: rgba(255,255,255,.14); color: #ffb4a9; }
+.ac-admin-app .ac-main:has(.ac-admin-dashboard) { margin-left: 258px; max-width: none; padding: 30px 42px 80px; }
+.ac-admin-app .ac-admin-dashboard > .ac-page-title { color: var(--admin-navy); }
+.ac-admin-app .ac-admin-dashboard .ac-admin-kpi strong, .ac-admin-app .ac-admin-dashboard .ac-stat-card__value { color: var(--admin-royal); }
+.ac-admin-app .ac-admin-dashboard .ac-admin-kpi, .ac-admin-app .ac-admin-dashboard .ac-stat-card, .ac-admin-app .ac-admin-dashboard .ac-card { border-color: #dbe5f2; background: #fff; box-shadow: 0 8px 24px rgba(11,31,58,.06); }
+.ac-admin-app .ac-admin-dashboard .ac-admin-kpi::after, .ac-admin-app .ac-admin-dashboard .ac-stat-card::after { border-color: rgba(37,99,235,.1); }
+.ac-admin-app .ac-admin-dashboard .ac-admin-status-track span, .ac-admin-app .ac-admin-dashboard .ac-admin-stage__bar span { background: linear-gradient(90deg, var(--admin-royal), var(--admin-blue)); }
+.ac-admin-app .ac-admin-dashboard .ac-btn--primary { background: var(--admin-blue); border-color: var(--admin-blue); }
+.ac-admin-app .ac-admin-dashboard .ac-btn--primary:hover { background: var(--admin-royal); border-color: var(--admin-royal); }
+.ac-admin-app .ac-notification__button { color: #fff; }
+@media (max-width: 980px) {
+  .ac-admin-app .ac-header--admin .ac-header__bar { padding-inline: 16px; gap: 12px; }
+  .ac-admin-app .ac-header--admin .ac-header__brand { min-width: auto; }
+  .ac-admin-app .ac-admin-global-search { max-width: none; }
+  .ac-admin-app .ac-admin-live-pill, .ac-admin-app .ac-admin-header-profile { display: none; }
+}
+@media (max-width: 720px) {
+  .ac-admin-app .ac-header--admin .ac-header__brand span { display: none; }
+  .ac-admin-app .ac-admin-global-search__field { height: 40px; }
+  .ac-admin-app .ac-main:has(.ac-admin-dashboard) { margin-left: 0; padding: 20px 14px 80px; }
+}
