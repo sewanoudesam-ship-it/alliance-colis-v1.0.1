@@ -49,8 +49,10 @@ function AppLoadingScreen() {
 }
 
 const isAdminRoute = window.location.pathname.startsWith("/admin");
+const appSurface = import.meta.env.VITE_APP_SURFACE === "pro" ? "pro" : "client";
+document.documentElement.dataset.appSurface = appSurface;
 
-if (import.meta.env.VITE_APP_SURFACE === "pro" && !isAdminRoute) {
+if (appSurface === "pro" && !isAdminRoute) {
   document.documentElement.classList.add("ac-surface-pro");
 }
 

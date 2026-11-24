@@ -2137,6 +2137,13 @@ html.ac-surface-pro {
   background: var(--bg);
   color: var(--ink);
 }
+.ac-surface-pro .ac-professional-app {
+  background: var(--bg);
+  color: var(--ink);
+}
+.ac-surface-pro .ac-professional-app .ac-main {
+  background: var(--bg);
+}
 .ac-surface-pro ::selection { background: var(--brand-tint); color: var(--brand-dark); }
 .ac-surface-pro :focus-visible { outline-color: var(--accent); }
 .ac-surface-pro .ac-header--public {
