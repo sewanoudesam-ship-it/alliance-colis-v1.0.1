@@ -6,6 +6,7 @@ import { isSupabaseConfigured } from "./lib/supabase";
 import PublicApp from "./PublicApp";
 import MobileUpdateBanner from "./components/layout/MobileUpdateBanner";
 import "./index.css";
+import "./styles/admin-v2.css";
 
 const AdminApp = lazy(() => import("./AdminApp"));
 

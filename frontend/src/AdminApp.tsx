@@ -6,6 +6,8 @@ import AdminDashboard, { type AdminTab } from "./components/admin/AdminDashboard
 import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.webp";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
+import AdminGlobalSearch from "./components/admin/AdminGlobalSearch";
+import NotificationBell from "./components/layout/NotificationBell";
 
 const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "digital_products", "users", "deliveries", "external_deliveries", "orders", "warehouse", "incidents", "withdrawals", "support", "referrals"];
 function readAdminTab(): AdminTab {
@@ -94,14 +96,17 @@ export default function AdminApp() {
 
   return (
     <div className="ac-app ac-admin-app">
-      <header className="ac-header ac-header--admin" style={{ background: "#0F0B1C" }}>
+      <header className="ac-header ac-header--admin">
         <div className="ac-header__bar">
           <div className="ac-header__brand">
-            <img src={logo} alt="Alliance Colis" width={28} height={28} />
-            <span>Alliance Colis · Admin</span>
+            <img src={logo} alt="Alliance Colis" width={38} height={38} />
+            <span>Alliance Colis <small>ADMINISTRATION</small></span>
           </div>
+          <AdminGlobalSearch />
           <div className="ac-admin-header-actions">
-            <span className="ac-admin-live-pill"><span /> Centre de contrôle</span>
+            {user && <NotificationBell userId={user.id} />}
+            <span className="ac-admin-live-pill"><span /> Système opérationnel</span>
+            <div className="ac-admin-header-profile"><strong>{profile?.full_name ?? "Administrateur"}</strong><span>{profile?.roles.includes("admin") ? "Super Admin" : "Administrateur"}</span></div>
             <button className="ac-icon-btn" type="button" aria-label="Ouvrir le menu administrateur" aria-expanded={menuOpen} aria-controls="alliance-admin-menu" onClick={() => setMenuOpen(true)}>☰</button>
           </div>
         </div>
