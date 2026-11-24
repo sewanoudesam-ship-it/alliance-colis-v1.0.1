@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="#0B1F3A" />
+    <item android:drawable="@color/colorPrimary" />
     <item
         android:drawable="@drawable/alliance_colis_logo"
         android:width="224dp"
