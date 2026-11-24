@@ -370,8 +370,12 @@ jobs:
               mobile-release/Alliance-Colis-release.apk \
               mobile-release/Alliance-Colis-Partners-release.apk \
               --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit mobile-latest --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
-            git push origin "${GITHUB_SHA}:refs/tags/mobile-latest" --force
+            gh release edit mobile-latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$title" \
+              --notes "$notes" \
+              --latest
           else
             gh release create mobile-latest \
               mobile-release/Alliance-Colis-release.apk \
