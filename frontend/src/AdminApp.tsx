@@ -104,7 +104,7 @@ export default function AdminApp() {
           </div>
           <AdminGlobalSearch />
           <div className="ac-admin-header-actions">
-            {user && <NotificationBell userId={user.id} />}
+            {user && <NotificationBell userId={user.id} surface="professional" />}
             <span className="ac-admin-live-pill"><span /> Système opérationnel</span>
             <div className="ac-admin-header-profile"><strong>{profile?.full_name ?? "Administrateur"}</strong><span>{profile?.roles.includes("admin") ? "Super Admin" : "Administrateur"}</span></div>
             <button className="ac-icon-btn" type="button" aria-label="Ouvrir le menu administrateur" aria-expanded={menuOpen} aria-controls="alliance-admin-menu" onClick={() => setMenuOpen(true)}>☰</button>
