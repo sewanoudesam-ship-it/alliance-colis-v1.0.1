@@ -87,3 +87,36 @@
   .ac-admin-app .ac-admin-status-bars { width: 100%; }
   .ac-admin-app .ac-admin-overview-footer { grid-template-columns: 1fr; }
 }
+
+.ac-admin-app .ac-admin-report-card { position: relative; overflow: hidden; margin-top: 14px; background: linear-gradient(135deg, #ffffff 0%, #f7faff 100%); }
+.ac-admin-app .ac-admin-report-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 5px; background: linear-gradient(180deg, var(--admin-blue), var(--admin-orange)); }
+.ac-admin-app .ac-admin-report-card__intro { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.ac-admin-app .ac-admin-report-card__intro h3 { margin: 2px 0 7px; color: var(--admin-navy); font-family: var(--font-display); font-size: 18px; }
+.ac-admin-app .ac-admin-report-card__intro p { max-width: 720px; margin-bottom: 0; }
+.ac-admin-app .ac-admin-report-card__brand-mark { display: grid; width: 52px; height: 52px; flex: 0 0 52px; place-items: center; border: 1px solid #cfe0f7; border-radius: 15px; background: linear-gradient(145deg, var(--admin-navy), var(--admin-royal)); color: #fff; box-shadow: 0 8px 16px rgba(23,78,166,.2); font-size: 13px; font-weight: 900; letter-spacing: .08em; }
+.ac-admin-app .ac-admin-report-card__controls { display: flex; align-items: flex-end; gap: 12px; margin-top: 22px; }
+.ac-admin-app .ac-admin-report-card__controls label { display: grid; gap: 7px; color: #61738b; font-size: 11px; font-weight: 800; }
+.ac-admin-app .ac-admin-report-card__controls input { min-width: 168px; height: 42px; padding: 0 12px; border: 1px solid #cfdaea; border-radius: 10px; background: #fff; color: var(--admin-navy); font: inherit; font-size: 13px; outline: none; }
+.ac-admin-app .ac-admin-report-card__controls input:focus { border-color: var(--admin-blue); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+.ac-admin-app .ac-admin-report-card__arrow { padding-bottom: 12px; color: var(--admin-blue); font-size: 20px; font-weight: 800; }
+.ac-admin-app .ac-admin-report-card__count { display: grid; min-width: 110px; padding: 8px 14px; border-left: 1px solid #dbe5f2; color: #718198; font-size: 10px; }
+.ac-admin-app .ac-admin-report-card__count strong { color: var(--admin-royal); font-family: var(--font-display); font-size: 22px; line-height: 1; }
+.ac-admin-app .ac-admin-report-card__actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.ac-admin-app .ac-admin-report-action { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 14px; border: 1px solid #d7e1ee; border-radius: 10px; background: #fff; color: var(--admin-navy); cursor: pointer; font: inherit; font-size: 12px; font-weight: 800; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+.ac-admin-app .ac-admin-report-action:hover:not(:disabled) { border-color: #9fbce4; box-shadow: 0 7px 16px rgba(11,31,58,.1); transform: translateY(-1px); }
+.ac-admin-app .ac-admin-report-action:disabled { cursor: wait; opacity: .6; }
+.ac-admin-app .ac-admin-report-action span { display: grid; min-width: 27px; height: 27px; place-items: center; border-radius: 7px; color: #fff; font-size: 9px; font-weight: 900; }
+.ac-admin-app .ac-admin-report-action--pdf span { background: #d0443d; }
+.ac-admin-app .ac-admin-report-action--word span { background: #2368b4; }
+.ac-admin-app .ac-admin-report-action--excel span { background: #198754; }
+.ac-admin-app .ac-admin-report-card__error { margin: 14px 0 0; color: #b42318; font-size: 12px; font-weight: 700; }
+@media (max-width: 720px) {
+  .ac-admin-app .ac-admin-report-card__intro { gap: 12px; }
+  .ac-admin-app .ac-admin-report-card__brand-mark { width: 42px; height: 42px; flex-basis: 42px; border-radius: 12px; }
+  .ac-admin-app .ac-admin-report-card__controls { align-items: stretch; flex-wrap: wrap; }
+  .ac-admin-app .ac-admin-report-card__controls label { flex: 1 1 145px; }
+  .ac-admin-app .ac-admin-report-card__controls input { min-width: 0; width: 100%; }
+  .ac-admin-app .ac-admin-report-card__arrow { display: none; }
+  .ac-admin-app .ac-admin-report-card__count { flex: 1 1 100%; border-left: 0; border-top: 1px solid #dbe5f2; padding: 12px 0 0; }
+  .ac-admin-app .ac-admin-report-action { flex: 1 1 100%; justify-content: center; }
+}

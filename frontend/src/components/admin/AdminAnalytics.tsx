@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { AdminConfirmedOrderPayment } from "../../services/adminControlService";
 import type { LogisticsQueueItem, Order } from "../../types";
 import { formatFCFA } from "../../utils/format";
+import { buildAdminReportData, exportAdminReportExcel, exportAdminReportPdf, exportAdminReportWord } from "../../services/adminReportExportService";
 
 type TimeRange = "7d" | "30d" | "90d" | "year";
 
@@ -71,6 +72,10 @@ type Props = {
 
 export default function AdminAnalytics({ orders, logisticsQueue, confirmedPayments, updatedAt }: Props) {
   const [range, setRange] = useState<TimeRange>("30d");
+  const [reportFrom, setReportFrom] = useState(() => { const date = new Date(); date.setDate(1); return date.toISOString().slice(0, 10); });
+  const [reportTo, setReportTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [exporting, setExporting] = useState<"pdf" | "word" | "excel" | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
   const now = useMemo(() => updatedAt ?? new Date(), [updatedAt]);
   const periodStart = useMemo(() => getPeriodStart(now, range), [now, range]);
   const filteredOrders = useMemo(() => orders.filter((order) => {
@@ -100,6 +105,19 @@ export default function AdminAnalytics({ orders, logisticsQueue, confirmedPaymen
   }, { values: [] as string[], end: 0 });
   const periodLabel = range === "7d" ? "7 derniers jours" : range === "30d" ? "30 derniers jours" : range === "90d" ? "90 derniers jours" : "12 derniers mois";
   const chartPath = linePath(activity, 640, 220, 28);
+  const reportData = useMemo(() => buildAdminReportData(orders, confirmedPayments, logisticsQueue, reportFrom, reportTo), [orders, confirmedPayments, logisticsQueue, reportFrom, reportTo]);
+  const runExport = async (format: "pdf" | "word" | "excel") => {
+    setReportError(null);
+    if (reportFrom > reportTo) { setReportError("La date de début doit être antérieure ou égale à la date de fin."); return; }
+    setExporting(format);
+    try {
+      if (format === "pdf") exportAdminReportPdf(reportData);
+      if (format === "excel") exportAdminReportExcel(reportData);
+      if (format === "word") await exportAdminReportWord(reportData);
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : "Impossible de générer le rapport.");
+    } finally { setExporting(null); }
+  };
 
   return (
     <section className="ac-admin-analytics" aria-label="Analyse réelle de la plateforme">
@@ -123,6 +141,25 @@ export default function AdminAnalytics({ orders, logisticsQueue, confirmedPaymen
         <article className="ac-admin-kpi ac-admin-kpi--delivery"><div className="ac-admin-kpi__top"><span>Taux livré</span><i aria-hidden="true">⇢</i></div><strong>{deliveryRate}%</strong><small>{deliveredOrders} commande(s) livrée(s)</small></article>
         <article className={`ac-admin-kpi ac-admin-kpi--blockers ${blockers > 0 ? "is-warning" : "is-positive"}`}><div className="ac-admin-kpi__top"><span>Blocages opérationnels</span><i aria-hidden="true">!</i></div><strong>{blockers}</strong><small>{blockers > 0 ? "Action administrateur requise" : "Aucun blocage signalé"}</small></article>
       </div>
+
+      <article className="ac-card ac-card--pad ac-admin-report-card">
+        <div className="ac-admin-report-card__intro">
+          <div><p className="ac-eyebrow">Rapports administratifs</p><h3>Exporter les mouvements de la plateforme</h3><p className="ac-text-sm">Choisissez une période. Les exports utilisent exclusivement les commandes, paiements confirmés et étapes logistiques réellement chargés.</p></div>
+          <div className="ac-admin-report-card__brand-mark" aria-hidden="true">AC</div>
+        </div>
+        <div className="ac-admin-report-card__controls">
+          <label><span>Date de début</span><input type="date" value={reportFrom} max={reportTo} onChange={(event) => setReportFrom(event.target.value)} /></label>
+          <span className="ac-admin-report-card__arrow" aria-hidden="true">→</span>
+          <label><span>Date de fin</span><input type="date" value={reportTo} min={reportFrom} onChange={(event) => setReportTo(event.target.value)} /></label>
+          <div className="ac-admin-report-card__count"><strong>{reportData.rows.length}</strong><span>mouvement(s)</span></div>
+        </div>
+        <div className="ac-admin-report-card__actions">
+          <button type="button" className="ac-admin-report-action ac-admin-report-action--pdf" onClick={() => void runExport("pdf")} disabled={exporting !== null}><span aria-hidden="true">PDF</span>{exporting === "pdf" ? "Génération…" : "Télécharger PDF"}</button>
+          <button type="button" className="ac-admin-report-action ac-admin-report-action--word" onClick={() => void runExport("word")} disabled={exporting !== null}><span aria-hidden="true">W</span>{exporting === "word" ? "Génération…" : "Télécharger Word"}</button>
+          <button type="button" className="ac-admin-report-action ac-admin-report-action--excel" onClick={() => void runExport("excel")} disabled={exporting !== null}><span aria-hidden="true">X</span>{exporting === "excel" ? "Génération…" : "Télécharger Excel"}</button>
+        </div>
+        {reportError && <p className="ac-admin-report-card__error" role="alert">{reportError}</p>}
+      </article>
 
       <div className="ac-admin-chart-grid">
         <article className="ac-card ac-card--pad ac-admin-chart-card">
