@@ -3,7 +3,7 @@ import type { AdminConfirmedOrderPayment } from "../../services/adminControlServ
 import type { LogisticsQueueItem, Order } from "../../types";
 import { formatFCFA } from "../../utils/format";
 
-type TimeRange = "today" | "week" | "month";
+type TimeRange = "7d" | "30d" | "90d" | "year";
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "En attente",
@@ -16,6 +16,8 @@ const STATUS_LABELS: Record<string, string> = {
   cancelled: "Annulées",
 };
 
+const STATUS_COLORS = ["#1769e0", "#12a86b", "#e04444", "#f28c28", "#7c5ce6", "#66809c"];
+
 function countByStatus(orders: Order[]) {
   return orders.reduce<Record<string, number>>((result, order) => {
     result[order.status] = (result[order.status] ?? 0) + 1;
@@ -26,18 +28,16 @@ function countByStatus(orders: Order[]) {
 function getPeriodStart(now: Date, range: TimeRange) {
   const start = new Date(now);
   start.setHours(0, 0, 0, 0);
-  if (range === "today") return start;
-  if (range === "week") {
-    const day = start.getDay();
-    const mondayOffset = day === 0 ? 6 : day - 1;
-    start.setDate(start.getDate() - mondayOffset);
+  if (range === "year") {
+    start.setFullYear(start.getFullYear() - 1);
     return start;
   }
-  start.setDate(1);
+  const days = range === "7d" ? 7 : range === "30d" ? 30 : 90;
+  start.setDate(start.getDate() - (days - 1));
   return start;
 }
 
-function buildActivity(orders: Order[], start: Date, end: Date, points = 7) {
+function buildActivity(orders: Order[], start: Date, end: Date, points = 8) {
   const periodStart = start.getTime();
   const periodEnd = end.getTime();
   const span = Math.max(periodEnd - periodStart, 24 * 60 * 60 * 1000);
@@ -70,7 +70,7 @@ type Props = {
 };
 
 export default function AdminAnalytics({ orders, logisticsQueue, confirmedPayments, updatedAt }: Props) {
-  const [range, setRange] = useState<TimeRange>("month");
+  const [range, setRange] = useState<TimeRange>("30d");
   const now = useMemo(() => updatedAt ?? new Date(), [updatedAt]);
   const periodStart = useMemo(() => getPeriodStart(now, range), [now, range]);
   const filteredOrders = useMemo(() => orders.filter((order) => {
@@ -90,45 +90,48 @@ export default function AdminAnalytics({ orders, logisticsQueue, confirmedPaymen
   const volume = confirmedPeriodPayments?.reduce((sum, payment) => sum + payment.paid_amount, 0) ?? null;
   const conversion = total > 0 && paidOrders !== null ? Math.round((paidOrders / total) * 100) : null;
   const deliveryRate = total > 0 ? Math.round((deliveredOrders / total) * 100) : 0;
-  const maxStatusCount = Math.max(1, ...Object.values(statuses));
-  const stageCounts = filteredQueue.reduce<Record<string, number>>((result, item) => {
-    result[item.stage] = (result[item.stage] ?? 0) + 1;
-    return result;
-  }, {});
-  const stageEntries = Object.entries(stageCounts).slice(0, 5);
-  const periodLabel = range === "today" ? "Aujourd’hui" : range === "week" ? "Cette semaine" : "Ce mois";
+  const statusTotal = Math.max(1, Object.values(statuses).reduce((sum, value) => sum + value, 0));
+  const statusGradient = Object.entries(statuses).reduce((parts, [, count], index) => {
+    const start = parts.end;
+    const end = start + (count / statusTotal) * 100;
+    parts.values.push(`${STATUS_COLORS[index % STATUS_COLORS.length]} ${start.toFixed(2)}% ${end.toFixed(2)}%`);
+    parts.end = end;
+    return parts;
+  }, { values: [] as string[], end: 0 });
+  const periodLabel = range === "7d" ? "7 derniers jours" : range === "30d" ? "30 derniers jours" : range === "90d" ? "90 derniers jours" : "12 derniers mois";
+  const chartPath = linePath(activity, 640, 220, 28);
 
   return (
-    <section className="ac-admin-analytics" aria-label="Analytics opérationnelles">
+    <section className="ac-admin-analytics" aria-label="Analyse réelle de la plateforme">
       <div className="ac-admin-analytics__header">
         <div>
           <p className="ac-eyebrow">Centre de pilotage</p>
-          <h2 className="ac-section-title">Performance opérationnelle</h2>
-          <p className="ac-text-sm">Données réelles filtrées sur la période sélectionnée.</p>
+          <h2 className="ac-section-title">Performance de la plateforme</h2>
+          <p className="ac-text-sm">Données réelles Supabase, filtrées sur la période sélectionnée.</p>
         </div>
         <div className="ac-admin-analytics__controls">
           <div className="ac-admin-range" role="group" aria-label="Période des analytics">
-            {([ ["today", "Aujourd’hui"], ["week", "Cette semaine"], ["month", "Ce mois"] ] as const).map(([value, label]) => <button key={value} type="button" className={range === value ? "is-active" : ""} onClick={() => setRange(value)}>{label}</button>)}
+            {([ ["7d", "7j"], ["30d", "30j"], ["90d", "90j"], ["year", "1 an"] ] as const).map(([value, label]) => <button key={value} type="button" className={range === value ? "is-active" : ""} onClick={() => setRange(value)}>{label}</button>)}
           </div>
           <div className="ac-admin-analytics__refresh" aria-live="polite"><span className="ac-admin-analytics__pulse" />Actualisé {updatedAt ? updatedAt.toLocaleTimeString("fr-FR") : "—"} · automatique 30 s</div>
         </div>
       </div>
 
       <div className="ac-admin-kpi-grid">
-        <div className="ac-admin-kpi"><span>Ventes encaissées</span><strong>{volume === null ? "—" : formatFCFA(volume)}</strong><small>{paidOrders === null ? "État comptable indisponible" : `${paidOrders} paiement(s) confirmé(s) sur ${total} commande(s) chargée(s)`}</small></div>
-        <div className="ac-admin-kpi"><span>Conversion paiement</span><strong>{conversion === null ? "—" : `${conversion}%`}</strong><small>{paidOrders === null ? "État comptable indisponible" : `${paidOrders} paiement(s) confirmé(s)`}</small></div>
-        <div className="ac-admin-kpi"><span>Taux livré</span><strong>{deliveryRate}%</strong><small>{deliveredOrders} commande(s) terminée(s)</small></div>
-        <div className={`ac-admin-kpi ${blockers > 0 ? "is-warning" : "is-positive"}`}><span>Blocages opérationnels</span><strong>{blockers}</strong><small>{blockers > 0 ? "Action administrateur requise" : "Aucun blocage signalé"}</small></div>
+        <article className="ac-admin-kpi ac-admin-kpi--revenue"><div className="ac-admin-kpi__top"><span>Ventes encaissées</span><i aria-hidden="true">↗</i></div><strong>{volume === null ? "—" : formatFCFA(volume)}</strong><small>{paidOrders === null ? "État comptable indisponible" : `${paidOrders} paiement(s) confirmé(s)`}</small></article>
+        <article className="ac-admin-kpi ac-admin-kpi--orders"><div className="ac-admin-kpi__top"><span>Commandes</span><i aria-hidden="true">▣</i></div><strong>{total}</strong><small>{periodLabel} · source orders</small></article>
+        <article className="ac-admin-kpi ac-admin-kpi--delivery"><div className="ac-admin-kpi__top"><span>Taux livré</span><i aria-hidden="true">⇢</i></div><strong>{deliveryRate}%</strong><small>{deliveredOrders} commande(s) livrée(s)</small></article>
+        <article className={`ac-admin-kpi ac-admin-kpi--blockers ${blockers > 0 ? "is-warning" : "is-positive"}`}><div className="ac-admin-kpi__top"><span>Blocages opérationnels</span><i aria-hidden="true">!</i></div><strong>{blockers}</strong><small>{blockers > 0 ? "Action administrateur requise" : "Aucun blocage signalé"}</small></article>
       </div>
 
       <div className="ac-admin-chart-grid">
-        <div className="ac-card ac-card--pad ac-admin-chart-card">
-          <div className="ac-admin-chart-card__heading"><div><h3>Activité des commandes</h3><p>{periodLabel} · répartition chronologique</p></div><strong>{filteredOrders.length}</strong></div>
-          <svg className="ac-admin-line-chart" viewBox="0 0 640 220" role="img" aria-label="Courbe de l'activité des commandes">
-            <defs><linearGradient id="ac-activity-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#e4590f" stopOpacity=".28" /><stop offset="100%" stopColor="#e4590f" stopOpacity="0" /></linearGradient></defs>
+        <article className="ac-card ac-card--pad ac-admin-chart-card">
+          <div className="ac-admin-chart-card__heading"><div><h3>Activité des commandes</h3><p>{periodLabel} · répartition chronologique</p></div><strong>{total}</strong></div>
+          <svg className="ac-admin-line-chart" viewBox="0 0 640 220" role="img" aria-label="Courbe de l'activité réelle des commandes">
+            <defs><linearGradient id="ac-activity-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#1769e0" stopOpacity=".24" /><stop offset="100%" stopColor="#1769e0" stopOpacity="0" /></linearGradient></defs>
             {[45, 95, 145, 195].map((y) => <line key={y} x1="28" x2="620" y1={y} y2={y} className="ac-chart-gridline" />)}
-            <path d={`${linePath(activity, 640, 220, 28)} L612 196 L28 196 Z`} fill="url(#ac-activity-fill)" />
-            <path d={linePath(activity, 640, 220, 28)} className="ac-chart-line" />
+            <path d={`${chartPath} L612 196 L28 196 Z`} fill="url(#ac-activity-fill)" />
+            <path d={chartPath} className="ac-chart-line" />
             {activity.map((value, index) => {
               const max = Math.max(1, ...activity);
               const x = 28 + index * ((640 - 56) / (activity.length - 1));
@@ -136,25 +139,28 @@ export default function AdminAnalytics({ orders, logisticsQueue, confirmedPaymen
               return <circle key={`${index}-${value}`} cx={x} cy={y} r="4" className="ac-chart-point"><title>{value} commande(s)</title></circle>;
             })}
           </svg>
-          <div className="ac-admin-chart-legend"><span><i className="ac-legend-dot ac-legend-dot--brand" />Commandes créées</span><span>Source : orders</span></div>
-        </div>
+          <div className="ac-admin-chart-legend"><span><i className="ac-legend-dot ac-legend-dot--blue" />Commandes créées</span><span>Source : orders</span></div>
+        </article>
 
-        <div className="ac-card ac-card--pad ac-admin-chart-card">
-          <div className="ac-admin-chart-card__heading"><div><h3>Répartition des statuts</h3><p>{periodLabel} · état du portefeuille</p></div></div>
-          <div className="ac-admin-status-bars">
-            {Object.entries(statuses).length === 0 && <p className="ac-text-sm">Aucune donnée disponible.</p>}
-            {Object.entries(statuses).map(([status, count]) => <div key={status} className="ac-admin-status-row"><div><span>{STATUS_LABELS[status] ?? status}</span><strong>{count}</strong></div><div className="ac-admin-status-track"><span style={{ width: `${(count / maxStatusCount) * 100}%` }} /></div></div>)}
+        <article className="ac-card ac-card--pad ac-admin-chart-card ac-admin-status-card">
+          <div className="ac-admin-chart-card__heading"><div><h3>Commandes par statut</h3><p>{periodLabel} · état métier réel</p></div><strong>{total}</strong></div>
+          <div className="ac-admin-status-layout">
+            <div className="ac-admin-donut" style={{ background: statusGradient.values.length ? `conic-gradient(${statusGradient.values.join(", ")})` : "#e8eef6" }}><span>{total}<small>Total</small></span></div>
+            <div className="ac-admin-status-bars">{Object.entries(statuses).length === 0 && <p className="ac-text-sm">Aucune donnée disponible.</p>}{Object.entries(statuses).map(([status, count], index) => <div key={status} className="ac-admin-status-row"><div><span><i style={{ background: STATUS_COLORS[index % STATUS_COLORS.length] }} />{STATUS_LABELS[status] ?? status}</span><strong>{count}</strong></div><div className="ac-admin-status-track"><span style={{ width: `${(count / Math.max(1, ...Object.values(statuses))) * 100}%`, background: STATUS_COLORS[index % STATUS_COLORS.length] }} /></div></div>)}</div>
           </div>
-          <div className="ac-admin-chart-legend"><span><i className="ac-legend-dot ac-legend-dot--dark" />Statut métier</span><span>Mise à jour live</span></div>
-        </div>
+          <div className="ac-admin-chart-legend"><span><i className="ac-legend-dot ac-legend-dot--blue" />Statut métier</span><span>Mise à jour réelle</span></div>
+        </article>
       </div>
 
-      <div className="ac-card ac-card--pad ac-admin-funnel-card">
+      <article className="ac-card ac-card--pad ac-admin-funnel-card">
         <div className="ac-admin-chart-card__heading"><div><h3>File logistique</h3><p>{periodLabel} · étapes remontées par le serveur</p></div><strong>{filteredQueue.length}</strong></div>
-        <div className="ac-admin-stage-grid">
-          {stageEntries.length === 0 && <p className="ac-text-sm">Aucune commande active dans la file.</p>}
-          {stageEntries.map(([stage, count]) => <div key={stage} className="ac-admin-stage"><span>{stage.replaceAll("_", " ")}</span><strong>{count}</strong><div className="ac-admin-stage__bar"><span style={{ width: `${Math.min(100, (count / Math.max(1, filteredQueue.length)) * 100)}%` }} /></div></div>)}
-        </div>
+        <div className="ac-admin-stage-grid">{filteredQueue.length === 0 && <p className="ac-text-sm">Aucune commande active dans la file.</p>}{Object.entries(filteredQueue.reduce<Record<string, number>>((result, item) => { result[item.stage] = (result[item.stage] ?? 0) + 1; return result; }, {})).slice(0, 5).map(([stage, count]) => <div key={stage} className="ac-admin-stage"><span>{stage.replaceAll("_", " ")}</span><strong>{count}</strong><div className="ac-admin-stage__bar"><span style={{ width: `${Math.min(100, (count / Math.max(1, filteredQueue.length)) * 100)}%` }} /></div></div>)}</div>
+      </article>
+
+      <div className="ac-admin-overview-footer">
+        <article className="ac-admin-mini-stat"><span>Commandes chargées</span><strong>{total}</strong><small>Dans la période sélectionnée</small></article>
+        <article className="ac-admin-mini-stat"><span>Conversion paiement</span><strong>{conversion === null ? "—" : `${conversion}%`}</strong><small>{paidOrders === null ? "État comptable indisponible" : "Paiements confirmés / commandes"}</small></article>
+        <article className="ac-admin-mini-stat"><span>File opérationnelle</span><strong>{logisticsQueue.length}</strong><small>{blockers} blocage(s) signalé(s)</small></article>
       </div>
     </section>
   );

@@ -104,7 +104,7 @@ export default function AdminApp() {
           </div>
           <AdminGlobalSearch />
           <div className="ac-admin-header-actions">
-            {user && <NotificationBell userId={user.id} surface="professional" />}
+            {user && <NotificationBell userId={user.id} surface="professional" adminMode />}
             <span className="ac-admin-live-pill"><span /> Système opérationnel</span>
             <div className="ac-admin-header-profile"><strong>{profile?.full_name ?? "Administrateur"}</strong><span>{profile?.roles.includes("admin") ? "Super Admin" : "Administrateur"}</span></div>
             <button className="ac-icon-btn" type="button" aria-label="Ouvrir le menu administrateur" aria-expanded={menuOpen} aria-controls="alliance-admin-menu" onClick={() => setMenuOpen(true)}>☰</button>
@@ -115,7 +115,7 @@ export default function AdminApp() {
 
       <aside className="ac-admin-sidebar" aria-label="Navigation principale administrateur">
         <div className="ac-admin-sidebar__profile">
-          <div className="ac-drawer__avatar">{(profile?.full_name ?? "A").slice(0, 1).toUpperCase()}</div>
+          <div className="ac-admin-brand-avatar"><img src={logo} alt="Alliance Colis" /></div>
           <div><strong>{profile?.full_name ?? "Administrateur"}</strong><span>Centre de contrôle</span></div>
         </div>
         {(["Pilotage", "Validation", "Configuration"] as const).map((group) => (
@@ -137,7 +137,7 @@ export default function AdminApp() {
         <div className="ac-overlay" role="presentation" onClick={() => setMenuOpen(false)}>
           <aside id="alliance-admin-menu" className="ac-drawer ac-admin-drawer" role="dialog" aria-modal="true" aria-label="Menu administrateur" onClick={(event) => event.stopPropagation()}>
             <div className="ac-drawer__profile ac-admin-drawer__profile">
-              <div className="ac-drawer__avatar">{(profile?.full_name ?? "A").slice(0, 1).toUpperCase()}</div>
+              <div className="ac-admin-brand-avatar"><img src={logo} alt="Alliance Colis" /></div>
               <div><strong>{profile?.full_name ?? "Administrateur"}</strong><p className="ac-text-sm">Accès administrateur</p></div>
               <button className="ac-icon-btn ac-admin-drawer__close" type="button" aria-label="Fermer le menu" onClick={() => setMenuOpen(false)}>×</button>
             </div>

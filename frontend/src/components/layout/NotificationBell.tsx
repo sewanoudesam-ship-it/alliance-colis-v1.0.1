@@ -5,28 +5,29 @@ import { supabase } from "../../lib/supabase";
 import { CANONICAL_APP_ORIGIN, enableWebPush, isOfficialPushOrigin, isWebPushSupported } from "../../services/webPushService";
 import { disableMobileUpdatePush, enableMobileUpdatePush, isMobileUpdatePushAvailable, isMobileUpdatePushEnabled, NATIVE_NOTIFICATION_REFRESH_EVENT, refreshMobileUpdatePushSubscription } from "../../services/mobileUpdatePushService";
 
-type Props = { userId: string; surface: NotificationSurface };
+type Props = { userId: string; surface: NotificationSurface; adminMode?: boolean };
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
-export default function NotificationBell({ userId, surface }: Props) {
+export default function NotificationBell({ userId, surface, adminMode = false }: Props) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pushState, setPushState] = useState<"idle" | "enabling" | "enabled">("idle");
-  const nativePush = isMobileUpdatePushAvailable();
+  const nativePush = !adminMode && isMobileUpdatePushAvailable();
   const mobileUpdateEnabled = nativePush && isMobileUpdatePushEnabled(userId);
-  const officialPushOrigin = isOfficialPushOrigin();
+  const officialPushOrigin = !adminMode && isOfficialPushOrigin();
 
   useEffect(() => {
+    if (adminMode) return undefined;
     const active = nativePush && isMobileUpdatePushEnabled(userId);
     if (active) void refreshMobileUpdatePushSubscription(userId).catch((cause) => {
       setError(cause instanceof Error ? cause.message : "Impossible d’actualiser les alertes de mise à jour.");
     });
-  }, [nativePush, userId]);
+  }, [adminMode, nativePush, userId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -125,7 +126,7 @@ export default function NotificationBell({ userId, surface }: Props) {
         <section className="ac-notification__panel" aria-label="Notifications">
           <header><div><span className="ac-home__eyebrow">Alliance Colis</span><h2>Notifications</h2></div><button onClick={() => setOpen(false)} aria-label="Fermer">×</button></header>
           {error && <p className="ac-notification__error">{error}</p>}
-          {nativePush && (
+          {!adminMode && nativePush && (
             <>
               <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleMobileUpdatePush()}>
                 {pushState === "enabling" ? "Activation…" : mobileUpdateEnabled ? "Désactiver les notifications sur ce téléphone" : "Activer les notifications sur ce téléphone"}
@@ -133,7 +134,7 @@ export default function NotificationBell({ userId, surface }: Props) {
               <p className="ac-notification__empty">{mobileUpdateEnabled ? "Notifications importantes et alertes de mise à jour activées sur cet appareil." : "Recevez les notifications importantes de votre espace sur ce téléphone."}</p>
             </>
           )}
-          {!nativePush && isWebPushSupported() && pushState !== "enabled" && (
+          {!adminMode && !nativePush && isWebPushSupported() && pushState !== "enabled" && (
             officialPushOrigin ? (
               <>
                 <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleEnablePush()}>
@@ -147,7 +148,8 @@ export default function NotificationBell({ userId, surface }: Props) {
               </a>
             )
           )}
-          {!nativePush && pushState === "enabled" && <p className="ac-notification__empty">Notifications activées sur ce téléphone.</p>}
+          {adminMode && <p className="ac-notification__empty">Les notifications administratives sont surveillées automatiquement depuis la base réelle. Aucune activation manuelle n’est requise.</p>}
+          {!adminMode && !nativePush && pushState === "enabled" && <p className="ac-notification__empty">Notifications activées sur ce téléphone.</p>}
           {loading && <p className="ac-notification__empty">Chargement…</p>}
           {!loading && !error && items.length === 0 && <p className="ac-notification__empty">Aucune notification pour le moment.</p>}
           {!loading && items.length > 0 && <>
