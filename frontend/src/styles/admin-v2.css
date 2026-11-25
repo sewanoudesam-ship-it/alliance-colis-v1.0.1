@@ -29,6 +29,9 @@
 .ac-admin-app .ac-admin-live-pill { border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.08); }
 .ac-admin-app .ac-admin-sidebar { top: 76px; width: 258px; background: var(--admin-navy); border-right: 0; color: #fff; }
 .ac-admin-app .ac-admin-sidebar__profile { border-bottom-color: rgba(255,255,255,.14); }
+.ac-admin-app .ac-admin-brand-avatar { display: grid; width: 38px; height: 38px; flex: 0 0 38px; place-items: center; overflow: hidden; border: 1px solid rgba(255,255,255,.25); border-radius: 11px; background: #fff; box-shadow: 0 5px 14px rgba(0,0,0,.18); }
+.ac-admin-app .ac-admin-brand-avatar img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.ac-admin-app .ac-admin-drawer .ac-admin-brand-avatar { border-color: #dbe5f2; box-shadow: 0 5px 14px rgba(11,31,58,.12); }
 .ac-admin-app .ac-admin-sidebar__profile strong { color: #fff; }
 .ac-admin-app .ac-admin-sidebar__profile span, .ac-admin-app .ac-admin-sidebar__group-toggle { color: #9eb3d3; }
 .ac-admin-app .ac-admin-sidebar__item { color: #d7e4f7; }
@@ -43,6 +46,30 @@
 .ac-admin-app .ac-admin-dashboard .ac-admin-kpi, .ac-admin-app .ac-admin-dashboard .ac-stat-card, .ac-admin-app .ac-admin-dashboard .ac-card { border-color: #dbe5f2; background: #fff; box-shadow: 0 8px 24px rgba(11,31,58,.06); }
 .ac-admin-app .ac-admin-dashboard .ac-admin-kpi::after, .ac-admin-app .ac-admin-dashboard .ac-stat-card::after { border-color: rgba(37,99,235,.1); }
 .ac-admin-app .ac-admin-dashboard .ac-admin-status-track span, .ac-admin-app .ac-admin-dashboard .ac-admin-stage__bar span { background: linear-gradient(90deg, var(--admin-royal), var(--admin-blue)); }
+.ac-admin-app .ac-admin-kpi { min-height: 132px; padding: 18px 20px; border-radius: 16px; background: linear-gradient(145deg, #fff 0%, #f8fbff 100%); }
+.ac-admin-app .ac-admin-kpi__top { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #61738b; }
+.ac-admin-app .ac-admin-kpi__top i { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: #eaf2ff; color: var(--admin-royal); font-size: 17px; font-style: normal; font-weight: 900; }
+.ac-admin-app .ac-admin-kpi strong { margin: 13px 0 6px; color: var(--admin-navy); font-size: clamp(23px, 2.2vw, 31px); }
+.ac-admin-app .ac-admin-kpi--orders .ac-admin-kpi__top i { background: #fff1df; color: #d87716; }
+.ac-admin-app .ac-admin-kpi--blockers .ac-admin-kpi__top i { background: #fff0e1; color: #c96b12; }
+.ac-admin-app .ac-admin-status-layout { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 18px; min-height: 220px; }
+.ac-admin-app .ac-admin-donut { position: relative; display: grid; width: 132px; height: 132px; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(11,31,58,.04); }
+.ac-admin-app .ac-admin-donut::before { content: ""; position: absolute; width: 89px; height: 89px; border-radius: 50%; background: #fff; }
+.ac-admin-app .ac-admin-donut > span { position: relative; z-index: 1; display: grid; color: var(--admin-navy); font-family: var(--font-display); font-size: 22px; font-weight: 900; text-align: center; }
+.ac-admin-app .ac-admin-donut small { color: #7890aa; font-family: var(--font-body); font-size: 10px; font-weight: 700; }
+.ac-admin-app .ac-admin-status-bars { min-height: 0; gap: 10px; }
+.ac-admin-app .ac-admin-status-row > div:first-child span { display: inline-flex; align-items: center; gap: 6px; }
+.ac-admin-app .ac-admin-status-row > div:first-child i { width: 7px; height: 7px; border-radius: 50%; }
+.ac-admin-app .ac-admin-status-track { height: 6px; background: #edf2f8; }
+.ac-admin-app .ac-admin-chart-line { stroke: var(--admin-blue); }
+.ac-admin-app .ac-admin-chart-point { stroke: var(--admin-blue); }
+.ac-admin-app .ac-legend-dot--blue { background: var(--admin-blue); }
+.ac-admin-app .ac-admin-overview-footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+.ac-admin-app .ac-admin-mini-stat { position: relative; min-height: 96px; overflow: hidden; padding: 16px 18px; border: 1px solid #dbe5f2; border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(11,31,58,.05); }
+.ac-admin-app .ac-admin-mini-stat::after { content: ""; position: absolute; width: 74px; height: 74px; top: -30px; right: -20px; border: 12px solid rgba(37,99,235,.08); border-radius: 50%; }
+.ac-admin-app .ac-admin-mini-stat span, .ac-admin-app .ac-admin-mini-stat small { display: block; color: #718198; font-size: 11px; font-weight: 700; }
+.ac-admin-app .ac-admin-mini-stat strong { display: block; margin: 7px 0 4px; color: var(--admin-royal); font-family: var(--font-display); font-size: 23px; }
+.ac-admin-app .ac-admin-mini-stat small { font-size: 10px; font-weight: 600; }
 .ac-admin-app .ac-admin-dashboard .ac-btn--primary { background: var(--admin-blue); border-color: var(--admin-blue); }
 .ac-admin-app .ac-admin-dashboard .ac-btn--primary:hover { background: var(--admin-royal); border-color: var(--admin-royal); }
 .ac-admin-app .ac-notification__button { color: #fff; }
@@ -56,4 +83,7 @@
   .ac-admin-app .ac-header--admin .ac-header__brand span { display: none; }
   .ac-admin-app .ac-admin-global-search__field { height: 40px; }
   .ac-admin-app .ac-main:has(.ac-admin-dashboard) { margin-left: 0; padding: 20px 14px 80px; }
+  .ac-admin-app .ac-admin-status-layout { grid-template-columns: 1fr; justify-items: center; }
+  .ac-admin-app .ac-admin-status-bars { width: 100%; }
+  .ac-admin-app .ac-admin-overview-footer { grid-template-columns: 1fr; }
 }
