@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
 import type { User } from "@supabase/supabase-js";
+import { setCourierOffline } from "../services/courierPresenceService";
+import { stopNativeCourierLocation } from "../services/nativeCourierLocation";
 
 export default function useAuth() {
   const [user, setUser] = useState<User | null>(null);
@@ -26,6 +28,9 @@ export default function useAuth() {
   }, []);
 
   async function logout() {
+    // Publier l’état hors ligne tant que la session Supabase est encore valide.
+    await setCourierOffline();
+    await stopNativeCourierLocation();
     await supabase.auth.signOut();
     setUser(null);
   }

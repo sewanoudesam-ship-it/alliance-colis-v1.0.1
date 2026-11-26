@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { formatFCFA, formatDateShort } from "../../utils/format";
+import { supabase } from "../../lib/supabase";
+import AdminCourierPresenceMap from "./AdminCourierPresenceMap";
 import {
   getAdminFinancialOverview,
   getAdminShopAccountingAnalytics,
+  listAdminCourierGpsLocations,
   listAdminCourierPresence,
   listAdminFinancialEvents,
   type CourierPresenceOverview,
+  type CourierGpsLocation,
   type FinancialEvent,
   type FinancialOverview,
   type ShopAccountingAnalytics,
@@ -24,17 +28,19 @@ export default function AdminControlCenter({ mode }: Props) {
   const [overview, setOverview] = useState<FinancialOverview | null>(null);
   const [events, setEvents] = useState<FinancialEvent[]>([]);
   const [presence, setPresence] = useState<CourierPresenceOverview[]>([]);
+  const [locations, setLocations] = useState<CourierGpsLocation[]>([]);
   const [shopAccounting, setShopAccounting] = useState<ShopAccountingAnalytics | null>(null);
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) { setLoading(true); setError(null); }
     try {
       if (mode === "courier_presence") {
-        setPresence(await listAdminCourierPresence());
+        const [rows, gps] = await Promise.all([listAdminCourierPresence(), listAdminCourierGpsLocations()]);
+        setPresence(rows);
+        setLocations(gps);
       } else {
         const [summary, page, shops] = await Promise.all([
           getAdminFinancialOverview(),
@@ -44,16 +50,34 @@ export default function AdminControlCenter({ mode }: Props) {
         setOverview(summary); setEvents(page); setShopAccounting(shops);
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Impossible de charger le contrôle administrateur.");
+      if (!silent) setError(cause instanceof Error ? cause.message : "Impossible de charger le contrôle administrateur.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [mode, offset]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => { void load(); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [load]);
+    if (mode !== "courier_presence") {
+      const timer = window.setTimeout(() => { void load(); }, 0);
+      return () => window.clearTimeout(timer);
+    }
+    let refreshTimer: number | undefined;
+    const refresh = () => {
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
+      refreshTimer = window.setTimeout(() => { void load(true); }, 350);
+    };
+    const initialLoad = window.setTimeout(() => { void load(); }, 0);
+    const channel = supabase.channel("admin-courier-presence-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "courier_presence" }, refresh)
+      .subscribe();
+    const poll = window.setInterval(refresh, 15000);
+    return () => {
+      window.clearTimeout(initialLoad);
+      window.clearInterval(poll);
+      if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [load, mode]);
 
   const copy = modeCopy[mode];
   return (
@@ -66,7 +90,7 @@ export default function AdminControlCenter({ mode }: Props) {
       {loading && <div className="ac-skeleton" style={{ height: 180 }} />}
       {!loading && !error && mode === "finance" && overview && shopAccounting && <FinancialSummary overview={overview} shopAccounting={shopAccounting} events={events} reconciliation={false} offset={offset} onPage={(next) => setOffset(Math.max(0, next))} />}
       {!loading && !error && mode === "reconciliation" && overview && <FinancialSummary overview={overview} shopAccounting={null} events={events} reconciliation offset={offset} onPage={(next) => setOffset(Math.max(0, next))} />}
-      {!loading && !error && mode === "courier_presence" && <CourierPresenceTable rows={presence} />}
+      {!loading && !error && mode === "courier_presence" && <><AdminCourierPresenceMap couriers={presence} locations={locations} /><CourierPresenceTable rows={presence} locations={locations} /></>}
     </section>
   );
 }
@@ -145,11 +169,19 @@ function CommissionLedger({ events }: { events: FinancialEvent[] }) {
   return <div className="ac-card ac-card--pad ac-mt-16"><div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><h3 className="ac-section-title">Journal des commissions boutique</h3><p className="ac-text-sm">Une ligne par vente confirmée, avec commande de référence et montant réellement enregistré.</p></div><span className="ac-badge ac-badge--success">{rows.length} écriture(s) récente(s)</span></div><div className="ac-table-wrap"><table className="ac-table"><thead><tr><th>Date</th><th>Écriture</th><th>Commande</th><th>Statut</th><th>Commission Alliance</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={5}>Aucune écriture récente. La commission apparaît après la confirmation serveur de la livraison.</td></tr> : rows.map((event, index) => <tr key={`${event.reference_id}-${event.event_time}-${index}`}><td>{formatDateShort(event.event_time)}</td><td>{event.description ?? "Commission vente boutique"}</td><td>{event.reference_id?.slice(0, 8).toUpperCase() ?? "—"}</td><td><span className="ac-badge ac-badge--success">{event.status ?? "recorded"}</span></td><td><strong>{formatFCFA(event.amount)}</strong></td></tr>)}</tbody></table></div></div>;
 }
 
-function CourierPresenceTable({ rows }: { rows: CourierPresenceOverview[] }) {
+function CourierPresenceTable({ rows, locations }: { rows: CourierPresenceOverview[]; locations: CourierGpsLocation[] }) {
   const counts = rows.reduce<Record<string, number>>((acc, row) => { acc[row.presence_state] = (acc[row.presence_state] ?? 0) + 1; return acc; }, {});
+  const locationsByCourier = new Map(locations.map((location) => [location.courier_id, location]));
+  const gpsFresh = rows.filter((row) => locationsByCourier.get(row.courier_id)?.gps_fresh === true).length;
+  const online = rows.filter((row) => row.is_online).length;
   return <>
-    <div className="ac-stat-grid ac-mb-16"><Metric label="Coursiers" value={String(rows.length)} /><Metric label="Disponibles" value={String(counts.available ?? 0)} tone="success" /><Metric label="Occupés" value={String(counts.busy ?? 0)} /><Metric label="GPS obsolète" value={String(counts.stale ?? 0)} tone={(counts.stale ?? 0) > 0 ? "warning" : "success"} /></div>
-    <div className="ac-card ac-card--pad"><div className="ac-list">{rows.length === 0 && <div className="ac-empty"><div className="ac-empty__title">Aucun profil coursier trouvé</div></div>}{rows.map((row) => <div className="ac-row" key={row.courier_id}><div className="ac-row__main"><span className="ac-row__title">{row.full_name}</span><span className="ac-row__meta">{row.last_seen_at ? `Dernière présence : ${formatDateShort(row.last_seen_at)}` : "Aucune présence enregistrée"}{row.active_delivery_id ? ` · Mission #${row.active_delivery_id.slice(0, 8).toUpperCase()}` : ""}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className={`ac-badge ${row.presence_state === "available" ? "ac-badge--success" : row.presence_state === "stale" ? "ac-badge--warning" : "ac-badge--neutral"}`}>{row.presence_state}</span><span className="ac-text-sm">{formatFCFA(row.wallet_balance)}</span></div></div>)}</div></div>
+    <div className="ac-stat-grid ac-mb-16"><Metric label="Coursiers suivis" value={String(rows.length)} /><Metric label="En ligne" value={String(online)} tone="success" /><Metric label="Disponibles" value={String(counts.available ?? 0)} tone="success" /><Metric label="En livraison" value={String(counts.busy ?? 0)} /><Metric label="GPS récent (< 2 min)" value={`${gpsFresh} / ${rows.length}`} tone={gpsFresh === rows.length ? "success" : "warning"} /></div>
+    <div className="ac-card ac-card--pad"><div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><h3 className="ac-section-title">Tous les coursiers</h3><p className="ac-text-sm">Présence, dernière position connue et mission en cours.</p></div><span className="ac-badge ac-badge--accent">{rows.length} profil(s)</span></div><div className="ac-list">{rows.length === 0 && <div className="ac-empty"><div className="ac-empty__title">Aucun profil coursier trouvé</div></div>}{rows.map((row) => {
+      const location = locationsByCourier.get(row.courier_id);
+      const hasCoordinates = typeof location?.latitude === "number" && typeof location.longitude === "number";
+      const fresh = location?.gps_fresh === true;
+      return <div className="ac-row" key={row.courier_id}><div className="ac-row__main"><span className="ac-row__title">{row.full_name}</span><span className="ac-row__meta">{hasCoordinates ? `Position : ${location.latitude!.toFixed(5)}, ${location.longitude!.toFixed(5)}${location.accuracy_m !== null ? ` · précision ±${Math.round(location.accuracy_m)} m` : ""}` : "Aucune coordonnée GPS connue"}{row.last_seen_at ? ` · Dernier signal : ${formatDateShort(row.last_seen_at)}` : " · Jamais connecté"}{row.active_delivery_id ? ` · Mission #${row.active_delivery_id.slice(0, 8).toUpperCase()}` : ""}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className={`ac-badge ${row.presence_state === "available" ? "ac-badge--success" : row.presence_state === "stale" ? "ac-badge--warning" : "ac-badge--neutral"}`}>{row.presence_state}</span>{!row.is_active && <span className="ac-badge ac-badge--neutral">Inactif</span>}<span className={`ac-badge ${fresh ? "ac-badge--success" : "ac-badge--warning"}`}>{fresh ? "GPS récent" : "GPS périmé"}</span><span className="ac-text-sm">{formatFCFA(row.wallet_balance)}</span></div></div>;
+    })}</div></div>
   </>;
 }
 

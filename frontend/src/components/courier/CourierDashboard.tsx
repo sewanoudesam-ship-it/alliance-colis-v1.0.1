@@ -20,6 +20,7 @@ import { supabase } from "../../lib/supabase";
 import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import { enableWebPush, isWebPushSupported } from "../../services/webPushService";
+import { isNativeAndroid, startNativeCourierLocation, stopNativeCourierLocation, updateNativeCourierLocation } from "../../services/nativeCourierLocation";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
@@ -248,6 +249,35 @@ export default function CourierDashboard({ userId }: Props) {
     // La navigation entre onglets et le remount après actualisation ne signifient pas « hors ligne ».
     return () => tracker.stop();
   }, [isOnline, userId]);
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return undefined;
+    if (!isOnline) {
+      void stopNativeCourierLocation();
+      return undefined;
+    }
+    let cancelled = false;
+    void startNativeCourierLocation(isAvailableRef.current, activeDeliveryIdRef.current).then(() => {
+      if (cancelled) void stopNativeCourierLocation();
+      else setPresenceMessage("Service GPS Android actif : la position est partagée en arrière-plan avec une notification visible.");
+    }).catch((error: unknown) => {
+      if (!cancelled) setPresenceMessage(error instanceof Error
+        ? `${error.message} Le suivi GPS peut être limité lorsque Partners est fermé.`
+        : "Le service GPS Android n’a pas pu démarrer. Vérifiez les autorisations puis réessayez.");
+    });
+    return () => {
+      cancelled = true;
+      void stopNativeCourierLocation();
+    };
+  }, [isOnline, userId]);
+
+  useEffect(() => {
+    if (isNativeAndroid() && isOnline) {
+      void updateNativeCourierLocation(isAvailable, activeDelivery?.id ?? null).catch((error: unknown) => {
+        console.warn("Mise à jour du service GPS natif indisponible", error);
+      });
+    }
+  }, [isOnline, isAvailable, activeDelivery?.id]);
 
   useEffect(() => {
     let cancelled = false;

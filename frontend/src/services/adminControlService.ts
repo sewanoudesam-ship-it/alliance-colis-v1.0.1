@@ -43,6 +43,15 @@ export type CourierPresenceOverview = {
   wallet_balance: number;
 };
 
+export type CourierGpsLocation = {
+  courier_id: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy_m: number | null;
+  last_seen_at: string | null;
+  gps_fresh: boolean;
+};
+
 export type ShopAccountingRow = {
   shop_id: string;
   shop_name: string;
@@ -133,4 +142,10 @@ export async function listAdminCourierPresence(): Promise<CourierPresenceOvervie
   const { data, error } = await supabase.rpc("admin_courier_presence_overview");
   if (error) throw error;
   return (data ?? []) as CourierPresenceOverview[];
+}
+
+export async function listAdminCourierGpsLocations(): Promise<CourierGpsLocation[]> {
+  const { data, error } = await supabase.rpc("admin_courier_gps_locations");
+  if (error) throw error;
+  return (data ?? []) as CourierGpsLocation[];
 }
