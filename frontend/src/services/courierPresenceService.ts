@@ -1,4 +1,5 @@
 import { supabase } from "../lib/supabase";
+import { isNativeAndroid, restoreNativeCourierSession } from "./nativeCourierLocation";
 
 type PresenceOptions = {
   isAvailable: boolean;
@@ -85,7 +86,12 @@ export function startCourierPresenceTracking(options: PresenceOptions) {
   let lastSentAt = 0;
   const onVisibility = () => {
     if (!stopped && document.visibilityState === "visible") {
-      navigator.geolocation?.getCurrentPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
+      const restore = isNativeAndroid()
+        ? restoreNativeCourierSession().catch((error: unknown) => { console.warn("Session GPS native non restaurée", error); })
+        : Promise.resolve();
+      void restore.finally(() => {
+        if (!stopped) navigator.geolocation?.getCurrentPosition(handlePosition, handleGeolocationError, GEO_OPTIONS);
+      });
     }
   };
   const reportError = (error: Error & { code?: string }) => { if (!stopped) options.onError?.(error); };
