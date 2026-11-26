@@ -4,22 +4,24 @@ on:
   pull_request:
     paths:
       - "frontend/**"
+      - "!frontend/src/components/admin/**"
+      - "!frontend/public/sw.js"
       - "!frontend/public/mobile/latest.json"
       - "!frontend/public/mobile/apks/**"
       - "frontend/android-client/**"
       - "frontend/android-pro/**"
       - "scripts/sync-mobile.mjs"
-      - ".github/workflows/mobile-android.yml"
   push:
     branches: [master]
     paths:
       - "frontend/**"
+      - "!frontend/src/components/admin/**"
+      - "!frontend/public/sw.js"
       - "!frontend/public/mobile/latest.json"
       - "!frontend/public/mobile/apks/**"
       - "frontend/android-client/**"
       - "frontend/android-pro/**"
       - "scripts/sync-mobile.mjs"
-      - ".github/workflows/mobile-android.yml"
 
 concurrency:
   group: mobile-android-master
