@@ -74,6 +74,20 @@ self.addEventListener("fetch", (event) => {
     || requestUrl.pathname.endsWith(".webp");
 
   if (event.request.mode === "navigate") {
+    const isAdminRoute = requestUrl.pathname === "/admin" || requestUrl.pathname.startsWith("/admin/");
+    if (isAdminRoute) {
+      const networkResponse = fetch(event.request, { cache: "no-store" }).then((response) => {
+        if (response.ok) {
+          caches.open(CACHE_NAME).then((cache) => cache.put("/", response.clone())).catch(() => {});
+        }
+        return response;
+      });
+      event.waitUntil(networkResponse.then(() => undefined).catch(() => undefined));
+      event.respondWith(
+        networkResponse.catch(() => caches.open(CACHE_NAME).then((cache) => cache.match("/")).then((cached) => cached || Response.error()))
+      );
+      return;
+    }
     const networkUpdate = fetch(event.request).then((response) => {
       if (response.ok) {
         caches.open(CACHE_NAME).then((cache) => cache.put("/", response.clone())).catch(() => {});
