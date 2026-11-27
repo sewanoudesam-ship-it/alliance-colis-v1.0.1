@@ -39,8 +39,11 @@ export default function MobileUpdateBanner() {
     setError(null);
     try {
       await openMobileUpdate(availableUpdate.channel, setDownloadProgress);
-    } catch {
-      setError("Le lien de téléchargement n’a pas pu être ouvert. Réessayez plus tard.");
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message.trim()
+        ? cause.message
+        : "Le téléchargement ou l’installation a échoué. Vérifiez votre connexion et réessayez.";
+      setError(message);
       setDownloadProgress(null);
     } finally {
       setOpening(false);

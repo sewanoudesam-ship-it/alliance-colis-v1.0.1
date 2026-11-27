@@ -11,11 +11,14 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.InputStream;
@@ -244,9 +247,15 @@ public class NativeUpdatePlugin extends Plugin {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
             && !getContext().getPackageManager().canRequestPackageInstalls()) {
-            PluginCall call = pendingCall;
-            pendingCall = null;
-            call.reject("Autorisez l’installation des mises à jour pour continuer.");
+            try {
+                Intent settingsIntent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                settingsIntent.setData(Uri.parse("package:" + getContext().getPackageName()));
+                startActivityForResult(pendingCall, settingsIntent, "onInstallPermissionResult");
+            } catch (Exception error) {
+                PluginCall call = pendingCall;
+                pendingCall = null;
+                call.reject("Téléchargement terminé. Autorisez Alliance Colis à installer des applications dans les réglages Android, puis relancez la mise à jour.");
+            }
             return;
         }
 
@@ -270,6 +279,24 @@ public class NativeUpdatePlugin extends Plugin {
             pendingCall = null;
             call.reject("Impossible de lancer l’installation de la mise à jour.");
         }
+    }
+
+    @ActivityCallback
+    private void onInstallPermissionResult(PluginCall call, ActivityResult result) {
+        if (pendingCall == null) return;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            PluginCall activeCall = pendingCall;
+            pendingCall = null;
+            activeCall.reject("Téléchargement terminé. Autorisez Alliance Colis à installer des applications dans les réglages Android, puis relancez la mise à jour.");
+            return;
+        }
+        DownloadManager manager = getDownloadManager();
+        if (manager == null) {
+            failDownload("Le service de téléchargement Android est indisponible.", false);
+            return;
+        }
+        installWhenForeground(manager);
     }
 
     private void failDownload(String message, boolean removeDownload) {
