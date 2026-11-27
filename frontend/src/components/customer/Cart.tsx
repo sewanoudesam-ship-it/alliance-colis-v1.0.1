@@ -51,7 +51,8 @@ export default function Cart({ userId, onOrderPlaced, onCartUpdated, onPaymentCo
         cartItems={items}
         onBack={() => setCheckingOut(false)}
         onPaymentConfirmed={onPaymentConfirmed}
-        onSuccess={() => {
+        onSuccess={(orderId) => {
+          if (orderId) onPaymentConfirmed?.(orderId);
           setCheckingOut(false);
           load();
           onOrderPlaced?.();

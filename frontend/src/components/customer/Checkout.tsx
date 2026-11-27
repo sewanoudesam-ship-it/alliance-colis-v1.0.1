@@ -14,7 +14,7 @@ type Props = {
   userId: string;
   cartItems: CartItem[];
   onBack: () => void;
-  onSuccess: () => void;
+  onSuccess: (orderId?: string) => void;
   onPaymentConfirmed?: (orderId: string) => void;
 };
 
@@ -346,7 +346,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
           amount={createdOrder.total_amount}
           initialStatus={paymentStatus}
           initialReference={paymentReference}
-          onContinue={onSuccess}
+          onContinue={() => onSuccess(createdOrder.id)}
           onRetry={() => { setPaymentLocked(false); setPaymentStatus(null); setPaymentReference(undefined); setPaymentId(null); }}
           continueLabel="Voir le suivi de ma commande"
         />
@@ -441,7 +441,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
                 {paymentLocked && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice ?? "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
               </>
               )}
-              <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={onSuccess}>Voir mes commandes</button>
+              <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={() => onSuccess(createdOrder.id)}>Voir mes commandes</button>
             </>
           )}
         </div>
