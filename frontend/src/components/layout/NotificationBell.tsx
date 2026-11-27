@@ -25,7 +25,7 @@ export default function NotificationBell({ userId, surface, adminMode = false }:
     if (adminMode) return undefined;
     const active = nativePush && isMobileUpdatePushEnabled(userId);
     if (active) void refreshMobileUpdatePushSubscription(userId).catch((cause) => {
-      setError(cause instanceof Error ? cause.message : "Impossible d’actualiser les alertes de mise à jour.");
+      setError(cause instanceof Error ? cause.message : "Impossible d’actualiser les notifications de cet appareil.");
     });
   }, [adminMode, nativePush, userId]);
 
@@ -129,9 +129,9 @@ export default function NotificationBell({ userId, surface, adminMode = false }:
           {!adminMode && nativePush && (
             <>
               <button className="ac-notification__read-all" disabled={pushState === "enabling"} onClick={() => void handleMobileUpdatePush()}>
-                {pushState === "enabling" ? "Activation…" : mobileUpdateEnabled ? "Désactiver les notifications sur ce téléphone" : "Activer les notifications sur ce téléphone"}
+                {pushState === "enabling" ? "Activation…" : mobileUpdateEnabled ? "Désactiver les notifications natives" : "Activer les notifications natives"}
               </button>
-              <p className="ac-notification__empty">{mobileUpdateEnabled ? "Notifications importantes et alertes de mise à jour activées sur cet appareil." : "Recevez les notifications importantes de votre espace sur ce téléphone."}</p>
+              <p className="ac-notification__empty">{mobileUpdateEnabled ? "Paiements, courses, portefeuille et mises à jour seront signalés sur cet appareil." : "Recevez les notifications de paiement, de course et de portefeuille de votre espace, ainsi que les mises à jour."}</p>
             </>
           )}
           {!adminMode && !nativePush && isWebPushSupported() && pushState !== "enabled" && (

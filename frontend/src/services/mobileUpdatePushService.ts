@@ -1,13 +1,16 @@
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { supabase } from "../lib/supabase";
 import { openMobileUpdate } from "./mobileUpdateService";
+import { navigateWithParams } from "../lib/navigation";
 
 const APP_ID = import.meta.env.VITE_MOBILE_APP_ID;
 const STORAGE_PREFIX = "alliance-colis.mobile-update-push";
 const REFRESH_EVENT = "alliance-colis:mobile-update-push-refresh";
 export const NATIVE_NOTIFICATION_REFRESH_EVENT = "alliance-colis:native-notification-refresh";
 const ACTION_EVENT = "alliance-colis:mobile-update-push-action";
+const BUSINESS_CHANNEL_ID = "alliance-business";
 let listenerSetup: Promise<void> | null = null;
 let tokenHandler: ((token: string) => Promise<void>) | null = null;
 let tokenRegistration: Promise<void> | null = null;
@@ -36,27 +39,79 @@ function appIdForUrl(url: string): string | null {
   } catch { return null; }
 }
 async function handleNotificationAction(data: Record<string, unknown> | undefined): Promise<void> {
-  if (data?.type !== "mobile_update" || data.appId !== APP_ID || typeof data.downloadUrl !== "string") return;
-  if (!appIdForUrl(data.downloadUrl)) return;
-  const versionName = typeof data.versionName === "string" ? data.versionName : "1.0.0";
-  const versionCode = Number(data.versionCode);
-  const sha256 = typeof data.sha256 === "string" ? data.sha256 : "";
-  if (!Number.isSafeInteger(versionCode) || !/^[a-fA-F0-9]{64}$/.test(sha256)) return;
-  window.dispatchEvent(new Event(ACTION_EVENT));
-  await openMobileUpdate({
-    id: APP_ID,
-    name: "Alliance Colis",
-    versionName,
-    versionCode,
-    channel: "production-release",
-    mandatory: false,
-    downloadUrl: data.downloadUrl,
-    sha256,
-  });
+  if (!data || data.appId !== APP_ID) return;
+  if (data.type === "mobile_update" && typeof data.downloadUrl === "string") {
+    if (!appIdForUrl(data.downloadUrl)) return;
+    const versionName = typeof data.versionName === "string" ? data.versionName : "1.0.0";
+    const versionCode = Number(data.versionCode);
+    const sha256 = typeof data.sha256 === "string" ? data.sha256 : "";
+    if (!Number.isSafeInteger(versionCode) || !/^[a-fA-F0-9]{64}$/.test(sha256)) return;
+    window.dispatchEvent(new Event(ACTION_EVENT));
+    await openMobileUpdate({
+      id: APP_ID,
+      name: "Alliance Colis",
+      versionName,
+      versionCode,
+      channel: "production-release",
+      mandatory: false,
+      downloadUrl: data.downloadUrl,
+      sha256,
+    });
+    return;
+  }
+
+  if (data.type !== "app_notification") return;
+  const referenceType = typeof data.referenceType === "string" ? data.referenceType : "";
+  const referenceId = typeof data.referenceId === "string" ? data.referenceId : "";
+  const notificationType = typeof data.notificationType === "string" ? data.notificationType : "";
+  if (APP_ID === "com.alliancecolis.pro") {
+    const section = notificationType === "wallet" || referenceType === "scheduled_wallet_payout"
+      ? "wallet"
+      : referenceType === "delivery" || notificationType === "delivery"
+        ? "active"
+        : referenceType === "order" || notificationType === "order"
+          ? "orders"
+          : undefined;
+    navigateWithParams({ workspace: "professional", section });
+    return;
+  }
+
+  const shouldOpenTracking = notificationType === "payment"
+    || notificationType === "delivery"
+    || referenceType === "order"
+    || referenceType === "delivery"
+    || referenceType === "delivery_request";
+  if (shouldOpenTracking) {
+    navigateWithParams({
+      workspace: "customer",
+      tab: "tracking",
+      order_id: referenceType === "order" ? referenceId : undefined,
+      section: undefined,
+    });
+  }
+}
+
+function localNotificationId(value: unknown): number {
+  const text = typeof value === "string" && value ? value : `${Date.now()}`;
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) hash = (hash * 31 + text.charCodeAt(index)) | 0;
+  return Math.abs(hash) || 1;
 }
 async function setupListeners(): Promise<void> {
   if (listenerSetup) return listenerSetup;
   listenerSetup = (async () => {
+    try {
+      await LocalNotifications.createChannel({
+        id: BUSINESS_CHANNEL_ID,
+        name: "Notifications Alliance Colis",
+        description: "Paiements, courses et portefeuille",
+        importance: 5,
+        visibility: 1,
+        vibration: true,
+      });
+    } catch {
+      // FCM conserve son canal Android par défaut si la création échoue.
+    }
     listenerHandles.push(await PushNotifications.addListener("registration", ({ value }) => {
       if (tokenHandler && value) void tokenHandler(value);
     }));
@@ -65,10 +120,26 @@ async function setupListeners(): Promise<void> {
     }));
     listenerHandles.push(await PushNotifications.addListener("pushNotificationReceived", (notification) => {
       if (notification.data?.type === "mobile_update") window.dispatchEvent(new Event(REFRESH_EVENT));
-      if (notification.data?.type === "app_notification") window.dispatchEvent(new Event(NATIVE_NOTIFICATION_REFRESH_EVENT));
+      if (notification.data?.type === "app_notification") {
+        window.dispatchEvent(new Event(NATIVE_NOTIFICATION_REFRESH_EVENT));
+        if (notification.data.appId === APP_ID) {
+          void LocalNotifications.schedule({
+            notifications: [{
+              id: localNotificationId(notification.data.notificationId),
+              title: notification.title || "Alliance Colis",
+              body: notification.body || "Vous avez une nouvelle notification.",
+              channelId: BUSINESS_CHANNEL_ID,
+              extra: notification.data,
+            }],
+          }).catch(() => undefined);
+        }
+      }
     }));
     listenerHandles.push(await PushNotifications.addListener("pushNotificationActionPerformed", ({ notification }) => {
       void handleNotificationAction(notification.data as Record<string, unknown> | undefined);
+    }));
+    listenerHandles.push(await LocalNotifications.addListener("localNotificationActionPerformed", ({ notification }) => {
+      void handleNotificationAction(notification.extra as Record<string, unknown> | undefined);
     }));
   })().catch((error) => {
     listenerSetup = null;
@@ -83,7 +154,7 @@ export async function initializeMobileUpdatePushListeners(): Promise<void> {
 async function registerToken(userId: string, token: string): Promise<void> {
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || userData.user?.id !== userId) {
-    throw new Error("Votre session a changé. Reconnectez-vous avant d’activer les alertes.");
+    throw new Error("Votre session a changé. Reconnectez-vous avant d’activer les notifications.");
   }
   const { error } = await supabase.rpc("register_mobile_update_device", { p_fcm_token: token, p_app_id: APP_ID });
   if (error) throw new Error("Impossible d’enregistrer cet appareil. Réessayez plus tard.");
@@ -130,16 +201,16 @@ export async function refreshMobileUpdatePushSubscription(userId: string): Promi
     if (permission.receive !== "granted") return;
     await listenForToken(userId);
   } catch {
-    throw new Error("Impossible d’actualiser les alertes de mise à jour.");
+    throw new Error("Impossible d’actualiser les notifications natives.");
   }
 }
 export async function enableMobileUpdatePush(userId: string): Promise<void> {
-  if (!isMobileUpdatePushAvailable()) throw new Error("Les alertes de mise à jour ne sont disponibles que dans l’application Android.");
-  if (!userId) throw new Error("Connectez-vous pour activer les alertes de mise à jour.");
+  if (!isMobileUpdatePushAvailable()) throw new Error("Les notifications natives sont disponibles dans les applications Android.");
+  if (!userId) throw new Error("Connectez-vous pour activer les notifications natives.");
   try {
     await setupListeners();
   } catch {
-    throw new Error("Les alertes de mise à jour sont indisponibles pour le moment.");
+    throw new Error("Les notifications natives sont indisponibles pour le moment.");
   }
   let granted: boolean;
   try {
@@ -149,13 +220,13 @@ export async function enableMobileUpdatePush(userId: string): Promise<void> {
   } catch {
     throw new Error("Impossible de vérifier l’autorisation de notification.");
   }
-  if (!granted) throw new Error("Autorisez les notifications dans les réglages Android pour recevoir les alertes.");
+  if (!granted) throw new Error("Autorisez les notifications dans les réglages Android pour recevoir ces alertes.");
   await listenForToken(userId);
 }
 export async function disableMobileUpdatePush(userId: string): Promise<void> {
   if (!isMobileUpdatePushAvailable() || !userId) return;
   const { data: sessionData } = await supabase.auth.getSession();
-  if (sessionData.session?.user.id !== userId) throw new Error("Votre session a changé. Reconnectez-vous pour désactiver les alertes.");
+  if (sessionData.session?.user.id !== userId) throw new Error("Votre session a changé. Reconnectez-vous pour désactiver les notifications.");
   let token: string | null = null;
   try { token = localStorage.getItem(storageKey(userId)); } catch { /* no local token */ }
   if (token) {

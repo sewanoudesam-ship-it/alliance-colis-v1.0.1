@@ -285,11 +285,16 @@ Deno.serve(async (request) => {
                   data: {
                     type: "app_notification",
                     notificationId: notification.id,
+                    notificationType: notification.type ?? "",
                     referenceType: notification.reference_type ?? "",
                     referenceId: notification.reference_id ?? "",
                     appId: device.app_id,
                   },
-                  android: { priority: "HIGH", ttl: "86400s" },
+                  android: {
+                    priority: "HIGH",
+                    ttl: "86400s",
+                    notification: { channel_id: "alliance-business" },
+                  },
                 },
               }),
             },
