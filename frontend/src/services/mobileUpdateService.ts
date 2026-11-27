@@ -19,7 +19,7 @@ type NativeUpdaterPlugin = {
   downloadAndInstall(options: { url: string; fileName: string; sha256: string }): Promise<void>;
   addListener(
     eventName: "downloadProgress",
-    listenerFunc: (event: { downloadedBytes: number; totalBytes: number; progress: number }) => void,
+    listenerFunc: (event: { downloadedBytes: number; totalBytes: number; progress: number; stalled?: boolean }) => void,
   ): Promise<PluginListenerHandle>;
 };
 
@@ -95,7 +95,7 @@ export async function checkForMobileUpdate(): Promise<MobileUpdateAvailable | nu
 
 export async function openMobileUpdate(
   channel: MobileChannel,
-  onProgress?: (progress: number) => void,
+  onProgress?: (progress: number, details: { downloadedBytes: number; totalBytes: number; stalled: boolean }) => void,
 ): Promise<void> {
   const expectedFile = channel.id === "com.alliancecolis.client" ? "Alliance-Colis-release.apk" : channel.id === "com.alliancecolis.pro" ? "Alliance-Colis-Partners-release.apk" : null;
   let url: URL;
@@ -112,8 +112,14 @@ export async function openMobileUpdate(
   let progressListener: PluginListenerHandle | null = null;
   try {
     if (onProgress) {
-      progressListener = await NativeUpdater.addListener("downloadProgress", ({ progress }) => {
-        if (Number.isFinite(progress)) onProgress(Math.max(0, Math.min(1, progress)));
+      progressListener = await NativeUpdater.addListener("downloadProgress", ({ progress, downloadedBytes, totalBytes, stalled }) => {
+        if (Number.isFinite(progress)) {
+          onProgress(Math.max(0, Math.min(1, progress)), {
+            downloadedBytes: Math.max(0, downloadedBytes || 0),
+            totalBytes: Math.max(0, totalBytes || 0),
+            stalled: stalled === true,
+          });
+        }
       });
     }
     await NativeUpdater.downloadAndInstall({

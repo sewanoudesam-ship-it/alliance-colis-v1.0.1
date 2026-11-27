@@ -11,6 +11,8 @@ on:
       - "frontend/android-client/**"
       - "frontend/android-pro/**"
       - "scripts/sync-mobile.mjs"
+      - "scripts/mobile-downloads/**"
+      - ".github/workflows/mobile-android.yml"
   push:
     branches: [master]
     paths:
@@ -22,6 +24,9 @@ on:
       - "frontend/android-client/**"
       - "frontend/android-pro/**"
       - "scripts/sync-mobile.mjs"
+      - "scripts/mobile-downloads/**"
+      - ".github/workflows/mobile-android.yml"
+  workflow_dispatch:
 
 concurrency:
   group: mobile-android-master
@@ -319,10 +324,12 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          mkdir -p mobile-downloads
-          cp mobile-release/Alliance-Colis-release.apk mobile-downloads/Alliance-Colis-release.apk
-          cp mobile-release/Alliance-Colis-Partners-release.apk mobile-downloads/Alliance-Colis-Partners-release.apk
-          sha256sum mobile-downloads/*.apk
+          mkdir -p "mobile-downloads/origin/${RUN_NUMBER}" mobile-downloads/functions
+          cp mobile-release/Alliance-Colis-release.apk "mobile-downloads/origin/${RUN_NUMBER}/Alliance-Colis-release.apk"
+          cp mobile-release/Alliance-Colis-Partners-release.apk "mobile-downloads/origin/${RUN_NUMBER}/Alliance-Colis-Partners-release.apk"
+          cp scripts/mobile-downloads/_middleware.ts mobile-downloads/functions/_middleware.ts
+          sed -i "s/__APK_VERSION__/${RUN_NUMBER}/g" mobile-downloads/functions/_middleware.ts
+          sha256sum "mobile-downloads/origin/${RUN_NUMBER}"/*.apk
 
       - name: Upload signed APKs to Cloudflare Pages
         env:
@@ -357,6 +364,22 @@ jobs:
           partners_sha="$(sha256sum mobile-release/Alliance-Colis-Partners-release.apk | awk '{print $1}')"
           verify_download "Alliance-Colis-release.apk" "$client_sha"
           verify_download "Alliance-Colis-Partners-release.apk" "$partners_sha"
+          verify_range() {
+            local filename="$1"
+            local url="https://alliance-colis-mobile-downloads.pages.dev/${filename}?range-ci=${RUN_ID}"
+            local headers="$RUNNER_TEMP/${filename}.range.headers"
+            local body="$RUNNER_TEMP/${filename}.range.body"
+            local status
+            status="$(curl --silent --show-error --location -H 'Range: bytes=0-0' -D "$headers" -o "$body" -w '%{http_code}' "$url")"
+            if [[ "$status" != "206" || "$(wc -c < "$body")" -ne 1 ]] || ! grep -Eqi '^content-range: bytes 0-0/[0-9]+' "$headers"; then
+              echo "::error::Le téléchargement par plage n’est pas actif pour ${filename} (HTTP ${status})."
+              cat "$headers"
+              return 1
+            fi
+            echo "Range vérifié: ${filename} répond HTTP 206 pour 1 octet."
+          }
+          verify_range "Alliance-Colis-release.apk"
+          verify_range "Alliance-Colis-Partners-release.apk"
 
       - name: Archive signed APKs in the GitHub mobile release
         env:

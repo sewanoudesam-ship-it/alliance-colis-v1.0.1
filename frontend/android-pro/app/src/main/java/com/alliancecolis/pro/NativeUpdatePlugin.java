@@ -44,7 +44,7 @@ public class NativeUpdatePlugin extends Plugin {
     private boolean checksumInProgress;
     private long lastProgressBytes;
     private long lastProgressAt;
-    private boolean staleRetryUsed;
+    private boolean networkStalled;
 
     private final Runnable pollDownload = new Runnable() {
         @Override
@@ -62,14 +62,12 @@ public class NativeUpdatePlugin extends Plugin {
             if (snapshot.downloadedBytes > lastProgressBytes) {
                 lastProgressBytes = snapshot.downloadedBytes;
                 lastProgressAt = android.os.SystemClock.elapsedRealtime();
+                networkStalled = false;
             } else if ((snapshot.status == DownloadManager.STATUS_PENDING || snapshot.status == DownloadManager.STATUS_RUNNING)
                 && android.os.SystemClock.elapsedRealtime() - lastProgressAt >= 120_000) {
-                if (!staleRetryUsed) {
-                    retryStalledDownload(manager);
-                    return;
-                }
-                failDownload("Aucune donnée reçue après deux tentatives. Vérifiez votre connexion Internet, puis réessayez.", true);
-                return;
+                networkStalled = true;
+                lastProgressAt = android.os.SystemClock.elapsedRealtime();
+                reportProgress(snapshot);
             }
             if (snapshot.status == DownloadManager.STATUS_SUCCESSFUL) {
                 if (verifiedDownloadId == activeDownloadId) {
@@ -155,41 +153,6 @@ public class NativeUpdatePlugin extends Plugin {
         }
     }
 
-    private void retryStalledDownload(DownloadManager manager) {
-        staleRetryUsed = true;
-        long oldId = activeDownloadId;
-        String fileName = activeFileName;
-        String expectedSha256 = activeSha256;
-        String rawUrl = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_URL, null);
-        manager.remove(oldId);
-        clearSavedDownload(oldId);
-        try {
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(rawUrl));
-            request.setTitle("Mise à jour Alliance Colis");
-            request.setDescription("Reprise du téléchargement de " + fileName);
-            request.setMimeType(APK_MIME_TYPE);
-            request.setAllowedOverMetered(true);
-            request.setAllowedOverRoaming(false);
-            request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            request.setDestinationInExternalFilesDir(getContext(), Environment.DIRECTORY_DOWNLOADS, fileName);
-            long newId = manager.enqueue(request);
-            if (newId <= 0) throw new IllegalStateException("invalid_download_id");
-            getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putLong(KEY_DOWNLOAD_ID, newId)
-                .putString(KEY_URL, rawUrl)
-                .putString(KEY_FILE_NAME, fileName)
-                .putString(KEY_SHA256, expectedSha256)
-                .apply();
-            activeDownloadId = newId;
-            verifiedDownloadId = -1;
-            lastProgressBytes = 0;
-            lastProgressAt = android.os.SystemClock.elapsedRealtime();
-            checksumInProgress = false;
-            handler.postDelayed(pollDownload, 1000);
-        } catch (Exception error) {
-            failDownload("Android n’a pas pu relancer le téléchargement. Vérifiez votre connexion et réessayez.", true);
-        }
-    }
     private void attachToDownload(PluginCall call, long downloadId, String fileName, String expectedSha256) {
         pendingCall = call;
         activeDownloadId = downloadId;
@@ -199,7 +162,7 @@ public class NativeUpdatePlugin extends Plugin {
         checksumInProgress = false;
         lastProgressBytes = 0;
         lastProgressAt = android.os.SystemClock.elapsedRealtime();
-        staleRetryUsed = false;
+        networkStalled = false;
         handler.removeCallbacks(pollDownload);
         pollDownload.run();
     }
@@ -253,6 +216,7 @@ public class NativeUpdatePlugin extends Plugin {
         event.put("downloadedBytes", snapshot.downloadedBytes);
         event.put("totalBytes", snapshot.totalBytes);
         event.put("progress", progress);
+        event.put("stalled", networkStalled);
         notifyListeners("downloadProgress", event);
     }
 
