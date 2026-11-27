@@ -21,6 +21,25 @@ type RouteState = {
   calculatedAt: string | undefined;
 };
 
+type RealtimeState = "connecting" | "connected" | "fallback";
+const POSITION_STALE_AFTER_MS = 120_000;
+
+function validPosition(value: Partial<CourierPosition> | null | undefined): value is CourierPosition {
+  return Boolean(
+    value &&
+    typeof value.courier_id === "string" &&
+    typeof value.latitude === "number" && Number.isFinite(value.latitude) && value.latitude >= -90 && value.latitude <= 90 &&
+    typeof value.longitude === "number" && Number.isFinite(value.longitude) && value.longitude >= -180 && value.longitude <= 180 &&
+    typeof value.last_seen_at === "string" && Number.isFinite(Date.parse(value.last_seen_at)),
+  );
+}
+
+function isFresh(position: CourierPosition | null, now: number) {
+  if (!position?.last_seen_at) return false;
+  const age = now - Date.parse(position.last_seen_at);
+  return age >= -5_000 && age <= POSITION_STALE_AFTER_MS;
+}
+
 function formatRemainingDistance(distanceMeters: number) {
   return distanceMeters >= 1000 ? `${(distanceMeters / 1000).toFixed(1)} km` : `${Math.round(distanceMeters)} m`;
 }
@@ -30,68 +49,101 @@ function formatRemainingDuration(seconds: number) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** Affiche la position du coursier et la route restante calculée côté serveur par Mapbox. */
+/** Affiche la position du coursier affecté, avec Realtime protégé par RLS et polling de secours. */
 export default function LiveTracking({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState<Delivery>(initial);
   const [position, setPosition] = useState<CourierPosition | null>(null);
   const [route, setRoute] = useState<RouteState | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [realtimeState, setRealtimeState] = useState<RealtimeState>("connecting");
+  const [clock, setClock] = useState(() => Date.now());
+  const positionFresh = isFresh(position, clock);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let stopped = false;
+    let inFlight = false;
 
     const loadPositionAndRoute = async () => {
-      const { data, error } = await supabase.rpc("get_customer_delivery_courier_position", {
-        p_delivery_id: initial.id,
-      });
-      if (stopped) return;
-      if (error) {
-        console.error("get_customer_delivery_courier_position:", error.message);
-        return;
-      }
-      const next = Array.isArray(data) ? data[0] : data;
-      const nextPosition = next?.latitude != null && next?.longitude != null ? next as CourierPosition : null;
-      setPosition(nextPosition);
-      if (!nextPosition || delivery.status === "delivered") return;
+      if (stopped || inFlight) return;
+      inFlight = true;
+      try {
+        const { data, error } = await supabase.rpc("get_customer_delivery_courier_position", {
+          p_delivery_id: initial.id,
+        });
+        if (stopped) return;
+        if (error) {
+          console.error("get_customer_delivery_courier_position:", error.message);
+          return;
+        }
+        const row = Array.isArray(data) ? data[0] : data;
+        const nextPosition = validPosition(row as Partial<CourierPosition> | null) ? row as CourierPosition : null;
+        setPosition(nextPosition);
+        if (!nextPosition || !isFresh(nextPosition, Date.now()) || delivery.status === "delivered") {
+          setRoute(null);
+          setRouteError(nextPosition ? "La dernière position du coursier est ancienne; distance et durée ne sont pas actualisées." : null);
+          return;
+        }
 
-      setRouteLoading(true);
-      const result = await calculateRemainingDeliveryRoute(initial.id);
-      if (stopped) return;
-      setRouteLoading(false);
-      if (!result.success || !result.geometry || !Number.isFinite(result.distanceMeters) || !Number.isFinite(result.durationSeconds)) {
-        setRoute(null);
-        setRouteError(result.error === "courier_position_stale"
-          ? "La dernière position du coursier est trop ancienne."
-          : "L’itinéraire restant est momentanément indisponible.");
-        return;
+        setRouteLoading(true);
+        const result = await calculateRemainingDeliveryRoute(initial.id);
+        if (stopped) return;
+        if (!result.success || !result.geometry || !Number.isFinite(result.distanceMeters) || !Number.isFinite(result.durationSeconds)) {
+          setRoute(null);
+          setRouteError(result.error === "courier_position_stale"
+            ? "La dernière position du coursier est trop ancienne."
+            : "L’itinéraire restant est momentanément indisponible.");
+          return;
+        }
+        setRouteError(null);
+        setRoute({
+          distanceMeters: result.distanceMeters!,
+          durationSeconds: result.durationSeconds!,
+          geometry: result.geometry,
+          calculatedAt: result.calculatedAt,
+        });
+      } catch {
+        if (!stopped) setRouteError("Le suivi est momentanément indisponible; nouvelle tentative automatique en cours.");
+      } finally {
+        if (!stopped) {
+          setRouteLoading(false);
+          inFlight = false;
+        }
       }
-      setRouteError(null);
-      setRoute({
-        distanceMeters: result.distanceMeters!,
-        durationSeconds: result.durationSeconds!,
-        geometry: result.geometry,
-        calculatedAt: result.calculatedAt,
-      });
     };
 
     void loadPositionAndRoute();
     const interval = window.setInterval(() => void loadPositionAndRoute(), 15_000);
     const channel = supabase.channel(`delivery-${initial.id}`)
-      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "deliveries", filter: `id=eq.${initial.id}` }, (payload) => setDelivery((prev) => ({ ...prev, ...(payload.new as Delivery) })));
+      .on("postgres_changes", {
+        event: "UPDATE",
+        schema: "public",
+        table: "deliveries",
+        filter: `id=eq.${initial.id}`,
+      }, (payload) => setDelivery((prev) => ({ ...prev, ...(payload.new as Delivery) })));
+
     if (initial.courier_id) {
-      channel.on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "courier_presence", filter: `courier_id=eq.${initial.courier_id}` },
-        (payload) => {
-          const next = payload.new as Partial<CourierPosition>;
-          if (typeof next.latitude === "number" && typeof next.longitude === "number") {
-            setPosition({ courier_id: initial.courier_id!, latitude: next.latitude!, longitude: next.longitude!, accuracy_m: next.accuracy_m ?? null, last_seen_at: next.last_seen_at ?? null });
-          }
-        },
-      );
+      channel.on("postgres_changes", {
+        event: "UPDATE",
+        schema: "public",
+        table: "courier_presence",
+        filter: `courier_id=eq.${initial.courier_id}`,
+      }, (payload) => {
+        const next = payload.new as Partial<CourierPosition>;
+        if (next.courier_id !== initial.courier_id || !validPosition(next)) return;
+        setPosition(next);
+      });
     }
-    channel.subscribe();
+
+    channel.subscribe((status) => {
+      if (stopped) return;
+      setRealtimeState(status === "SUBSCRIBED" ? "connected" : "fallback");
+    });
 
     return () => {
       stopped = true;
@@ -102,28 +154,38 @@ export default function LiveTracking({ delivery: initial }: Props) {
 
   if (!position) {
     return (
-      <div className="ac-card ac-card--pad ac-text-center">
-        <div style={{ fontSize: 28, marginBottom: 6 }}>📡</div>
+      <div className="ac-card ac-card--pad ac-text-center" role="status" aria-live="polite">
         <p className="ac-text-sm">
-          {delivery.status === "delivered" ? "Livraison terminée." : "En attente de la position du coursier…"}
+          {delivery.status === "delivered" ? "Livraison terminée." : "En attente d’une position GPS valide du coursier affecté…"}
         </p>
+        <p className="ac-help-text">Le suivi réessaie automatiquement. Aucune position ancienne n’est présentée comme actuelle.</p>
       </div>
     );
   }
 
+  const ageSeconds = Math.max(0, Math.floor((clock - Date.parse(position.last_seen_at!)) / 1000));
+  const markerLabel = positionFresh ? "Position actualisée du coursier" : "Dernière position connue — ancienne";
+
   return (
     <div>
-      {(route || routeLoading || routeError) && (
-        <div className="ac-card ac-card--pad ac-mb-8" role="status">
-          {route && <p className="ac-text-sm">Distance restante : <strong>{formatRemainingDistance(route.distanceMeters)}</strong> · Durée estimée : <strong>{formatRemainingDuration(route.durationSeconds)}</strong></p>}
-          {routeLoading && !route && <p className="ac-text-sm">Calcul de l’itinéraire restant…</p>}
-          {routeError && <p className="ac-text-sm">{routeError}</p>}
-          {route?.calculatedAt && <p className="ac-help-text">Dernier calcul : {new Date(route.calculatedAt).toLocaleTimeString()}</p>}
-        </div>
-      )}
+      <div className="ac-card ac-card--pad ac-mb-8" role="status" aria-live="polite">
+        <p className="ac-text-sm">
+          {positionFresh
+            ? `Position du coursier actualisée il y a ${ageSeconds} s.`
+            : `Position GPS ancienne — dernière actualisation il y a ${ageSeconds} s. Elle n’est pas considérée comme en direct.`}
+        </p>
+        <p className="ac-help-text">
+          {realtimeState === "connected" ? "Flux temps réel connecté." : "Flux temps réel en reconnexion; le contrôle de secours réessaie automatiquement."}
+        </p>
+        {position.accuracy_m != null && <p className="ac-help-text">Précision GPS rapportée : environ {Math.round(position.accuracy_m)} m.</p>}
+        {route && positionFresh && <p className="ac-text-sm">Distance restante : <strong>{formatRemainingDistance(route.distanceMeters)}</strong> · Durée estimée : <strong>{formatRemainingDuration(route.durationSeconds)}</strong></p>}
+        {routeLoading && !route && positionFresh && <p className="ac-text-sm">Calcul de l’itinéraire restant…</p>}
+        {routeError && <p className="ac-alert ac-alert--info" role="alert">{routeError}</p>}
+        {route?.calculatedAt && positionFresh && <p className="ac-help-text">Dernier calcul : {new Date(route.calculatedAt).toLocaleTimeString("fr-FR")}</p>}
+      </div>
       <MapboxRouteMap
-        courier={{ latitude: position.latitude, longitude: position.longitude, label: "Votre coursier est ici", color: "#1f6feb" }}
-        geometry={route?.geometry}
+        courier={{ latitude: position.latitude, longitude: position.longitude, label: markerLabel, color: positionFresh ? "#1f6feb" : "#d97706" }}
+        geometry={positionFresh ? route?.geometry : null}
         height={320}
       />
     </div>

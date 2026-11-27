@@ -43,12 +43,16 @@ function googleNavigationUrl(destination: Destination | null, address: string) {
 
 export default function CourierLiveRoute({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState(initial);
-  const [courierPosition, setCourierPosition] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [courierPosition, setCourierPosition] = useState<{ latitude: number; longitude: number; accuracy_m: number | null; last_seen_at: string } | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
   const [instructions, setInstructions] = useState<Instruction[]>([]);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+  const positionAgeMs = courierPosition ? clock - Date.parse(courierPosition.last_seen_at) : Number.POSITIVE_INFINITY;
+  const positionFresh = Boolean(courierPosition && positionAgeMs <= 120_000 && positionAgeMs >= -5_000);
   const targetKind = destination?.kind ?? (delivery.status === "accepted" ? "pickup" : "delivery");
   const targetTitle = targetKind === "pickup" ? "point de collecte" : "destination du client";
   const targetPhrase = targetKind === "pickup" ? "le point de collecte" : "la destination du client";
@@ -57,6 +61,11 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
   const destinationPosition = destination
     ? { latitude: destination.latitude, longitude: destination.longitude }
     : null;
+
+  useEffect(() => {
+    const clockTimer = window.setInterval(() => setClock(Date.now()), 5_000);
+    return () => window.clearInterval(clockTimer);
+  }, []);
 
   useEffect(() => {
     let stopped = false;
@@ -71,7 +80,7 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         setDelivery(fresh);
         if (fresh.courier_id) {
           const position = await getCourierLivePosition(fresh.courier_id);
-          if (!stopped && position) setCourierPosition({ latitude: position.latitude, longitude: position.longitude });
+          if (!stopped) setCourierPosition(position ? { ...position } : null);
         }
         if (!["accepted", "picked_up", "in_progress"].includes(fresh.status)) return;
 
@@ -145,20 +154,39 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
           setRouteError(null);
           void refresh();
         }
-      })
-      .subscribe();
+      });
+    if (initial.courier_id) {
+      channel.on("postgres_changes", {
+        event: "UPDATE",
+        schema: "public",
+        table: "courier_presence",
+        filter: `courier_id=eq.${initial.courier_id}`,
+      }, (payload) => {
+        const next = payload.new as { courier_id?: string; is_online?: boolean; latitude?: number | null; longitude?: number | null; accuracy_m?: number | null; last_seen_at?: string | null };
+        if (next.courier_id !== initial.courier_id || next.is_online !== true || typeof next.latitude !== "number" || typeof next.longitude !== "number" || !next.last_seen_at) {
+          setCourierPosition(null);
+          return;
+        }
+        setCourierPosition({ latitude: next.latitude, longitude: next.longitude, accuracy_m: next.accuracy_m ?? null, last_seen_at: next.last_seen_at });
+      });
+    }
+    channel.subscribe((status) => {
+      if (!stopped) setRealtimeConnected(status === "SUBSCRIBED");
+    });
 
     return () => {
       stopped = true;
       window.clearInterval(timer);
       void supabase.removeChannel(channel);
     };
-  }, [initial.id]);
+  }, [initial.id, initial.courier_id]);
+
+  const positionAgeSeconds = courierPosition ? Math.max(0, Math.floor(positionAgeMs / 1000)) : null;
 
   if (!courierPosition) {
     return <div className="ac-card ac-card--pad ac-courier-route">
       <strong>Navigation de la mission vers {targetPhrase}</strong>
-      <p className="ac-text-sm ac-mt-8">La position GPS est en attente. Autorisez la localisation précise et gardez cette page au premier plan pour actualiser la position et l’ETA.</p>
+      <p className="ac-text-sm ac-mt-8">Aucune position GPS valide n’est actuellement disponible. Vérifiez les autorisations de localisation et l’état du service GPS.</p>
       {!destination && <p className="ac-text-sm ac-mt-8">Le point GPS exact n’est pas encore chargé; le lien de secours utilisera l’adresse enregistrée et peut être moins précis.</p>}
       {routeError && <p className="ac-alert ac-alert--info ac-mt-8" role="alert">{routeError}</p>}
       <a className="ac-btn ac-btn--primary ac-mt-8" href={navigationUrl} target="_blank" rel="noopener noreferrer">
@@ -178,11 +206,16 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
           Ouvrir Google Maps ↗
         </a>
       </div>
-      {delivery.remaining_route_distance_m != null && <p className="ac-text-sm ac-mt-8">
+      {positionFresh && delivery.remaining_route_distance_m != null && <p className="ac-text-sm ac-mt-8">
         Distance restante : <strong>{distance(delivery.remaining_route_distance_m)}</strong>
         {delivery.remaining_route_duration_seconds != null && <> · ETA estimée : <strong>{duration(delivery.remaining_route_duration_seconds)}</strong></>}
       </p>}
-      {accuracyMeters != null && <p className="ac-text-sm ac-mt-8">Précision GPS actuelle : environ {accuracyMeters} m.</p>}
+      {!positionFresh && <p className="ac-alert ac-alert--info ac-mt-8">Distance restante et ETA masquées tant qu’une position GPS récente n’est pas confirmée.</p>}
+      <p className="ac-text-sm ac-mt-8" role="status" aria-live="polite">
+        {positionFresh ? `Position GPS synchronisée il y a ${positionAgeSeconds} s.` : `Position GPS ancienne — dernière synchronisation il y a ${positionAgeSeconds} s; elle n’est pas considérée comme actuelle.`}
+        {realtimeConnected ? " Flux temps réel connecté." : " Reconnexion temps réel en cours; contrôle de secours actif."}
+      </p>
+      {(courierPosition.accuracy_m ?? accuracyMeters) != null && <p className="ac-text-sm ac-mt-8">Précision GPS rapportée : environ {Math.round(courierPosition.accuracy_m ?? accuracyMeters!)} m.</p>}
       {!destination && <p className="ac-text-sm ac-mt-8">Le point GPS exact n’est pas encore disponible; le lien de secours ci-dessus utilisera l’adresse enregistrée.</p>}
       {instructions.length > 0 && <div className="ac-alert ac-alert--info ac-mt-8">
         <strong>Prochaine indication</strong>
@@ -195,9 +228,9 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       <p className="ac-text-sm ac-mt-8">L’ETA est une estimation routière. Gardez le GPS activé et cette page au premier plan pour des mises à jour régulières.</p>
     </div>
     <MapboxRouteMap
-      courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: "Votre position GPS en direct", color: "#1f6feb" }}
+      courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: positionFresh ? "Position GPS actualisée depuis Supabase" : "Dernière position connue — ancienne", color: positionFresh ? "#1f6feb" : "#d97706" }}
       destination={destinationPosition ? { ...destinationPosition, label: targetKind === "pickup" ? "Point de collecte enregistré" : "Destination enregistrée", color: "#dc2626" } : null}
-      geometry={delivery.remaining_route_geometry}
+      geometry={positionFresh ? delivery.remaining_route_geometry : null}
       height={340}
     />
   </div>;
