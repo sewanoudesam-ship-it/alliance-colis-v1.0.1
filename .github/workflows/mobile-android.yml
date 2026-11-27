@@ -295,12 +295,16 @@ jobs:
             cat "$cloudflare_project"
             exit 1
           fi
-          python3 - "$cloudflare_project" <<'PY'
+          python3 - "$cloudflare_project" >> "$GITHUB_ENV" <<'PY'
           import json, sys
           with open(sys.argv[1], encoding="utf-8") as handle:
               data = json.load(handle)
           if not data.get("success") or data.get("result", {}).get("name") != "alliance-colis-mobile-downloads":
               raise SystemExit("Le projet Cloudflare Pages de téléchargement n’est pas accessible")
+          production_branch = data.get("result", {}).get("production_branch")
+          if not production_branch:
+              raise SystemExit("La branche de production Cloudflare Pages est absente")
+          print(f"CF_PAGES_PRODUCTION_BRANCH={production_branch}")
           PY
           readiness="$RUNNER_TEMP/fcm-readiness.json"
           supabase_status="$(curl --silent --show-error --location --write-out '%{http_code}' \
@@ -332,9 +336,10 @@ jobs:
           sha256sum "mobile-downloads/origin/${RUN_NUMBER}"/*.apk
 
       - name: Upload signed APKs to Cloudflare Pages
+        working-directory: mobile-downloads
         env:
           WRANGLER_SEND_METRICS: "false"
-        run: npx --yes wrangler@4 pages deploy mobile-downloads --project-name alliance-colis-mobile-downloads --branch production
+        run: npx --yes wrangler@4 pages deploy . --project-name alliance-colis-mobile-downloads --branch "$CF_PAGES_PRODUCTION_BRANCH" --commit-dirty=true
 
       - name: Verify public APK downloads by checksum
         env:
