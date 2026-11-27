@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-26T07:52:03.087306+00:00",
+  "generatedAt": "2026-11-27T08:58:01.481823+00:00",
   "minimumSupportedVersion": {
     "client": "1.0.0",
     "professional": "1.0.0"
@@ -8,24 +8,24 @@
   "client": {
     "id": "com.alliancecolis.client",
     "name": "Alliance Colis",
-    "versionName": "1.0.38",
-    "versionCode": 38,
+    "versionName": "1.0.39",
+    "versionCode": 39,
     "channel": "production-release",
     "mandatory": false,
     "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-release.apk",
-    "sha256": "652790b33da87930e68f036e8972b1d8220b781ce10221460da08740e3316615",
+    "sha256": "481c4cf3b350d4ea2e85c85170e82ddc2ac0a620e29352e9d1ad594820418a02",
     "releaseNotes": "Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections"
   },
   "professional": {
     "id": "com.alliancecolis.pro",
     "name": "Alliance Colis Partners",
-    "versionName": "1.0.38",
-    "versionCode": 38,
+    "versionName": "1.0.39",
+    "versionCode": 39,
     "channel": "production-release",
     "mandatory": false,
     "downloadUrl": "https://alliance-colis-mobile-downloads.pages.dev/Alliance-Colis-Partners-release.apk",
-    "sha256": "e04b62d58f9851fb5e86d28d8f3f814f1bd6770e9a0b78488dc2ebd1feac7230",
+    "sha256": "3552b508b96098766573f4adbf669840f573648fdb9c349b84eb98e623600ac6",
     "releaseNotes": "Une mise à jour est disponible. Téléchargez-la pour bénéficier des dernières corrections"
   },
-  "buildCommit": "73909f0d1b2ee57fc49aa4da572e6503f97895b1"
+  "buildCommit": "a60f674bea1a15d14a88049282d076aaff87c212"
 }
