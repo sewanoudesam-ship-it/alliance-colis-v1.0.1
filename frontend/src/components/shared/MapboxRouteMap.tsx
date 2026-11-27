@@ -3,7 +3,7 @@ import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 
 type Point = { latitude: number; longitude: number; label: string; color: string };
-type Props = { courier: Point; destination?: Point | null; geometry?: GeoJSON.Geometry | null; height?: number };
+type Props = { courier: Point; destination?: Point | null; geometry?: GeoJSON.Geometry | null; height?: number | string; className?: string };
 
 function coordinatesFromGeometry(geometry: GeoJSON.Geometry | null | undefined): [number, number][] {
   if (!geometry) return [];
@@ -23,7 +23,7 @@ function markerElement(color: string) {
   return element;
 }
 
-export default function MapboxRouteMap({ courier, destination, geometry, height = 340 }: Props) {
+export default function MapboxRouteMap({ courier, destination, geometry, height = 340, className }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
@@ -40,6 +40,8 @@ export default function MapboxRouteMap({ courier, destination, geometry, height 
       zoom: 14,
     });
     mapRef.current = map;
+    const resizeObserver = new ResizeObserver(() => map.resize());
+    resizeObserver.observe(containerRef.current);
     const routeId = "alliance-live-route";
     map.on("load", () => {
       const line = coordinatesFromGeometry(geometry);
@@ -48,6 +50,7 @@ export default function MapboxRouteMap({ courier, destination, geometry, height 
       map.addLayer({ id: routeId, type: "line", source: routeId, paint: { "line-color": "#e4590f", "line-width": 5, "line-opacity": 0.9 } });
     });
     return () => {
+      resizeObserver.disconnect();
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
       map.remove();
@@ -81,9 +84,9 @@ export default function MapboxRouteMap({ courier, destination, geometry, height 
   }, [courier, destination, geometry]);
 
   return (
-    <div>
+    <div className={className}>
       {!hasToken && <div className="ac-alert ac-alert--danger" role="alert">La carte Mapbox n’est pas configurée pour cet environnement.</div>}
-      <div ref={containerRef} className="ac-card" style={{ overflow: "hidden", height }} aria-label="Carte Mapbox de suivi en direct" />
+      <div ref={containerRef} className="ac-card ac-mapbox-route__canvas" style={{ overflow: "hidden", height }} aria-label="Carte Mapbox de suivi en direct" />
     </div>
   );
 }

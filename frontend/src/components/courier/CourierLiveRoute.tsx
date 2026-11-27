@@ -50,6 +50,7 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
   const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
   const [instructions, setInstructions] = useState<Instruction[]>([]);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
   const positionAgeMs = courierPosition ? clock - Date.parse(courierPosition.last_seen_at) : Number.POSITIVE_INFINITY;
   const positionFresh = Boolean(courierPosition && positionAgeMs <= 120_000 && positionAgeMs >= -5_000);
@@ -195,16 +196,26 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
     </div>;
   }
 
-  return <div className="ac-courier-route">
-    <div className="ac-card ac-card--pad ac-mb-8" role="status" aria-live="polite">
+  const currentInstruction = instructions[0];
+  const gpsStatus = positionFresh
+    ? `GPS à jour · ${positionAgeSeconds} s`
+    : `GPS ancien · ${positionAgeSeconds} s`;
+
+  return <div className={`ac-courier-route${fullscreen ? " ac-courier-route--fullscreen" : ""}`}>
+    {!fullscreen && <div className="ac-card ac-card--pad ac-mb-8" role="status" aria-live="polite">
       <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
         <div>
           <strong>Navigation live vers {targetPhrase}</strong>
           <p className="ac-text-sm ac-mt-8">À rejoindre : {targetAddress}</p>
         </div>
-        <a className="ac-btn ac-btn--primary ac-btn--sm" href={navigationUrl} target="_blank" rel="noopener noreferrer">
-          Ouvrir Google Maps ↗
-        </a>
+        <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>
+          <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => setFullscreen(true)}>
+            Afficher en plein écran
+          </button>
+          <a className="ac-btn ac-btn--primary ac-btn--sm" href={navigationUrl} target="_blank" rel="noopener noreferrer">
+            Ouvrir Google Maps ↗
+          </a>
+        </div>
       </div>
       {positionFresh && delivery.remaining_route_distance_m != null && <p className="ac-text-sm ac-mt-8">
         Distance restante : <strong>{distance(delivery.remaining_route_distance_m)}</strong>
@@ -217,21 +228,54 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       </p>
       {(courierPosition.accuracy_m ?? accuracyMeters) != null && <p className="ac-text-sm ac-mt-8">Précision GPS rapportée : environ {Math.round(courierPosition.accuracy_m ?? accuracyMeters!)} m.</p>}
       {!destination && <p className="ac-text-sm ac-mt-8">Le point GPS exact n’est pas encore disponible; le lien de secours ci-dessus utilisera l’adresse enregistrée.</p>}
-      {instructions.length > 0 && <div className="ac-alert ac-alert--info ac-mt-8">
+      {currentInstruction && <div className="ac-alert ac-alert--info ac-mt-8">
         <strong>Prochaine indication</strong>
-        <p className="ac-text-sm ac-mt-8">{instructions[0].instruction}</p>
-        {instructions[0].distanceMeters != null && <p className="ac-text-sm ac-mt-8">Distance jusqu’à l’indication : {distance(instructions[0].distanceMeters)}</p>}
+        <p className="ac-text-sm ac-mt-8">{currentInstruction.instruction}</p>
+        {currentInstruction.distanceMeters != null && <p className="ac-text-sm ac-mt-8">Distance jusqu’à l’indication : {distance(currentInstruction.distanceMeters)}</p>}
       </div>}
       {routeLoading && <p className="ac-text-sm ac-mt-8">Actualisation de la position, du tracé et de l’ETA…</p>}
       {delivery.remaining_route_calculated_at && <p className="ac-text-sm ac-mt-8">Calcul actualisé à {new Date(delivery.remaining_route_calculated_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.</p>}
       {routeError && <p className="ac-alert ac-alert--info ac-mt-8" role="alert">{routeError}</p>}
       <p className="ac-text-sm ac-mt-8">L’ETA est une estimation routière. Gardez le GPS activé et cette page au premier plan pour des mises à jour régulières.</p>
-    </div>
+    </div>}
     <MapboxRouteMap
+      className={fullscreen ? "ac-courier-route__map" : undefined}
       courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: positionFresh ? "Position GPS actualisée depuis Supabase" : "Dernière position connue — ancienne", color: positionFresh ? "#1f6feb" : "#d97706" }}
       destination={destinationPosition ? { ...destinationPosition, label: targetKind === "pickup" ? "Point de collecte enregistré" : "Destination enregistrée", color: "#dc2626" } : null}
       geometry={positionFresh ? delivery.remaining_route_geometry : null}
-      height={340}
+      height={fullscreen ? "100%" : 340}
     />
+    {fullscreen && <div className="ac-courier-route__overlay">
+      <section className="ac-courier-route__instruction" aria-label="Guidage textuel" aria-live="polite">
+        <div className="ac-courier-route__topline">
+          <span className={`ac-courier-route__gps${positionFresh ? " is-fresh" : " is-stale"}`}>{gpsStatus}</span>
+          <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
+        </div>
+        <span className="ac-courier-route__eyebrow">Prochaine indication</span>
+        <strong className="ac-courier-route__direction">
+          {currentInstruction?.instruction ?? (routeLoading ? "Calcul de l’itinéraire…" : "Aucune instruction disponible pour le moment")}
+        </strong>
+        {currentInstruction?.distanceMeters != null && <span className="ac-courier-route__distance">Dans {distance(currentInstruction.distanceMeters)}</span>}
+      </section>
+      <section className="ac-courier-route__summary" aria-label="Résumé du trajet">
+        <div className="ac-courier-route__destination">
+          <span>Vers {targetPhrase}</span>
+          <strong>{targetAddress}</strong>
+        </div>
+        {positionFresh && delivery.remaining_route_distance_m != null
+          ? <div className="ac-courier-route__metrics">
+            <strong>{distance(delivery.remaining_route_distance_m)}</strong>
+            {delivery.remaining_route_duration_seconds != null && <strong>{duration(delivery.remaining_route_duration_seconds)}</strong>}
+          </div>
+          : <p className="ac-courier-route__stale-note">Distance et ETA masquées : position GPS non confirmée comme récente.</p>}
+        <div className="ac-courier-route__footer">
+          <span>{realtimeConnected ? "Temps réel connecté" : "Synchronisation de secours active"}
+            {(courierPosition.accuracy_m ?? accuracyMeters) != null && ` · précision ≈ ${Math.round(courierPosition.accuracy_m ?? accuracyMeters!)} m`}
+          </span>
+          <a className="ac-btn ac-btn--primary ac-btn--sm" href={navigationUrl} target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
+        </div>
+        {routeError && <p className="ac-courier-route__error" role="alert">{routeError}</p>}
+      </section>
+    </div>}
   </div>;
 }
