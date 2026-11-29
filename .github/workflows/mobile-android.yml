@@ -33,11 +33,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build Android ${{ matrix.variant }}
+  prepare_staging_release:
+    name: Prepare private APK staging release
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
+    steps:
+      - name: Create or reuse this run’s draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          tag="mobile-staging-${RUN_ID}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Réutilisation du brouillon de staging ${tag}."
+          else
+            gh release create "$tag" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Temporary Android staging ${RUN_ID}" \
+              --notes "Brouillon temporaire pour transférer les APK signées entre les jobs CI." \
+              --draft
+          fi
+
+  build:
+    name: Build Android ${{ matrix.variant }}
+    needs: prepare_staging_release
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -231,14 +258,87 @@ jobs:
           fi
           cp "$apk" "$APK_NAME"
 
-      - name: Upload signed APK artifact
+      - name: Upload signed APK to this run’s draft release
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
-        uses: actions/upload-artifact@v4
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK_NAME: ${{ matrix.apk }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh release upload "mobile-staging-${RUN_ID}" "$APK_NAME" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+  build_pr:
+    name: Build Android ${{ matrix.variant }} (PR)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: client
+            project: frontend/android-client
+            package: com.alliancecolis.client
+            surface: client
+          - variant: professional
+            project: frontend/android-pro
+            package: com.alliancecolis.pro
+            surface: pro
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          name: alliance-colis-${{ matrix.variant }}-apk
-          path: ${{ matrix.apk }}
-          if-no-files-found: error
-          retention-days: 1
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-36 build-tools;36.0.0"
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Build web application
+        env:
+          VITE_SUPABASE_URL: https://cyhegnomrlzdbeepfnia.supabase.co
+          VITE_SUPABASE_ANON_KEY: sb_publishable_6yhgAnsw71za7bpST5Pe5w_JefzxKNr
+          VITE_MOBILE_APP_ID: ${{ matrix.package }}
+          VITE_APP_SURFACE: ${{ matrix.surface }}
+          VITE_MAPBOX_PUBLIC_TOKEN: ''
+        run: npm --prefix frontend run build
+
+      - name: Synchronize Capacitor projects
+        run: node scripts/sync-mobile.mjs
+
+      - name: Set continuous version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          file="${{ matrix.project }}/app/build.gradle"
+          sed -i -E "s/versionCode [0-9]+/versionCode ${RUN_NUMBER}/" "$file"
+          perl -0pi -e 's/versionName "[^"]+"/versionName "1.0.$ENV{RUN_NUMBER}"/' "$file"
+
+      - name: Build release APK without production signing
+        working-directory: ${{ matrix.project }}
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
   publish:
     name: Publish signed APKs and notify subscribers
@@ -247,7 +347,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ce5359b9f39985ad44bafbf63dac56c6
@@ -265,17 +364,28 @@ jobs:
         with:
           node-version: 24
 
-      - name: Download Client APK
-        uses: actions/download-artifact@v4
-        with:
-          name: alliance-colis-client-apk
-          path: mobile-release
+      - name: Download Client APK from draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p mobile-release
+          gh release download "mobile-staging-${RUN_ID}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "Alliance-Colis-release.apk" \
+            --dir mobile-release
 
-      - name: Download Partners APK
-        uses: actions/download-artifact@v4
-        with:
-          name: alliance-colis-professional-apk
-          path: mobile-release
+      - name: Download Partners APK from draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh release download "mobile-staging-${RUN_ID}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --pattern "Alliance-Colis-Partners-release.apk" \
+            --dir mobile-release
 
       - name: Check Cloudflare access and Supabase FCM readiness
         env:
@@ -542,3 +652,9 @@ jobs:
               print("Aucun appareil inscrit pour cette application; aucune notification n’était à envoyer.")
           PY
           done
+
+      - name: Delete temporary draft staging release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: gh release delete "mobile-staging-${RUN_ID}" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
