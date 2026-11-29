@@ -403,6 +403,27 @@ export async function getCustomerOrder(userId: string, orderId: string): Promise
   return data as Order | null;
 }
 
+export type CustomerOrderLookupResult =
+  | { order: Order; error?: never }
+  | { order?: never; error: "invalid_reference" | "not_found" | "ambiguous" | "unavailable" };
+
+export async function findCustomerOrderByReference(userId: string, reference: string): Promise<CustomerOrderLookupResult> {
+  const normalized = reference.trim().replace(/^#/, "").replace(/[\s-]/g, "").toLowerCase();
+  if (!/^(?:[0-9a-f]{8}|[0-9a-f]{32})$/.test(normalized)) return { error: "invalid_reference" };
+
+  const { data, error } = await supabase.rpc("find_my_order_ids_by_reference", { p_reference: normalized });
+  if (error) {
+    console.error("findCustomerOrderByReference:", error.message);
+    return { error: "unavailable" };
+  }
+  const matches = (Array.isArray(data) ? data : []) as Array<{ order_id: string }>;
+  if (matches.length === 0) return { error: "not_found" };
+  if (matches.length > 1) return { error: "ambiguous" };
+
+  const order = await getCustomerOrder(userId, matches[0].order_id);
+  return order ? { order } : { error: "unavailable" };
+}
+
 /** Vue vendeur : les lignes de commande filtrées par boutique. */
 export async function listShopOrders(shopId: string): Promise<Order[]> {
   const { data, error } = await supabase.rpc("seller_list_shop_orders", { p_shop_id: shopId });

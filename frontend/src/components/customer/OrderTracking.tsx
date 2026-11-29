@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder } from "../../services/orderService";
+import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder, findCustomerOrderByReference } from "../../services/orderService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
@@ -10,7 +10,6 @@ import { brandVisuals } from "../../lib/brandVisuals";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
-import DigitalPurchaseHistory from "./DigitalPurchaseHistory";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
@@ -32,6 +31,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [selectedRequest, setSelectedRequest] = useState<DeliveryRequest | null>(null);
   const [orderId, setOrderId] = useState("");
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchingOrder, setSearchingOrder] = useState(false);
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -161,17 +161,32 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   }
 
   async function handleSearchOrder() {
+    if (searchingOrder) return;
     setSearchError(null);
-    const value = orderId.trim();
-    if (!value) return;
-    const normalized = value.replace(/^#/, "").replace(/\s/g, "").toLowerCase();
-    const shortMatch = orders.find((candidate) => candidate.id.replace(/-/g, "").toLowerCase().startsWith(normalized));
-    const order = shortMatch ?? (normalized.length >= 32 ? await getCustomerOrder(userId, value.replace(/^#/, "")) : null);
-    if (!order) {
-      setSearchError("Aucune commande trouvée. Utilisez l’identifiant affiché, par exemple #EBFD5ACD, ou l’UUID complet.");
+    if (!orderId.trim()) {
+      setSearchError("Saisissez les 8 caractères de l’identifiant affiché ou l’UUID complet de la commande.");
       return;
     }
-    await openOrder(order);
+    setSearchingOrder(true);
+    try {
+      const result = await findCustomerOrderByReference(userId, orderId);
+      if (!result.order) {
+        const messages = {
+          invalid_reference: "Identifiant invalide. Saisissez les 8 caractères affichés ou l’UUID complet.",
+          not_found: "Aucune commande ne correspond à cet identifiant dans votre compte.",
+          ambiguous: "Plusieurs commandes correspondent à cet identifiant. Saisissez l’UUID complet.",
+          unavailable: "La recherche est momentanément indisponible. Vérifiez votre connexion puis réessayez.",
+        } as const;
+        setSearchError(messages[result.error]);
+        return;
+      }
+      await openOrder(result.order);
+    } catch (error) {
+      console.error("handleSearchOrder:", error);
+      setSearchError("La recherche est momentanément indisponible. Vérifiez votre connexion puis réessayez.");
+    } finally {
+      setSearchingOrder(false);
+    }
   }
 
   if (selectedRequest) {
@@ -247,9 +262,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   return (
     <div>
       <h1 className="ac-page-title">Suivi de vos services</h1>
-      <p className="ac-page-subtitle">Retrouvez vos commandes Marketplace, vos achats Digital et toutes vos courses externes, avec leur statut et leur suivi.</p>
-      <DigitalPurchaseHistory userId={userId} />
-      <div className="ac-card ac-card--pad ac-mb-8"><div className="ac-input-group"><input className="ac-input" placeholder="#EBFD5ACD ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} onClick={() => void handleSearchOrder()}>Rechercher</button></div>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }}>{searchError}</p>}</div>
+      <p className="ac-page-subtitle">Retrouvez vos commandes Marketplace et toutes vos courses externes, avec leur statut et leur suivi.</p>
+      <div className="ac-card ac-card--pad ac-mb-8"><form className="ac-input-group" onSubmit={(event) => { event.preventDefault(); void handleSearchOrder(); }}><input className="ac-input" aria-label="Identifiant de la commande" placeholder="#EBFD5ACD ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} type="submit" disabled={searchingOrder}>{searchingOrder ? "Recherche…" : "Rechercher"}</button></form>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }} role="alert">{searchError}</p>}</div>
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
       {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
       <div className="ac-list">{serviceHistory.map((item) => item.service_type === "order" ? <button key={`order-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => { const order = orders.find((candidate) => candidate.id === item.service_id); if (order) void openOrder(order); }}><div className="ac-row__main"><span className="ac-row__title">Commande Marketplace #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[item.status as keyof typeof ORDER_STATUS_LABELS] ?? item.status}</span></button> : <button key={`course-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openDeliveryRequest(item)}><div className="ac-row__main"><span className="ac-row__title">Course {item.delivery_mode} #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {item.pickup_address} → {item.delivery_address} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--brand">{item.status}</span></button>)}</div>

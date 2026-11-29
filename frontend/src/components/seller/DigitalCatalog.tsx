@@ -10,6 +10,7 @@ import {
   sha256File,
   submitDigitalProductForReview,
   updateDigitalCover,
+  updateDigitalDownloadLimit,
   uploadDigitalFile,
   type DigitalFileKind,
   type DigitalProduct,
@@ -67,6 +68,9 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
+  const [downloadLimit, setDownloadLimit] = useState("");
+  const [selectedDownloadLimit, setSelectedDownloadLimit] = useState("");
+  const [savingDownloadLimit, setSavingDownloadLimit] = useState(false);
   const [promotionalPrice, setPromotionalPrice] = useState("");
   const [isFree, setIsFree] = useState(false);
   const [instructions, setInstructions] = useState("");
@@ -125,15 +129,17 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
     event.preventDefault();
     setError(null);
     const numericPrice = Number(price);
+    const numericDownloadLimit = Number(downloadLimit);
     if (name.trim().length < 2) return setError("Le titre doit contenir au moins 2 caractères.");
+    if (!Number.isInteger(numericDownloadLimit) || numericDownloadLimit < 1 || numericDownloadLimit > 2_147_483_647) return setError("Saisissez le nombre entier positif de téléchargements autorisés par achat.");
     if (!isFree && (!Number.isFinite(numericPrice) || numericPrice <= 0)) return setError("Saisissez un prix supérieur à zéro, ou activez Gratuit.");
     const numericPromo = promotionalPrice.trim() ? Number(promotionalPrice) : null;
     if (numericPromo != null && (!Number.isFinite(numericPromo) || numericPromo < 0 || numericPromo > numericPrice)) return setError("Le prix promotionnel doit être inférieur ou égal au prix normal.");
     setCreating(true);
-    const result = await createDigitalProduct({ shop_id: shopId, owner_id: userId, name: name.trim(), description: description.trim() || undefined, price: isFree ? 0 : numericPrice, promotional_price: isFree ? 0 : numericPromo, is_free: isFree, post_purchase_instructions: instructions.trim() || undefined, file_kind: fileKind });
+    const result = await createDigitalProduct({ shop_id: shopId, owner_id: userId, name: name.trim(), description: description.trim() || undefined, price: isFree ? 0 : numericPrice, download_limit: numericDownloadLimit, promotional_price: isFree ? 0 : numericPromo, is_free: isFree, post_purchase_instructions: instructions.trim() || undefined, file_kind: fileKind });
     setCreating(false);
     if (result.error || !result.product) return setError(result.error ?? "Le brouillon n’a pas pu être créé.");
-    setName(""); setDescription(""); setPrice(""); setPromotionalPrice(""); setInstructions(""); setIsFree(false); setSelectedId(result.product.id); setShowCreateForm(false);
+    setName(""); setDescription(""); setPrice(""); setDownloadLimit(""); setSelectedDownloadLimit(String(result.product.download_limit)); setPromotionalPrice(""); setInstructions(""); setIsFree(false); setSelectedId(result.product.id); setShowCreateForm(false);
     flash("success", "Brouillon créé. Ajoutez sa couverture et son fichier, puis envoyez-le à validation.");
     await refresh();
   }
@@ -173,8 +179,22 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
     await refresh();
   }
 
+  async function saveSelectedDownloadLimit() {
+    if (!selectedProduct) return;
+    const numericLimit = Number(selectedDownloadLimit);
+    if (!Number.isInteger(numericLimit) || numericLimit < 1 || numericLimit > 2_147_483_647) return setError("Saisissez un nombre entier positif de téléchargements.");
+    setSavingDownloadLimit(true);
+    setError(null);
+    const updateError = await updateDigitalDownloadLimit(selectedProduct.id, numericLimit);
+    setSavingDownloadLimit(false);
+    if (updateError) return setError(updateError);
+    flash("success", "Limite de téléchargements enregistrée pour ce produit.");
+    await refresh();
+  }
+
   async function handleSubmit(product: DigitalProduct) {
     setError(null);
+    if (!Number.isInteger(product.download_limit) || product.download_limit < 1) return setError("Définissez une limite positive de téléchargements avant la validation.");
     if (!product.digital_product_files?.some((file) => file.is_current)) return setError("Ajoutez d’abord le fichier original avant de demander la validation.");
     setSubmittingId(product.id);
     const result = await submitDigitalProductForReview(product.id);
@@ -204,6 +224,7 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
           <label className="ac-field"><span className="ac-label">Titre</span><input className="ac-input" value={name} onChange={(event) => setName(event.target.value)} required maxLength={180} placeholder="Guide, formation ou document" /></label>
           <label className="ac-field"><span className="ac-label">Description commerciale</span><textarea className="ac-input" rows={4} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} placeholder="Expliquez clairement ce que l’acheteur recevra…" /></label>
           <div className="ac-input-group ac-field"><label style={{ flex: 1 }}><span className="ac-label">Prix normal (FCFA)</span><input className="ac-input" type="number" min="0" step="1" value={price} onChange={(event) => setPrice(event.target.value)} required={!isFree} disabled={isFree} /></label><label style={{ flex: 1 }}><span className="ac-label">Prix promotionnel facultatif</span><input className="ac-input" type="number" min="0" step="1" value={promotionalPrice} onChange={(event) => setPromotionalPrice(event.target.value)} disabled={isFree} /></label></div>
+          <label className="ac-field"><span className="ac-label">Nombre de téléchargements inclus par achat</span><input className="ac-input" type="number" min="1" max="2147483647" step="1" value={downloadLimit} onChange={(event) => setDownloadLimit(event.target.value)} required inputMode="numeric" placeholder="Ex. : 3" /><span className="ac-help-text">Ce quota sera fixé pour chaque achat et appliqué au serveur.</span></label>
           <div className="ac-input-group ac-field"><label style={{ flex: 1 }}><span className="ac-label">Format principal</span><select className="ac-select" value={fileKind} onChange={(event) => setFileKind(event.target.value as DigitalFileKind)}>{Object.entries(KIND_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="ac-check" style={{ alignSelf: "end", flex: 1 }}><input type="checkbox" checked={isFree} onChange={(event) => setIsFree(event.target.checked)} /><span>Produit gratuit</span></label></div>
           <label className="ac-field"><span className="ac-label">Instructions après achat</span><textarea className="ac-input" rows={3} value={instructions} onChange={(event) => setInstructions(event.target.value)} maxLength={2000} placeholder="Expliquez à l’acheteur comment utiliser ou ouvrir les fichiers…" /></label>
           <button className="ac-btn ac-btn--primary" disabled={creating}>{creating ? "Création…" : "Créer le brouillon"}</button>
@@ -214,9 +235,10 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
           {!selectedProduct ? <p className="ac-text-sm">Créez ou sélectionnez un brouillon dans votre catalogue.</p> : <>
             <div className="ac-card" style={{ display: "flex", gap: 14, alignItems: "center", padding: 14, marginBottom: 16, background: "linear-gradient(135deg, rgba(255,243,232,.8), rgba(245,247,255,.9))" }}>
               <div style={{ width: 76, height: 92, borderRadius: 12, overflow: "hidden", background: "#eeeaf7", display: "grid", placeItems: "center", flex: "0 0 auto" }}>{selectedProduct.cover_image_url ? <img src={selectedProduct.cover_image_url} alt="Couverture du produit" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 28 }}>▧</span>}</div>
-              <div><strong>{selectedProduct.name}</strong><p className="ac-text-xs" style={{ margin: "5px 0 0" }}>{KIND_LABELS[selectedProduct.file_kind]} · {formatFCFA(selectedProduct.price)}</p><span className={`ac-badge ${statusClass(selectedProduct.status)}`} style={{ marginTop: 8 }}>{STATUS_LABELS[selectedProduct.status]}</span></div>
+              <div><strong>{selectedProduct.name}</strong><p className="ac-text-xs" style={{ margin: "5px 0 0" }}>{KIND_LABELS[selectedProduct.file_kind]} · {formatFCFA(selectedProduct.price)} · {selectedProduct.download_limit} téléchargement{selectedProduct.download_limit === 1 ? "" : "s"} par achat</p><span className={`ac-badge ${statusClass(selectedProduct.status)}`} style={{ marginTop: 8 }}>{STATUS_LABELS[selectedProduct.status]}</span></div>
             </div>
             <FileUploader bucket="products" userId={userId} label="Image de couverture · JPG, PNG ou WebP · 5 Mo maximum" accept="image/jpeg,image/png,image/webp" currentUrl={selectedProduct.cover_image_url ?? undefined} onUploaded={handleCoverUploaded} />
+            <div className="ac-input-group ac-field ac-mt-16"><label style={{ flex: 1 }}><span className="ac-label">Limite par achat</span><input className="ac-input" type="number" min="1" max="2147483647" step="1" value={selectedDownloadLimit || String(selectedProduct.download_limit)} onChange={(event) => setSelectedDownloadLimit(event.target.value)} disabled={savingDownloadLimit} /><span className="ac-help-text">La nouvelle limite s’appliquera aux prochains achats; les achats déjà effectués conservent leur quota.</span></label><button type="button" className="ac-btn ac-btn--outline" disabled={savingDownloadLimit || Number(selectedDownloadLimit || selectedProduct.download_limit) === selectedProduct.download_limit} onClick={() => void saveSelectedDownloadLimit()}>{savingDownloadLimit ? "Enregistrement…" : "Enregistrer la limite"}</button></div>
             <div className="ac-mt-16"><p className="ac-label">Fichiers livrables · plusieurs fichiers · maximum {bytesLabel(DIGITAL_MAX_FILE_SIZE)}</p><input ref={fileInputRef} type="file" hidden multiple accept={(selectedProduct.file_kind === "pdf" ? MIME_BY_KIND.pdf : ALL_DIGITAL_MIMES).join(",")} onChange={(event) => void onFileSelected(event)} /><button className="ac-btn ac-btn--outline" disabled={uploadingId === selectedProduct.id} onClick={() => fileInputRef.current?.click()}>{uploadingId === selectedProduct.id ? "Contrôle et génération…" : selectedFile ? "Ajouter / remplacer des fichiers" : "Choisir un ou plusieurs fichiers"}</button>{selectedProduct.digital_product_files?.filter((file) => file.is_current).map((file) => <p className="ac-text-xs ac-mt-8" key={file.id}>{file.original_file_name} · {bytesLabel(file.file_size_bytes)} · empreinte contrôlée</p>)}</div>
           </>}
         </div>
@@ -225,13 +247,13 @@ export default function DigitalCatalog({ shopId, userId }: Props) {
       {selectedProduct && <div className="ac-card ac-card--pad ac-mt-16 ac-digital-preview">
         <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}><div><p className="ac-eyebrow">Aperçu avant publication</p><h3 className="ac-section-title">Voici comment la fiche sera présentée</h3></div>{selectedProduct.status === "draft" || selectedProduct.status === "rejected" ? <button className="ac-btn ac-btn--primary" disabled={submittingId === selectedProduct.id || !selectedFile} onClick={() => void handleSubmit(selectedProduct)}>{submittingId === selectedProduct.id ? "Envoi aux administrateurs…" : "Soumettre à validation"}</button> : <span className={`ac-badge ${statusClass(selectedProduct.status)}`}>{STATUS_LABELS[selectedProduct.status]}</span>}</div>
         <div className="ac-digital-preview__grid">
-          <div className="ac-card ac-digital-preview__product"><div className="ac-digital-preview__cover">{selectedProduct.cover_image_url ? <img src={selectedProduct.cover_image_url} alt="Aperçu de couverture" /> : <span aria-hidden="true">▧</span>}</div><div className="ac-digital-preview__product-body"><strong>{selectedProduct.name}</strong><p className="ac-text-sm">{selectedProduct.description || "Votre description apparaîtra ici."}</p><div className="ac-flex ac-justify-between ac-items-center"><span className="ac-product-card__price">{formatFCFA(selectedProduct.price)}</span><span className="ac-badge ac-badge--neutral">{KIND_LABELS[selectedProduct.file_kind]}</span></div></div></div>
+          <div className="ac-card ac-digital-preview__product"><div className="ac-digital-preview__cover">{selectedProduct.cover_image_url ? <img src={selectedProduct.cover_image_url} alt="Aperçu de couverture" /> : <span aria-hidden="true">▧</span>}</div><div className="ac-digital-preview__product-body"><strong>{selectedProduct.name}</strong><p className="ac-text-sm">{selectedProduct.description || "Votre description apparaîtra ici."}</p><div className="ac-flex ac-justify-between ac-items-center"><span className="ac-product-card__price">{formatFCFA(selectedProduct.price)}</span><span className="ac-badge ac-badge--neutral">{KIND_LABELS[selectedProduct.file_kind]}</span></div><p className="ac-text-xs ac-mt-8">{selectedProduct.download_limit} téléchargement{selectedProduct.download_limit === 1 ? "" : "s"} inclus par achat</p></div></div>
           <div className="ac-digital-preview__document">{previewLoading && <div className="ac-skeleton" style={{ height: 260 }} />}{!previewLoading && previewUrl && <><p className="ac-label">Aperçu sécurisé · pages 1 à 5 maximum</p><iframe title={`Aperçu de ${selectedProduct.name}`} src={previewUrl} /></>}{!previewLoading && !previewUrl && <div className="ac-empty"><div className="ac-empty__title">Aperçu documentaire indisponible</div><div className="ac-empty__text">La fiche visuelle et la couverture sont prêtes. L’aperçu PDF contient les pages 1 à 5 maximum.</div></div>}</div>
         </div>
       </div>}
 
       <div className="ac-card ac-card--pad ac-mt-16"><div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12 }}><div><p className="ac-eyebrow">Vos contenus</p><h3 className="ac-section-title">Catalogue Digital</h3></div><button className="ac-btn ac-btn--ghost" onClick={() => void refresh()} disabled={loading}>↻ Actualiser</button></div>
-        {loading ? <div className="ac-skeleton" style={{ height: 120 }} /> : products.length === 0 ? <div className="ac-empty"><div className="ac-empty__title">Aucun contenu numérique</div><div className="ac-empty__text">Créez votre premier brouillon pour commencer.</div></div> : <div className="ac-list">{products.map((product) => { const file = product.digital_product_files?.find((item) => item.is_current); const preview = product.digital_previews?.find((item) => item.is_current); return <article className={`ac-row ${selectedId === product.id ? "is-selected" : ""}`} key={product.id}><div className="ac-row__main"><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {KIND_LABELS[product.file_kind]} · créé le {formatDateShort(product.created_at)}{file ? ` · ${bytesLabel(file.file_size_bytes)}` : " · fichier absent"}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className={`ac-badge ${statusClass(product.status)}`}>{STATUS_LABELS[product.status]}</span>{preview && <span className="ac-badge ac-badge--brand">Aperçu 5 p. max</span>}<button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => setSelectedId(product.id)}>{selectedId === product.id ? "Sélectionné" : "Gérer"}</button></div></article>; })}</div>}
+        {loading ? <div className="ac-skeleton" style={{ height: 120 }} /> : products.length === 0 ? <div className="ac-empty"><div className="ac-empty__title">Aucun contenu numérique</div><div className="ac-empty__text">Créez votre premier brouillon pour commencer.</div></div> : <div className="ac-list">{products.map((product) => { const file = product.digital_product_files?.find((item) => item.is_current); const preview = product.digital_previews?.find((item) => item.is_current); return <article className={`ac-row ${selectedId === product.id ? "is-selected" : ""}`} key={product.id}><div className="ac-row__main"><span className="ac-row__title">{product.name}</span><span className="ac-row__meta">{formatFCFA(product.price)} · {product.download_limit} téléchargement{product.download_limit === 1 ? "" : "s"}/achat · {KIND_LABELS[product.file_kind]} · créé le {formatDateShort(product.created_at)}{file ? ` · ${bytesLabel(file.file_size_bytes)}` : " · fichier absent"}</span></div><div className="ac-flex ac-gap-8 ac-items-center"><span className={`ac-badge ${statusClass(product.status)}`}>{STATUS_LABELS[product.status]}</span>{preview && <span className="ac-badge ac-badge--brand">Aperçu 5 p. max</span>}<button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { setSelectedId(product.id); setSelectedDownloadLimit(String(product.download_limit)); }}>{selectedId === product.id ? "Sélectionné" : "Gérer"}</button></div></article>; })}</div>}
       </div>
     </section>
   );

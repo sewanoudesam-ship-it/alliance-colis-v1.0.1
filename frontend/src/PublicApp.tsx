@@ -39,7 +39,7 @@ const TABS: { id: TabType; label: string; icon: string }[] = [
   { id: "tracking", label: "Suivi", icon: "📦" },
   { id: "delivery", label: "Course", icon: "↗" },
 ];
-const CUSTOMER_TABS = new Set<TabType>(["home", "market", "cart", "tracking", "delivery"]);
+const CUSTOMER_TABS = new Set<TabType>(["home", "market", "digital_market", "cart", "tracking", "delivery"]);
 function readPublicNavigation() {
   const params = new URLSearchParams(window.location.search);
   const requestedTab = params.get("tab") as TabType | null;
@@ -251,6 +251,7 @@ export default function PublicApp() {
           onBecomeSeller={handleBecomeSeller}
           onBecomeCourier={handleBecomeCourier}
           onOpenCustomerSpace={() => { navigateWithParams({ workspace: "customer", tab: "home", section: undefined, order_id: undefined }); setMenuOpen(false); }}
+          onOpenDigitalMarket={() => { navigateWithParams({ workspace: "customer", tab: "digital_market", section: undefined, order_id: undefined, q: undefined, shop_id: undefined }); setMenuOpen(false); }}
           onOpenProfessionalSpace={() => { navigateWithParams({ workspace: "professional", section: undefined }); setMenuOpen(false); }}
           kycOverview={kycOverview}
           onProfileUpdated={refreshProfile}

@@ -86,6 +86,13 @@ jobs:
           deno lint supabase/functions/send-web-push/index.ts
           deno check --node-modules-dir=auto supabase/functions/send-web-push/index.ts
 
+      - name: Validate digital download quota Edge Function
+        working-directory: .
+        run: |
+          deno fmt --check supabase/functions/digital-download/index.ts
+          deno lint supabase/functions/digital-download/index.ts
+          deno check --node-modules-dir=auto supabase/functions/digital-download/index.ts
+
   deploy_l2_l3_delivery_functions:
     name: Deploy L2/L3 delivery Edge Functions
     needs: [frontend]
@@ -134,6 +141,7 @@ jobs:
           supabase functions deploy reverse-geocode-delivery-location --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy feexpay-create-delivery-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy admin-digital-products --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy digital-download --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy digital-preview-url --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy digital-upload-init --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy digital-upload-finalize --project-ref "$SUPABASE_PROJECT_REF" --yes

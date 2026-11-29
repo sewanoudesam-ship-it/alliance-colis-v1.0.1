@@ -36,6 +36,7 @@ export type DigitalProduct = {
   cover_image_url?: string | null;
   category_id?: string | null;
   price: number;
+  download_limit: number;
   promotional_price?: number | null;
   is_free: boolean;
   post_purchase_instructions?: string | null;
@@ -47,7 +48,7 @@ export type DigitalProduct = {
   digital_previews?: DigitalPreview[];
 };
 
-export type PublishedDigitalProduct = Pick<DigitalProduct, "id" | "shop_id" | "name" | "description" | "cover_image_url" | "price" | "promotional_price" | "is_free" | "post_purchase_instructions" | "file_kind" | "created_at"> & {
+export type PublishedDigitalProduct = Pick<DigitalProduct, "id" | "shop_id" | "name" | "description" | "cover_image_url" | "price" | "download_limit" | "promotional_price" | "is_free" | "post_purchase_instructions" | "file_kind" | "created_at"> & {
   shop?: { name: string; logo_url?: string | null }[] | null;
 };
 
@@ -79,12 +80,17 @@ export type DigitalPurchaseHistoryItem = {
   payment_id?: string | null;
   payment_status?: string | null;
   transaction_reference?: string | null;
+  download_limit?: number | null;
+  downloads_used?: number | null;
 };
+
+export type DigitalPurchaseFile = { file_id: string; file_name: string; mime_type: string; size_bytes: number };
+export type DigitalDownloadListing = { files: DigitalPurchaseFile[]; downloads_used: number; download_limit: number; remaining_downloads: number };
 
 export async function listPublishedDigitalProducts(search = "", shopId?: string): Promise<PublishedDigitalProduct[]> {
   let query = supabase
     .from("digital_products")
-    .select("id,shop_id,name,description,cover_image_url,price,promotional_price,is_free,post_purchase_instructions,file_kind,created_at,shop:shops(name,logo_url)")
+    .select("id,shop_id,name,description,cover_image_url,price,download_limit,promotional_price,is_free,post_purchase_instructions,file_kind,created_at,shop:shops(name,logo_url)")
     .eq("status", "published")
     .order("created_at", { ascending: false })
     .limit(24);
@@ -119,10 +125,72 @@ export async function getDigitalOrderStatus(orderId: string): Promise<{ order: D
   return { order: order as DigitalOrder, payment: payment as { id: string; status: string; transaction_reference?: string | null } | null };
 }
 
-export async function getDigitalDownloadUrl(productId: string, purchaseId?: string | null): Promise<{ files?: Array<{ file_id: string; file_name: string; mime_type: string; size_bytes: number; signed_url: string; expires_in_seconds: number }>; error?: string }> {
+export async function listDigitalPurchaseFiles(productId: string, purchaseId?: string | null): Promise<DigitalDownloadListing | { error: string }> {
   const { data, error } = await supabase.functions.invoke("digital-download", { body: { product_id: productId, purchase_id: purchaseId ?? undefined } });
-  if (error || !data?.success || !Array.isArray(data.files)) return { error: data?.error ?? error?.message ?? "Le téléchargement sécurisé n’est pas disponible." };
-  return { files: data.files };
+  if (error || !data?.success || !Array.isArray(data.files)) return { error: data?.error ?? error?.message ?? "Les fichiers ne sont pas disponibles." };
+  return {
+    files: data.files as DigitalPurchaseFile[],
+    downloads_used: Number(data.downloads_used ?? 0),
+    download_limit: Number(data.download_limit ?? 0),
+    remaining_downloads: Number(data.remaining_downloads ?? 0),
+  };
+}
+
+export async function downloadDigitalPurchaseFile(productId: string, fileId: string, purchaseId?: string | null): Promise<{ success: true; downloads_used: number; download_limit: number; remaining_downloads: number } | { success: false; error: string; downloads_used?: number; download_limit?: number; remaining_downloads?: number }> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError || !sessionData.session?.access_token) return { success: false, error: "Reconnectez-vous pour télécharger ce fichier." };
+  try {
+    const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/digital-download`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${sessionData.session.access_token}`,
+        "apikey": import.meta.env.VITE_SUPABASE_ANON_KEY,
+      },
+      body: JSON.stringify({ product_id: productId, purchase_id: purchaseId ?? undefined, file_id: fileId }),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({})) as { error?: string; downloads_used?: number; download_limit?: number; remaining_downloads?: number };
+      const errorMessages: Record<string, string> = {
+        download_limit_reached: "La limite de téléchargements prévue pour cet achat est atteinte.",
+        digital_purchase_required: "Achat actif requis pour télécharger ce fichier.",
+        digital_file_unavailable: "Ce fichier n’est pas disponible pour cet achat.",
+      };
+      return {
+        success: false,
+        error: errorMessages[payload.error ?? ""] ?? payload.error ?? "Le fichier n’a pas pu être téléchargé.",
+        downloads_used: payload.downloads_used,
+        download_limit: payload.download_limit,
+        remaining_downloads: payload.remaining_downloads,
+      };
+    }
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+    let fileName = plainName ?? "fichier-numerique";
+    if (encodedName) {
+      try { fileName = decodeURIComponent(encodedName); } catch { fileName = plainName ?? fileName; }
+    }
+    const objectUrl = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = fileName;
+    anchor.style.display = "none";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    return {
+      success: true,
+      downloads_used: Number(response.headers.get("X-Downloads-Used") ?? 0),
+      download_limit: Number(response.headers.get("X-Downloads-Limit") ?? 0),
+      remaining_downloads: Number(response.headers.get("X-Downloads-Remaining") ?? 0),
+    };
+  } catch (cause) {
+    console.error("downloadDigitalPurchaseFile:", cause);
+    return { success: false, error: "Le téléchargement est momentanément indisponible. Réessayez." };
+  }
 }
 
 export async function listDigitalPurchaseHistory(): Promise<DigitalPurchaseHistoryItem[]> {
@@ -144,13 +212,15 @@ export async function listDigitalPurchaseHistory(): Promise<DigitalPurchaseHisto
     payment_id: item.payment_id,
     payment_status: item.payment_status,
     transaction_reference: item.transaction_reference,
+    download_limit: item.download_limit == null ? null : Number(item.download_limit),
+    downloads_used: item.downloads_used == null ? null : Number(item.downloads_used),
   }));
 }
 
 export async function listDigitalProducts(shopId: string): Promise<DigitalProduct[]> {
   const { data, error } = await supabase
     .from("digital_products")
-    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,promotional_price,is_free,post_purchase_instructions,file_kind,status,created_at,updated_at,digital_product_files(id,product_id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,sort_order,created_at),digital_previews(id,product_id,source_file_id,file_path,page_count,mime_type,is_current,created_at)")
+    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,download_limit,promotional_price,is_free,post_purchase_instructions,file_kind,status,created_at,updated_at,digital_product_files(id,product_id,file_path,original_file_name,mime_type,file_size_bytes,sha256,is_current,sort_order,created_at),digital_previews(id,product_id,source_file_id,file_path,page_count,mime_type,is_current,created_at)")
     .eq("shop_id", shopId)
     .order("created_at", { ascending: false });
   if (error) {
@@ -166,6 +236,7 @@ export async function createDigitalProduct(payload: {
   name: string;
   description?: string;
   price: number;
+  download_limit: number;
   promotional_price?: number | null;
   is_free?: boolean;
   post_purchase_instructions?: string;
@@ -175,7 +246,7 @@ export async function createDigitalProduct(payload: {
   const { data, error } = await supabase
     .from("digital_products")
     .insert({ ...payload, status: "draft" })
-    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,promotional_price,is_free,post_purchase_instructions,file_kind,status,created_at,updated_at")
+    .select("id,shop_id,owner_id,name,description,cover_image_url,category_id,price,download_limit,promotional_price,is_free,post_purchase_instructions,file_kind,status,created_at,updated_at")
     .single();
   if (error || !data) {
     console.error("createDigitalProduct:", error?.message);
@@ -242,6 +313,21 @@ export async function updateDigitalCover(productId: string, coverImageUrl: strin
   if (error) {
     console.error("updateDigitalCover:", error.message);
     return error.message;
+  }
+  return null;
+}
+
+export async function updateDigitalDownloadLimit(productId: string, downloadLimit: number): Promise<string | null> {
+  if (!Number.isInteger(downloadLimit) || downloadLimit < 1 || downloadLimit > 2_147_483_647) return "Saisissez un nombre entier positif de téléchargements.";
+  const { data, error } = await supabase
+    .from("digital_products")
+    .update({ download_limit: downloadLimit, updated_at: new Date().toISOString() })
+    .eq("id", productId)
+    .select("id")
+    .maybeSingle();
+  if (error || !data) {
+    console.error("updateDigitalDownloadLimit:", error?.message ?? "Produit non modifiable");
+    return error?.message ?? "Ce produit n’est plus modifiable.";
   }
   return null;
 }

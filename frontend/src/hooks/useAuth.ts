@@ -28,11 +28,24 @@ export default function useAuth() {
   }, []);
 
   async function logout() {
-    // Publier l’état hors ligne tant que la session Supabase est encore valide.
-    await setCourierOffline();
-    await stopNativeCourierLocation();
-    await supabase.auth.signOut();
-    setUser(null);
+    // Le nettoyage coursier est best-effort : une erreur de rôle, de réseau ou
+    // du plugin Android ne doit jamais empêcher la fermeture de la session.
+    const cleanup = Promise.allSettled([setCourierOffline(), stopNativeCourierLocation()]);
+    let cleanupTimeout: number | undefined;
+    await Promise.race([
+      cleanup,
+      new Promise<void>((resolve) => { cleanupTimeout = window.setTimeout(resolve, 800); }),
+    ]);
+    if (cleanupTimeout !== undefined) window.clearTimeout(cleanupTimeout);
+
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) console.warn("Déconnexion locale Supabase :", error.message);
+    } catch (error) {
+      console.error("Déconnexion locale Supabase :", error);
+    } finally {
+      setUser(null);
+    }
   }
 
   return { user, initializing, logout };

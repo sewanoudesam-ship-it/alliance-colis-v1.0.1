@@ -37,7 +37,7 @@ export type AdminUser = {
   created_at: string;
 };
 
-export type TabType = "home" | "market" | "cart" | "tracking" | "delivery";
+export type TabType = "home" | "market" | "digital_market" | "cart" | "tracking" | "delivery";
 
 export type KycTarget = "seller" | "courier";
 export type KycCaseStatus = "draft" | "submitted" | "under_review" | "needs_correction" | "approved" | "rejected";

@@ -7,8 +7,6 @@ import { brandVisuals } from "../../lib/brandVisuals";
 import ProductDetails from "./ProductDetails";
 import { listActiveCategories } from "../../services/categoryService";
 import type { ProductCategory } from "../../types";
-import { listPublishedDigitalProducts, type PublishedDigitalProduct } from "../../services/digitalProductService";
-import DigitalPurchaseFlow from "./DigitalPurchaseFlow";
 
 type Props = { userId?: string; onAddedToCart?: (cartCount?: number) => void; onRequestAuth?: () => void; initialSearch?: string; shopId?: string };
 
@@ -26,8 +24,6 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [selectedCategoryId, setSelectedCategoryId] = useState("");
   const [categoryLoadError, setCategoryLoadError] = useState<string | null>(null);
-  const [digitalProducts, setDigitalProducts] = useState<PublishedDigitalProduct[]>([]);
-  const [digitalProductToBuy, setDigitalProductToBuy] = useState<PublishedDigitalProduct | null>(null);
   const requestId = useRef(0);
 
   const load = useCallback(async (query: string, offset: number, append: boolean) => {
@@ -65,14 +61,6 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
       .then(setCategories)
       .catch((cause) => setCategoryLoadError(cause instanceof Error ? cause.message : "Les catégories ne peuvent pas être chargées."));
   }, []);
-
-  useEffect(() => {
-    let active = true;
-    void listPublishedDigitalProducts(search, shopId).then((items) => {
-      if (active) setDigitalProducts(items);
-    });
-    return () => { active = false; };
-  }, [search, shopId]);
 
   useEffect(() => {
     const delay = search.trim() ? 350 : 0;
@@ -116,10 +104,6 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
     />;
   }
 
-  if (digitalProductToBuy) {
-    return <DigitalPurchaseFlow product={digitalProductToBuy} onClose={() => setDigitalProductToBuy(null)} />;
-  }
-
   return (
     <div>
       <div className="ac-marketplace-heading">
@@ -151,21 +135,6 @@ export default function Marketplace({ userId, onAddedToCart, onRequestAuth, init
             {categories.map((category) => <option key={category.id} value={category.id}>{category.icon ?? "•"} {category.name}</option>)}
           </select>
         </div>
-      )}
-
-      {digitalProducts.length > 0 && (
-        <section className="ac-card ac-card--pad ac-mb-16" aria-labelledby="digital-marketplace-title">
-          <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}>
-            <div><span className="ac-eyebrow">Nouveauté Alliance Colis</span><h2 id="digital-marketplace-title" className="ac-section-title">Contenus numériques</h2><p className="ac-text-sm">Guides, documents et ressources sélectionnés par nos vendeurs.</p></div>
-            <span className="ac-badge ac-badge--brand">Validation administrative</span>
-          </div>
-          <div className="ac-product-grid ac-mt-16">
-            {digitalProducts.map((product) => <article className="ac-product-card" key={product.id}>
-              <div className="ac-product-card__photo">{product.cover_image_url ? <img src={product.cover_image_url} alt={product.name} loading="lazy" decoding="async" /> : <span aria-hidden="true">▧</span>}</div>
-              <div className="ac-product-card__body"><span className="ac-product-card__shop ac-digital-product__shop">{product.shop?.[0]?.logo_url ? <img src={product.shop[0].logo_url} alt="" loading="lazy" decoding="async" /> : <span aria-hidden="true">⌂</span>}<span>{product.shop?.[0]?.name ?? "Boutique"}</span></span><span className="ac-product-card__name">{product.name}</span><span className="ac-text-sm">{product.description || "Ressource numérique disponible immédiatement après paiement."}</span><span className="ac-product-card__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</span><span className="ac-badge ac-badge--neutral ac-mt-8">{product.file_kind.toUpperCase()} · accès immédiat</span><button type="button" className="ac-btn ac-btn--dark ac-btn--sm ac-full-width ac-mt-8" onClick={() => { if (!userId) { onRequestAuth?.(); return; } setDigitalProductToBuy(product); }}>{product.is_free ? "Obtenir gratuitement" : "Acheter maintenant"}</button></div>
-            </article>)}
-          </div>
-        </section>
       )}
 
       {loading && products.length === 0 && (

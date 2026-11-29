@@ -6,6 +6,7 @@ import { listFeaturedShops } from "../../services/shopService";
 
 const KycScreen = lazy(() => import("../kyc/KycScreen"));
 const Marketplace = lazy(() => import("../customer/Marketplace"));
+const DigitalMarket = lazy(() => import("../customer/DigitalMarket"));
 const Cart = lazy(() => import("../customer/Cart"));
 const OrderTracking = lazy(() => import("../customer/OrderTracking"));
 const ExternalDelivery = lazy(() => import("../customer/ExternalDelivery"));
@@ -38,6 +39,8 @@ export default function RoleRouter({ profile, tab, onCartChanged, onPaymentConfi
   const role = getPrimaryRole(profile);
   const { id: userId } = profile;
   const effectiveWorkspace = appSurface === "client" ? "customer" : appSurface === "pro" ? "professional" : workspace;
+
+  if (effectiveWorkspace === "customer" && tab === "digital_market") return <Suspense fallback={<DeferredRoleScreen />}><DigitalMarket userId={userId} /></Suspense>;
 
   if (effectiveWorkspace === "professional" && role === "seller") return <Suspense fallback={<DeferredRoleScreen />}><SellerDashboard userId={userId} /></Suspense>;
   if (effectiveWorkspace === "professional" && role === "courier") return <Suspense fallback={<DeferredRoleScreen />}><CourierDashboard userId={userId} /></Suspense>;

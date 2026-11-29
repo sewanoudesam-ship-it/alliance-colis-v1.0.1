@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import { formatFCFA, formatDateShort } from "../../utils/format";
-import { getDigitalDownloadUrl, listDigitalPurchaseHistory, type DigitalPurchaseHistoryItem } from "../../services/digitalProductService";
+import { downloadDigitalPurchaseFile, listDigitalPurchaseFiles, listDigitalPurchaseHistory, type DigitalPurchaseFile, type DigitalPurchaseHistoryItem } from "../../services/digitalProductService";
 
 type Props = { userId: string };
-type DownloadFile = { file_id: string; file_name: string; mime_type: string; size_bytes: number; signed_url: string; expires_in_seconds: number };
-
 const statusLabels: Record<string, string> = {
   pending_payment: "Paiement à confirmer",
   payment_processing: "Confirmation en cours",
@@ -32,8 +30,9 @@ export default function DigitalPurchaseHistory({ userId }: Props) {
   const [items, setItems] = useState<DigitalPurchaseHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filesByOrder, setFilesByOrder] = useState<Record<string, DownloadFile[]>>({});
+  const [filesByOrder, setFilesByOrder] = useState<Record<string, DigitalPurchaseFile[]>>({});
   const [busyOrder, setBusyOrder] = useState<string | null>(null);
+  const [busyFile, setBusyFile] = useState<string | null>(null);
   const [downloadErrors, setDownloadErrors] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
@@ -57,17 +56,38 @@ export default function DigitalPurchaseHistory({ userId }: Props) {
     return () => { active = false; window.clearTimeout(initialLoad); window.clearInterval(timer); void supabase.removeChannel(channel); };
   }, [refresh, userId]);
 
-  async function download(item: DigitalPurchaseHistoryItem) {
+  async function listFiles(item: DigitalPurchaseHistoryItem) {
     if (busyOrder || !isAvailable(item)) return;
     setBusyOrder(item.order_id);
     setDownloadErrors((current) => ({ ...current, [item.order_id]: "" }));
-    const result = await getDigitalDownloadUrl(item.product_id, item.purchase_id);
+    const result = await listDigitalPurchaseFiles(item.product_id, item.purchase_id);
     setBusyOrder(null);
-    if (!result.files?.length) {
-      setDownloadErrors((current) => ({ ...current, [item.order_id]: result.error ?? "Le téléchargement n’est pas disponible." }));
+    if ("error" in result) {
+      setDownloadErrors((current) => ({ ...current, [item.order_id]: result.error }));
       return;
     }
-    setFilesByOrder((current) => ({ ...current, [item.order_id]: result.files ?? [] }));
+    if (!result.files.length) {
+      setDownloadErrors((current) => ({ ...current, [item.order_id]: "Aucun fichier livrable n’est disponible." }));
+      return;
+    }
+    setItems((current) => current.map((entry) => entry.order_id === item.order_id ? { ...entry, downloads_used: result.downloads_used, download_limit: result.download_limit } : entry));
+    setFilesByOrder((current) => ({ ...current, [item.order_id]: result.files }));
+  }
+
+  async function download(item: DigitalPurchaseHistoryItem, file: DigitalPurchaseFile) {
+    if (busyFile || !isAvailable(item)) return;
+    setBusyFile(file.file_id);
+    setDownloadErrors((current) => ({ ...current, [item.order_id]: "" }));
+    const result = await downloadDigitalPurchaseFile(item.product_id, file.file_id, item.purchase_id);
+    setBusyFile(null);
+    if (!result.success) {
+      if (typeof result.downloads_used === "number" && typeof result.download_limit === "number") {
+        setItems((current) => current.map((entry) => entry.order_id === item.order_id ? { ...entry, downloads_used: result.downloads_used, download_limit: result.download_limit } : entry));
+      }
+      setDownloadErrors((current) => ({ ...current, [item.order_id]: result.error }));
+      return;
+    }
+    setItems((current) => current.map((entry) => entry.order_id === item.order_id ? { ...entry, downloads_used: result.downloads_used, download_limit: result.download_limit } : entry));
   }
 
   return (
@@ -90,12 +110,13 @@ export default function DigitalPurchaseHistory({ userId }: Props) {
               <span className="ac-row__meta">Achat #{item.order_id.slice(0, 8).toUpperCase()} · {formatDateShort(item.order_created_at)} · {formatFCFA(item.order_amount)}</span>
               <span className="ac-row__meta">Statut : {statusLabel(item)}{item.transaction_reference ? ` · Réf. ${item.transaction_reference.slice(0, 12)}…` : ""}</span>
               {item.payment_id && <span className="ac-row__meta">Identifiant paiement : {item.payment_id.slice(0, 8).toUpperCase()}</span>}
-              {files.length > 0 && <div className="ac-list ac-mt-8">{files.map((file) => <a className="ac-btn ac-btn--outline ac-btn--block" key={file.file_id} href={file.signed_url} target="_blank" rel="noopener noreferrer" download>{file.file_name}</a>)}</div>}
+              {available && item.download_limit != null && <span className="ac-row__meta">Téléchargements : {item.downloads_used ?? 0} / {item.download_limit} · restant : {Math.max(item.download_limit - (item.downloads_used ?? 0), 0)}</span>}
+              {files.length > 0 && <div className="ac-list ac-mt-8">{files.map((file) => { const exhausted = item.download_limit != null && (item.downloads_used ?? 0) >= item.download_limit; return <button className="ac-btn ac-btn--outline ac-btn--block" type="button" key={file.file_id} onClick={() => void download(item, file)} disabled={busyFile !== null || exhausted}>{busyFile === file.file_id ? "Téléchargement…" : file.file_name}</button>; })}</div>}
               {downloadErrors[item.order_id] && <span className="ac-text-sm ac-text-danger" role="alert">{downloadErrors[item.order_id]}</span>}
             </div>
             <div className="ac-flex ac-items-center" style={{ gap: 8 }}>
               <span className={`ac-badge ${available ? "ac-badge--brand" : "ac-badge--neutral"}`}>{statusLabel(item)}</span>
-              {available && files.length === 0 && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => void download(item)} disabled={busyOrder !== null}>{busyOrder === item.order_id ? "Préparation…" : "Télécharger"}</button>}
+              {available && files.length === 0 && <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => void listFiles(item)} disabled={busyOrder !== null}>{busyOrder === item.order_id ? "Préparation…" : "Afficher les fichiers"}</button>}
             </div>
           </article>;
         })}
