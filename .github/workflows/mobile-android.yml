@@ -83,7 +83,7 @@ jobs:
         run: npm --prefix frontend ci
 
       - name: Validate production Mapbox configuration
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
         env:
           MAPBOX_PUBLIC_TOKEN: ${{ secrets.MAPBOX_PUBLIC_TOKEN }}
         run: |
@@ -94,7 +94,7 @@ jobs:
           fi
 
       - name: Ensure Client and Partners signing certificates are distinct
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
         env:
           CLIENT_CERT_SHA256: ${{ vars.ANDROID_CLIENT_SIGNING_CERT_SHA256 }}
           PARTNERS_CERT_SHA256: ${{ vars.ANDROID_PARTNERS_SIGNING_CERT_SHA256 }}
@@ -135,7 +135,7 @@ jobs:
           perl -0pi -e 's/versionName "[^"]+"/versionName "1.0.$ENV{RUN_NUMBER}"/' "$file"
 
       - name: Validate production signing and Firebase secrets
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
         env:
           SIGNING_KEY: ${{ matrix.signing_key }}
           KEYSTORE_BASE64: ${{ secrets[format('ANDROID_{0}_KEYSTORE_BASE64', matrix.signing_key)] }}
@@ -154,7 +154,7 @@ jobs:
           done
 
       - name: Configure Firebase Android clients
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
           PROJECT_DIR: ${{ matrix.project }}
@@ -178,7 +178,7 @@ jobs:
           PY
 
       - name: Validate keystore certificate fingerprint
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
         env:
           SIGNING_KEY: ${{ matrix.signing_key }}
           KEYSTORE_BASE64: ${{ secrets[format('ANDROID_{0}_KEYSTORE_BASE64', matrix.signing_key)] }}
@@ -207,7 +207,7 @@ jobs:
         run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Verify and stage signed APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
         env:
           SIGNING_KEY: ${{ matrix.signing_key }}
           APK_NAME: ${{ matrix.apk }}
@@ -232,16 +232,17 @@ jobs:
           cp "$apk" "$APK_NAME"
 
       - name: Upload signed APK artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v4
         with:
           name: alliance-colis-${{ matrix.variant }}-apk
           path: ${{ matrix.apk }}
           if-no-files-found: error
+          retention-days: 1
 
   publish:
     name: Publish signed APKs and notify subscribers
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/master'
     needs: build
     runs-on: ubuntu-latest
     permissions:
