@@ -654,7 +654,8 @@ jobs:
           done
 
       - name: Delete temporary draft staging release
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
-        run: gh release delete "mobile-staging-${RUN_ID}" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+        run: gh release delete "mobile-staging-${RUN_ID}" --repo "$GITHUB_REPOSITORY" --yes
