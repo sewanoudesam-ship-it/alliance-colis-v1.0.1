@@ -87,7 +87,6 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const [country, setCountry] = useState("CI");
   const [signupReferralCode, setSignupReferralCode] = useState(initialReferralCode.trim().toUpperCase());
   const [referralCampaignWindow, setReferralCampaignWindow] = useState<ReferralCampaignWindow | null>(null);
-  const [referralCampaignResolved, setReferralCampaignResolved] = useState(!initialReferralCode.trim());
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [newPassword, setNewPassword] = useState("");
@@ -103,13 +102,11 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
       .then((window) => {
         if (disposed) return;
         setReferralCampaignWindow(window);
-        setReferralCampaignResolved(true);
       })
       .catch((error) => {
         if (disposed) return;
         console.error("getPublicReferralCampaignWindow:", error);
         setReferralCampaignWindow(null);
-        setReferralCampaignResolved(true);
       });
     return () => { disposed = true; };
   }, [isResetRoute]);
@@ -255,11 +252,6 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
       setMessage({ type: "danger", text: "Vous devez accepter les Conditions d'utilisation pour continuer." });
       return;
     }
-    if (initialReferralCode.trim() && referralCampaignResolved && !referralCampaignWindow?.is_open) {
-      setMessage({ type: "danger", text: "Cette campagne de parrainage n'est plus active. Demandez un nouveau lien." });
-      return;
-    }
-
     setLoading(true);
     const selected = COUNTRIES.find((c) => c.code === country);
     const fullPhone = `${selected?.prefix ?? ""}${phone}`;
@@ -400,7 +392,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
                       <input className="ac-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="XX XX XX XX" />
                     </div>
                   </div>
-                  {(Boolean(initialReferralCode.trim()) && !referralCampaignResolved) || referralCampaignWindow?.is_open ? (
+                  {Boolean(initialReferralCode.trim()) || referralCampaignWindow?.is_open ? (
                     <div className="ac-field">
                       <label className="ac-label">Code de parrainage{initialReferralCode.trim() ? " (obligatoire)" : " (facultatif)"}</label>
                       <input
@@ -411,7 +403,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
                         autoComplete="off"
                         maxLength={64}
                       />
-                      <span className="ac-help-text">Le code sera validé par le serveur pendant la campagne active.</span>
+                      <span className="ac-help-text">Le code sera validé par le serveur selon le réseau permanent ou la campagne promotionnelle concernée.</span>
                     </div>
                   ) : null}
                 </>

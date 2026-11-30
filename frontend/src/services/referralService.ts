@@ -21,6 +21,7 @@ export type ReferralCampaignWindow = {
   is_open: boolean;
 };
 export type ReferralInvite = { campaign_id: string; code: string; status: string };
+export type PermanentReferralChain = { direct_referrer_id: string | null; indirect_referrer_id: string | null; attributed_at: string | null };
 export type ReferralRelationship = { id: string; campaign_id: string; referrer_id: string; referred_user_id: string; status: string; created_at: string };
 export type ReferralBonus = { id: string; campaign_id: string; referred_user_id: string; source_commission_amount: number; bonus_rate: number; bonus_amount: number; compensated_amount: number; receivable_amount: number; status: string; calculated_at: string; paid_at: string | null };
 export type ReferralOverview = { campaigns: number; active_campaigns: number; relationships: number; active_relationships: number; calculated_bonus: number; payable_bonus: number; open_anomalies: number; open_receivables: number };
@@ -69,10 +70,43 @@ export async function updateReferralInviteCode(campaignId: string, code: string)
   if (error) throw new Error(message(error, "Impossible de modifier votre code de parrainage."));
   return (Array.isArray(data) ? data[0] : data) as ReferralInvite;
 }
-export async function registerReferralByCode(code: string): Promise<string> {
-  const { data, error } = await supabase.rpc("register_referral_by_code", { p_code: code.trim().toUpperCase() });
+
+/** Code et rattachement du réseau permanent. Les RPC sont séparées des
+ * campagnes afin de ne jamais réécrire ni supprimer les anciennes données. */
+export async function getOrCreatePermanentReferralCode(): Promise<string> {
+  const { data, error } = await supabase.rpc("get_or_create_referral_code");
+  if (error) throw new Error(message(error, "Impossible de créer votre code de parrainage."));
+  if (typeof data !== "string" || !data.trim()) throw new Error("referral_code_unavailable");
+  return data;
+}
+
+export async function attachPermanentReferralCode(code: string): Promise<string> {
+  const { data, error } = await supabase.rpc("attach_referral_code", { p_code: code.trim() });
   if (error) throw new Error(message(error, "Code de parrainage invalide ou déjà utilisé."));
   return data as string;
+}
+
+export async function getMyPermanentReferralChain(): Promise<PermanentReferralChain | null> {
+  const { data, error } = await supabase.rpc("get_my_referral_chain");
+  if (error) throw new Error(message(error, "Impossible de charger votre réseau de parrainage."));
+  const row = (Array.isArray(data) ? data[0] : data) as PermanentReferralChain | null;
+  return row ?? null;
+}
+
+export async function registerReferralByCode(code: string): Promise<string> {
+  try {
+    return await attachPermanentReferralCode(code);
+  } catch (permanentError) {
+    const detail = permanentError instanceof Error ? permanentError.message : "";
+    // Compatibilité additive : un ancien code de campagne reste enregistrable
+    // sans être copié dans le réseau permanent ni modifier ses données source.
+    if (!/referral_code_invalid/i.test(detail)) {
+      throw new Error(detail || "Code de parrainage invalide ou déjà utilisé.", { cause: permanentError });
+    }
+    const { data, error } = await supabase.rpc("register_referral_by_code", { p_code: code.trim().toUpperCase() });
+    if (error) throw error;
+    return data as string;
+  }
 }
 export async function listMyReferralRelationships(): Promise<ReferralRelationship[]> {
   const { data, error } = await supabase.from("referral_relationships").select("id,campaign_id,referrer_id,referred_user_id,status,created_at").order("created_at", { ascending: false }).limit(100);
