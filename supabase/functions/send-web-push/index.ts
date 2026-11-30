@@ -119,7 +119,14 @@ function fcmTokenUnregistered(data: unknown): boolean {
 function notificationUrl(
   referenceType: string | null,
   referenceId: string | null,
+  kycTarget: string | null,
 ): string {
+  if (referenceType === "kyc_case" || referenceType === "kyc") {
+    const targetParam = kycTarget === "seller" || kycTarget === "courier"
+      ? `&kyc_target=${kycTarget}`
+      : "";
+    return `${CANONICAL_APP_ORIGIN}/?workspace=professional&section=kyc${targetParam}`;
+  }
   if (referenceType === "order" && referenceId) {
     return `${CANONICAL_APP_ORIGIN}/?tab=tracking&order_id=${
       encodeURIComponent(referenceId)
@@ -175,7 +182,8 @@ Deno.serve(async (request) => {
     return json({ error: "notification_lookup_failed" }, 500);
   }
   if (!notification) return json({ error: "notification_not_found" }, 404);
-  const targetSurface = notification.target_surface as
+  const isKycNotification = notification.type === "kyc" || notification.reference_type === "kyc_case" || notification.reference_type === "kyc";
+  const targetSurface = (isKycNotification ? "professional" : notification.target_surface) as
     | NotificationSurface
     | null;
   if (!targetSurface) {
@@ -185,14 +193,42 @@ Deno.serve(async (request) => {
     ? "com.alliancecolis.pro"
     : "com.alliancecolis.client";
 
+  let kycTarget: string | null = null;
+  if (isKycNotification && notification.reference_id) {
+    if (notification.reference_type === "kyc_case") {
+      const { data: kycCase, error: kycCaseError } = await supabase
+        .from("kyc_cases")
+        .select("requested_role")
+        .eq("id", notification.reference_id)
+        .eq("user_id", notification.user_id)
+        .maybeSingle();
+      if (kycCaseError) console.error("kyc_case_target_lookup_failed");
+      if (kycCase?.requested_role === "seller" || kycCase?.requested_role === "courier") kycTarget = kycCase.requested_role;
+    } else if (notification.reference_type === "kyc") {
+      const { data: legacyCase, error: legacyCaseError } = await supabase
+        .from("kyc_documents")
+        .select("requested_role")
+        .eq("id", notification.reference_id)
+        .eq("user_id", notification.user_id)
+        .maybeSingle();
+      if (legacyCaseError) console.error("legacy_kyc_target_lookup_failed");
+      if (legacyCase?.requested_role === "seller" || legacyCase?.requested_role === "courier") kycTarget = legacyCase.requested_role;
+    }
+  }
+  const safeTitle = isKycNotification ? "Mise à jour de votre dossier partenaire" : notification.title;
+  const safeMessage = isKycNotification
+    ? "Connectez-vous à Alliance Colis Partners pour consulter le statut de votre dossier."
+    : notification.message;
+
   const pushPayload = JSON.stringify({
-    title: notification.title,
-    body: notification.message,
+    title: safeTitle,
+    body: safeMessage,
     reference_type: notification.reference_type,
     reference_id: notification.reference_id,
     url: notificationUrl(
       notification.reference_type,
       notification.reference_id,
+      kycTarget,
     ),
   });
 
@@ -252,88 +288,118 @@ Deno.serve(async (request) => {
 
   const account = fcmServiceAccount();
   let nativeDevices = 0;
-  if (account) {
-    try {
-      const accessToken = await fcmAccessToken(account);
-      const { data: devices, error: deviceError } = await supabase
-        .from("mobile_update_push_devices")
-        .select("id,fcm_token,app_id")
-        .eq("user_id", notification.user_id)
-        .eq("app_id", targetAppId);
-      if (deviceError) {
-        console.error("fcm_device_lookup_failed", deviceError);
-      } else {
-        nativeDevices = devices?.length ?? 0;
-        for (const device of (devices ?? []) as FcmDevice[]) {
-          const response = await fetch(
-            `https://fcm.googleapis.com/v1/projects/${
-              encodeURIComponent(account.projectId)
-            }/messages:send`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                message: {
-                  token: device.fcm_token,
-                  notification: {
-                    title: notification.title,
-                    body: notification.message,
-                  },
-                  data: {
-                    type: "app_notification",
-                    notificationId: notification.id,
-                    notificationType: notification.type ?? "",
-                    referenceType: notification.reference_type ?? "",
-                    referenceId: notification.reference_id ?? "",
-                    appId: device.app_id,
-                  },
-                  android: {
-                    priority: "HIGH",
-                    ttl: "86400s",
-                    notification: { channel_id: "alliance-business" },
-                  },
-                },
-              }),
+  let deduplicated = 0;
+  const { data: devices, error: deviceError } = await supabase
+    .from("mobile_update_push_devices")
+    .select("id,fcm_token,app_id")
+    .eq("user_id", notification.user_id)
+    .eq("app_id", targetAppId);
+  if (deviceError) {
+    console.error("fcm_device_lookup_failed");
+    failed += 1;
+  } else {
+    nativeDevices = devices?.length ?? 0;
+    let accessToken: string | null = null;
+    if (account && nativeDevices > 0) {
+      try {
+        accessToken = await fcmAccessToken(account);
+      } catch {
+        console.error("fcm_oauth_failed");
+      }
+    }
+    for (const device of (devices ?? []) as FcmDevice[]) {
+      const { data: logId, error: claimError } = await supabase.rpc(
+        "claim_fcm_notification_delivery",
+        {
+          p_notification_id: notification.id,
+          p_user_id: notification.user_id,
+          p_device_id: device.id,
+          p_stale_after_seconds: 180,
+        },
+      );
+      if (claimError) {
+        console.error("fcm_delivery_claim_failed");
+        failed += 1;
+        continue;
+      }
+      if (!logId) {
+        deduplicated += 1;
+        continue;
+      }
+
+      const finishLog = async (status: "sent" | "failed", errorMessage?: string) => {
+        const { error } = await supabase.from("notification_logs").update({
+          status,
+          error_message: errorMessage ?? null,
+          sent_at: status === "sent" ? new Date().toISOString() : null,
+          locked_at: null,
+          next_attempt_at: new Date().toISOString(),
+        }).eq("id", logId);
+        return !error;
+      };
+
+      if (!account || !accessToken) {
+        failed += 1;
+        if (!await finishLog("failed", account ? "fcm_oauth_failed" : "fcm_service_account_missing")) {
+          console.error("fcm_delivery_log_update_failed");
+        }
+        continue;
+      }
+
+      try {
+        const response = await fetch(
+          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.projectId)}/messages:send`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
             },
-          );
-          if (response.ok) {
-            sent += 1;
-            await supabase.from("notification_logs").insert({
-              user_id: notification.user_id,
-              notification_id: notification.id,
-              channel: "fcm",
-              status: "sent",
-              provider_reference: device.app_id,
-              sent_at: new Date().toISOString(),
-            });
-          } else {
+            body: JSON.stringify({
+              message: {
+                token: device.fcm_token,
+                notification: { title: safeTitle, body: safeMessage },
+                data: {
+                  type: "app_notification",
+                  notificationId: notification.id,
+                  notificationType: notification.type ?? "",
+                  referenceType: notification.reference_type ?? "",
+                  referenceId: notification.reference_id ?? "",
+                  kycTarget: kycTarget ?? "",
+                  appId: device.app_id,
+                },
+                android: {
+                  priority: "HIGH",
+                  ttl: "86400s",
+                  notification: { channel_id: "alliance-business" },
+                },
+              },
+            }),
+          },
+        );
+        if (response.ok) {
+          sent += 1;
+          if (!await finishLog("sent")) {
             failed += 1;
-            let providerData: unknown = null;
-            try {
-              providerData = await response.json();
-            } catch { /* provider body is never logged */ }
-            if (fcmTokenUnregistered(providerData)) {
-              await supabase.from("mobile_update_push_devices").delete().eq(
-                "id",
-                device.id,
-              );
-            }
-            await supabase.from("notification_logs").insert({
-              user_id: notification.user_id,
-              notification_id: notification.id,
-              channel: "fcm",
-              status: "failed",
-              provider_reference: device.app_id,
-              error_message: "fcm_send_failed",
-            });
+            console.error("fcm_delivery_log_update_failed");
+          }
+        } else {
+          failed += 1;
+          let providerData: unknown = null;
+          try { providerData = await response.json(); } catch { /* Never retain the provider body. */ }
+          if (fcmTokenUnregistered(providerData)) {
+            await supabase.from("mobile_update_push_devices").delete().eq("id", device.id);
+          }
+          if (!await finishLog("failed", "fcm_send_failed")) {
+            console.error("fcm_delivery_log_update_failed");
           }
         }
+      } catch {
+        failed += 1;
+        if (!await finishLog("failed", "fcm_transport_failed")) {
+          console.error("fcm_delivery_log_update_failed");
+        }
       }
-    } catch {
-      console.error("fcm_notification_dispatch_failed");
     }
   }
 
@@ -341,6 +407,7 @@ Deno.serve(async (request) => {
     notification_id: notification.id,
     subscriptions: webSubscriptions,
     native_devices: nativeDevices,
+    deduplicated,
     sent,
     failed,
   });

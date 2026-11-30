@@ -1,9 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
+import { App as CapacitorApp } from "@capacitor/app";
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
 import { getCart } from "./services/cartService";
-import { requestRoleUpgrade } from "./services/profileService";
 import { getKycOverview, type KycOverview } from "./services/kycService";
 import AuthGate from "./components/auth/AuthGate";
 import HamburgerMenu from "./components/layout/HamburgerMenu";
@@ -15,13 +15,14 @@ import PaymentReturn from "./components/customer/PaymentReturn";
 import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
+import { NATIVE_NOTIFICATION_REFRESH_EVENT } from "./services/mobileUpdatePushService";
 import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
 import PublicShopPage from "./components/customer/PublicShopPage";
 import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
-import type { TabType } from "./types";
+import type { KycTarget, TabType } from "./types";
 import { getPrimaryRole } from "./types";
 import logo from "./assets/logo.webp";
 
@@ -51,6 +52,9 @@ function readPublicNavigation() {
     marketSearch: params.get("q") ?? "",
     marketShopId: params.get("shop_id") ?? undefined,
     section: params.get("section") ?? undefined,
+    kycTarget: params.get("kyc_target") === "seller" || params.get("kyc_target") === "courier"
+      ? params.get("kyc_target") as KycTarget
+      : undefined,
   };
 }
 
@@ -82,9 +86,16 @@ export default function PublicApp() {
   const [workspace, setWorkspace] = useState<"customer" | "professional">(appSurface === "pro" ? "professional" : appSurface === "client" ? "customer" : initialNavigation.workspace);
   const [menuOpen, setMenuOpen] = useState(false);
   const [cartCount, setCartCount] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
-  const [kycTarget, setKycTarget] = useState<"seller" | "courier" | null>(null);
+  const [kycTarget, setKycTarget] = useState<KycTarget | null>(initialNavigation.kycTarget ?? null);
+  const [kycReturnWorkspace, setKycReturnWorkspace] = useState<"customer" | "professional">(initialNavigation.workspace);
   const [kycOverview, setKycOverview] = useState<KycOverview | null>(null);
+  const lockedKycTarget: KycTarget | null = kycOverview?.seller?.submitted_at
+    ? "seller"
+    : kycOverview?.courier?.submitted_at
+      ? "courier"
+      : null;
   const [showAuth, setShowAuth] = useState(false);
   const [section, setSection] = useState<string | undefined>(initialNavigation.section);
   const [referralCode] = useState(() => new URLSearchParams(window.location.search).get("ref") ?? "");
@@ -110,6 +121,7 @@ export default function PublicApp() {
     setMarketSearch(next.marketSearch);
     setMarketShopId(next.marketShopId);
     setSection(next.section);
+    setKycTarget(next.section === "kyc" ? next.kycTarget ?? null : null);
   }), [appSurface]);
 
   useEffect(() => {
@@ -142,6 +154,87 @@ export default function PublicApp() {
     if (user?.id) getCart(user.id).then((items) => setCartCount(items.length));
   }
 
+  const refreshCurrentView = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        Promise.resolve(refreshProfile()),
+        refreshKycOverview(),
+        user?.id ? getCart(user.id).then((items) => setCartCount(items.length)) : Promise.resolve(),
+      ]);
+      window.dispatchEvent(new Event(NATIVE_NOTIFICATION_REFRESH_EVENT));
+      window.dispatchEvent(new Event("alliance-colis:manual-refresh"));
+    } catch (error) {
+      console.error("manual_refresh_failed:", error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, refreshProfile, refreshKycOverview, user]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let disposed = false;
+    let handle: { remove: () => Promise<void> } | undefined;
+    void CapacitorApp.addListener("backButton", ({ canGoBack }) => {
+      if (menuOpen) { setMenuOpen(false); return; }
+      if (section === "kyc" || kycTarget) {
+        window.dispatchEvent(new Event("alliance-colis:kyc-back"));
+        return;
+      }
+      if (section) { navigateWithParams({ section: undefined, kyc_target: undefined }); return; }
+      if (workspace === "professional" && appSurface === "all") {
+        navigateWithParams({ workspace: "customer", tab: "home", order_id: undefined });
+        return;
+      }
+      if (tab !== "home") { navigateWithParams({ tab: "home", order_id: undefined, section: undefined }); return; }
+      if (canGoBack) window.history.back();
+      else void CapacitorApp.exitApp();
+    }).then((listener) => {
+      if (disposed) void listener.remove();
+      else handle = listener;
+    });
+    return () => {
+      disposed = true;
+      if (handle) void handle.remove();
+    };
+  }, [appSurface, kycReturnWorkspace, kycTarget, menuOpen, section, tab, workspace]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let start: { x: number; y: number; atTop: boolean } | null = null;
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) { start = null; return; }
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input,textarea,select,button,a,canvas,[contenteditable='true'],[data-no-pull-refresh='true'],.leaflet-container,.gm-style,.mapboxgl-map,.ac-drawer")) {
+        start = null;
+        return;
+      }
+      let atTop = window.scrollY <= 0;
+      let scrollParent = target instanceof HTMLElement ? target : null;
+      while (atTop && scrollParent && scrollParent !== document.body) {
+        const style = window.getComputedStyle(scrollParent);
+        if (/(auto|scroll)/.test(style.overflowY) && scrollParent.scrollHeight > scrollParent.clientHeight + 2 && scrollParent.scrollTop > 0) atTop = false;
+        scrollParent = scrollParent.parentElement;
+      }
+      start = { x: event.touches[0].clientX, y: event.touches[0].clientY, atTop };
+    };
+    const onTouchEnd = (event: TouchEvent) => {
+      if (!start || !start.atTop || !event.changedTouches.length) { start = null; return; }
+      const touch = event.changedTouches[0];
+      const deltaY = touch.clientY - start.y;
+      const deltaX = Math.abs(touch.clientX - start.x);
+      start = null;
+      if (deltaY >= 88 && deltaX < 48 && window.scrollY <= 0) void refreshCurrentView();
+    };
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchend", onTouchEnd);
+    };
+  }, [refreshCurrentView]);
+
   function openReferral() {
     navigateWithParams({ workspace: "customer", tab: "home", section: "referral", order_id: undefined });
     setSection("referral");
@@ -158,31 +251,31 @@ export default function PublicApp() {
     navigateWithParams({ payment_return: undefined, payment_cancelled: undefined, order_id: undefined }, "replace");
   }
 
-  async function handleBecomeSeller() {
+  function openKyc(target: KycTarget) {
     if (!user) return;
-    const result = await requestRoleUpgrade(user.id, "seller");
-    if (!result.success) {
-      window.alert(result.error ?? "Une validation KYC est requise avant l'activation du rôle vendeur.");
+    if (!user.email_confirmed_at) {
+      window.alert("Confirmez votre adresse email avant de commencer le parcours partenaire.");
       return;
     }
+    setKycReturnWorkspace(workspace);
+    // Écrire d’abord la destination dans l’URL; le composant KYC créera ensuite
+    // (et seulement ensuite) un brouillon côté Supabase.
+    navigateWithParams({ workspace: "professional", section: "kyc", kyc_target: target, tab: undefined });
+    setWorkspace("professional");
+    setSection("kyc");
+    setKycTarget(target);
     setMenuOpen(false);
-    setKycTarget("seller");
-    await refreshKycOverview();
-    if (result.status === "approved") await refreshProfile();
   }
 
-  async function handleBecomeCourier() {
-    if (!user) return;
-    const result = await requestRoleUpgrade(user.id, "courier");
-    if (!result.success) {
-      window.alert(result.error ?? "Une validation KYC est requise avant l'activation du rôle coursier.");
-      return;
-    }
-    setMenuOpen(false);
-    setKycTarget("courier");
-    await refreshKycOverview();
-    if (result.status === "approved") await refreshProfile();
+  function closeKyc() {
+    navigateWithParams({ workspace: kycReturnWorkspace, section: undefined, kyc_target: undefined }, "replace");
+    setWorkspace(kycReturnWorkspace);
+    setSection(undefined);
+    setKycTarget(null);
   }
+
+  function handleBecomeSeller() { openKyc("seller"); }
+  function handleBecomeCourier() { openKyc("courier"); }
 
   // Le lien Supabase de récupération doit toujours rester dans AuthGate,
   // même si Supabase a déjà restauré une session de récupération.
@@ -197,6 +290,9 @@ export default function PublicApp() {
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
   // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
   if (referralCode.trim()) return <AuthGate initialReferralCode={referralCode} />;
+
+  if (appSurface === "pro" && initializing) return <DeferredScreen label="Vérification de votre session Partners…" />;
+  if (appSurface === "pro" && !user) return <AuthGate />;
 
   // Le catalogue public ne dépend pas de la session. Le rendre pendant la
   // restauration évite de laisser l’écran vide sans exposer de données privées.
@@ -234,6 +330,16 @@ export default function PublicApp() {
             <img src={logo} alt="Alliance Colis" width={28} height={28} />
             <span>Alliance Colis</span>
           </div>
+          <button
+            className="ac-icon-btn"
+            type="button"
+            aria-label="Actualiser les données"
+            title="Actualiser"
+            disabled={refreshing}
+            onClick={() => { void refreshCurrentView(); }}
+          >
+            {refreshing ? "…" : "↻"}
+          </button>
           <NotificationBell userId={user.id} surface={workspace === "professional" ? "professional" : "customer"} />
         </div>
         <div className="ac-diamond-strip" />
@@ -293,12 +399,24 @@ export default function PublicApp() {
             <KycScreen
               userId={user.id}
               target={kycTarget}
-              onClose={() => setKycTarget(null)}
+              onClose={closeKyc}
               onSubmitted={async () => {
                 await Promise.all([refreshProfile(), refreshKycOverview()]);
               }}
             />
           </Suspense>
+        ) : section === "kyc" && profile && !kycOverview ? (
+          <DeferredScreen label="Vérification de votre dossier partenaire…" />
+        ) : section === "kyc" && profile ? (
+          <section className="ac-card ac-card--pad ac-professional-entry" aria-labelledby="professional-kyc-choice-title">
+            <span className="ac-eyebrow">Alliance Colis Partners</span>
+            <h1 id="professional-kyc-choice-title" className="ac-section-title">Choisissez votre activité professionnelle</h1>
+            <p className="ac-text-sm">Vous pouvez changer de parcours jusqu’à la première soumission réussie. Après cette soumission, le choix est verrouillé par Alliance Colis.</p>
+            <div className="ac-flex ac-gap-8 ac-mt-16 ac-flex-wrap">
+              {(!lockedKycTarget || lockedKycTarget === "seller") && <button className="ac-btn ac-btn--primary" type="button" onClick={handleBecomeSeller}>{kycOverview?.seller ? "Reprendre mon dossier vendeur" : "Devenir vendeur"}</button>}
+              {(!lockedKycTarget || lockedKycTarget === "courier") && <button className="ac-btn ac-btn--outline" type="button" onClick={handleBecomeCourier}>{kycOverview?.courier ? "Reprendre mon dossier coursier" : "Devenir coursier"}</button>}
+            </div>
+          </section>
         ) : section === "support" ? (
           <CustomerSupport />
         ) : section === "referral" && profile && referralEligible && !referralWindowResolved ? (
@@ -309,10 +427,10 @@ export default function PublicApp() {
           <section className="ac-card ac-card--pad ac-professional-entry" aria-labelledby="professional-entry-title">
             <span className="ac-eyebrow">Alliance Colis Professionnelle</span>
             <h1 id="professional-entry-title" className="ac-section-title">Choisissez votre activité professionnelle</h1>
-            <p className="ac-text-sm">Ce choix est exclusif dès l’ouverture du dossier. Après votre choix, l’autre profession restera masquée, même en cas de refus ou de correction.</p>
+            <p className="ac-text-sm">Vous pouvez changer de parcours jusqu’à la première soumission réussie. Après cette soumission, le choix est verrouillé par Alliance Colis.</p>
             <div className="ac-flex ac-gap-8 ac-mt-16 ac-flex-wrap">
-              {(!kycOverview?.seller && !kycOverview?.courier) || Boolean(kycOverview?.seller) ? <button className="ac-btn ac-btn--primary" type="button" onClick={handleBecomeSeller}>{kycOverview?.seller ? "Suivre mon dossier vendeur" : "Devenir vendeur"}</button> : null}
-              {(!kycOverview?.seller && !kycOverview?.courier) || Boolean(kycOverview?.courier) ? <button className="ac-btn ac-btn--outline" type="button" onClick={handleBecomeCourier}>{kycOverview?.courier ? "Suivre mon dossier coursier" : "Devenir coursier"}</button> : null}
+              {(!lockedKycTarget || lockedKycTarget === "seller") && <button className="ac-btn ac-btn--primary" type="button" onClick={handleBecomeSeller}>{kycOverview?.seller ? "Suivre mon dossier vendeur" : "Devenir vendeur"}</button>}
+              {(!lockedKycTarget || lockedKycTarget === "courier") && <button className="ac-btn ac-btn--outline" type="button" onClick={handleBecomeCourier}>{kycOverview?.courier ? "Suivre mon dossier coursier" : "Devenir coursier"}</button>}
             </div>
           </section>
         ) : profile ? (

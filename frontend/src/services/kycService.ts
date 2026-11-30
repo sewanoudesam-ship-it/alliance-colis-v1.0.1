@@ -21,7 +21,11 @@ export async function getLatestKycCase(userId: string, target: KycTarget): Promi
 
 export async function createKycDraft(_userId: string, target: KycTarget): Promise<KycCase> {
   const { data, error } = await supabase.rpc("create_kyc_case_draft", { p_requested_role: target });
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (error.message.includes("KYC_EMAIL_NOT_VERIFIED")) throw new Error("Confirmez votre adresse email avant de commencer le parcours partenaire.");
+    if (error.message.includes("KYC_PROFESSIONAL_CHOICE_LOCKED")) throw new Error("Votre choix vendeur/coursier est verrouillé après la première soumission KYC.");
+    throw new Error(error.message);
+  }
   if (!data) throw new Error("KYC_DRAFT_NOT_CONFIRMED");
   return data as KycCase;
 }
@@ -41,6 +45,8 @@ export async function submitKycCase(caseId: string): Promise<{ success: boolean;
   const { error } = await supabase.rpc("submit_kyc_case", { p_case_id: caseId });
   if (!error) return { success: true };
   if (error.message.includes("KYC_REQUIRED_FIELDS")) return { success: false, error: "Tous les champs et pièces obligatoires doivent être complétés avant la soumission." };
+  if (error.message.includes("KYC_EMAIL_NOT_VERIFIED")) return { success: false, error: "Confirmez votre adresse email avant de soumettre le dossier." };
+  if (error.message.includes("KYC_PROFESSIONAL_CHOICE_LOCKED")) return { success: false, error: "Votre choix professionnel est verrouillé après une première soumission." };
   return { success: false, error: error.message };
 }
 

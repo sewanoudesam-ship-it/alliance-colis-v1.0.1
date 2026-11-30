@@ -70,8 +70,9 @@ type AuthGateProps = { initialReferralCode?: string };
 
 export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const isResetRoute = window.location.pathname.replace(/\/$/, "") === RESET_PASSWORD_PATH;
+  const isPartnersApp = import.meta.env.VITE_APP_SURFACE === "pro";
   const recoveryRedirectPresent = isResetRoute && (initialRecoveryRedirect || hasRecoveryRedirect());
-  const [view, setView] = useState<View>(() => isResetRoute ? "reset" : initialReferralCode.trim() ? "signup" : "login");
+  const [view, setView] = useState<View>(() => isResetRoute ? "reset" : initialReferralCode.trim() && !isPartnersApp ? "signup" : "login");
   const [legalView, setLegalView] = useState<LegalView>(null);
   const [message, setMessage] = useState<{ type: "danger" | "success" | "info"; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -233,6 +234,10 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
 
   async function handleSignup() {
     resetMessage();
+    if (isPartnersApp) {
+      setMessage({ type: "danger", text: "La création de compte se fait dans Alliance Colis Client. Utilisez ici votre compte Client existant." });
+      return;
+    }
     if (!fullName || !phone || !email || !password || !confirmPassword) {
       setMessage({ type: "danger", text: "Veuillez remplir tous les champs." });
       return;
@@ -363,20 +368,20 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
             <img src={logo} alt="Alliance Colis" />
           </div>
           <h1 className="ac-auth__title">Alliance Colis</h1>
-          <p className="ac-auth__subtitle">Achetez dans plusieurs boutiques et faites vous livrer en un seul colis partout à Abidjan.</p>
+          <p className="ac-auth__subtitle">{isPartnersApp ? "Connectez-vous avec votre compte Alliance Colis Client pour accéder à Partners." : "Achetez dans plusieurs boutiques et faites vous livrer en un seul colis partout à Abidjan."}</p>
 
           {message && <div className={`ac-alert ac-alert--${message.type}`}>{message.text}</div>}
 
           {(view === "login" || view === "signup") && (
             <>
-              <div className="ac-auth__switch">
+              {!isPartnersApp && <div className="ac-auth__switch">
                 <button className={view === "login" ? "active" : ""} onClick={() => { setView("login"); resetMessage(); }}>
                   Connexion
                 </button>
                 <button className={view === "signup" ? "active" : ""} onClick={() => { setView("signup"); resetMessage(); }}>
-                  Créer un compte
+                  Créer un compte client
                 </button>
-              </div>
+              </div>}
 
               {view === "signup" && (
                 <>

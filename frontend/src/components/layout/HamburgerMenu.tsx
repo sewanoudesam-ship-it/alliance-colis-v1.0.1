@@ -36,6 +36,11 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
     .toUpperCase() ?? "AC";
 
   const role = profile ? getPrimaryRole(profile) : null;
+  const submittedKycTarget = kycOverview?.seller?.submitted_at
+    ? "seller"
+    : kycOverview?.courier?.submitted_at
+      ? "courier"
+      : null;
   const roleLabel: Record<Profile["roles"][number], string> = {
     customer: "Client",
     seller_pending: "Vendeur (en attente de validation)",
@@ -105,20 +110,14 @@ export default function HamburgerMenu({ profile, onClose, onLogout, onBecomeSell
         {role === "customer" && kycOverview && appSurface !== "client" && (
           <>
             <p className="ac-drawer__section-label">Devenir partenaire</p>
-            {!kycOverview.seller && !kycOverview.courier && (
-              <>
-                <button className="ac-drawer__item" onClick={onBecomeSeller}>🏪 Devenir vendeur</button>
-                <button className="ac-drawer__item" onClick={onBecomeCourier}>🛵 Devenir coursier</button>
-              </>
-            )}
-            {kycOverview.seller && (
+            {(!submittedKycTarget || submittedKycTarget === "seller") && (
               <button className="ac-drawer__item" onClick={onBecomeSeller}>
-                🏪 {["rejected", "needs_correction"].includes(kycOverview.seller.status) ? "Corriger mon dossier vendeur" : "Suivre ma demande vendeur"}
+                🏪 {kycOverview.seller ? (["rejected", "needs_correction"].includes(kycOverview.seller.status) ? "Reprendre mon dossier vendeur" : "Suivre ma demande vendeur") : "Devenir vendeur"}
               </button>
             )}
-            {kycOverview.courier && (
+            {(!submittedKycTarget || submittedKycTarget === "courier") && (
               <button className="ac-drawer__item" onClick={onBecomeCourier}>
-                🛵 {["rejected", "needs_correction"].includes(kycOverview.courier.status) ? "Corriger mon dossier coursier" : "Suivre ma demande coursier"}
+                🛵 {kycOverview.courier ? (["rejected", "needs_correction"].includes(kycOverview.courier.status) ? "Reprendre mon dossier coursier" : "Suivre ma demande coursier") : "Devenir coursier"}
               </button>
             )}
           </>
