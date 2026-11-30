@@ -182,10 +182,13 @@ Deno.serve(async (request) => {
     return json({ error: "notification_lookup_failed" }, 500);
   }
   if (!notification) return json({ error: "notification_not_found" }, 404);
-  const isKycNotification = notification.type === "kyc" || notification.reference_type === "kyc_case" || notification.reference_type === "kyc";
-  const targetSurface = (isKycNotification ? "professional" : notification.target_surface) as
-    | NotificationSurface
-    | null;
+  const isKycNotification = notification.type === "kyc" ||
+    notification.reference_type === "kyc_case" ||
+    notification.reference_type === "kyc";
+  const targetSurface =
+    (isKycNotification ? "professional" : notification.target_surface) as
+      | NotificationSurface
+      | null;
   if (!targetSurface) {
     return json({ error: "notification_surface_unclassified" }, 409);
   }
@@ -203,7 +206,10 @@ Deno.serve(async (request) => {
         .eq("user_id", notification.user_id)
         .maybeSingle();
       if (kycCaseError) console.error("kyc_case_target_lookup_failed");
-      if (kycCase?.requested_role === "seller" || kycCase?.requested_role === "courier") kycTarget = kycCase.requested_role;
+      if (
+        kycCase?.requested_role === "seller" ||
+        kycCase?.requested_role === "courier"
+      ) kycTarget = kycCase.requested_role;
     } else if (notification.reference_type === "kyc") {
       const { data: legacyCase, error: legacyCaseError } = await supabase
         .from("kyc_documents")
@@ -212,10 +218,15 @@ Deno.serve(async (request) => {
         .eq("user_id", notification.user_id)
         .maybeSingle();
       if (legacyCaseError) console.error("legacy_kyc_target_lookup_failed");
-      if (legacyCase?.requested_role === "seller" || legacyCase?.requested_role === "courier") kycTarget = legacyCase.requested_role;
+      if (
+        legacyCase?.requested_role === "seller" ||
+        legacyCase?.requested_role === "courier"
+      ) kycTarget = legacyCase.requested_role;
     }
   }
-  const safeTitle = isKycNotification ? "Mise à jour de votre dossier partenaire" : notification.title;
+  const safeTitle = isKycNotification
+    ? "Mise à jour de votre dossier partenaire"
+    : notification.title;
   const safeMessage = isKycNotification
     ? "Connectez-vous à Alliance Colis Partners pour consulter le statut de votre dossier."
     : notification.message;
@@ -327,7 +338,10 @@ Deno.serve(async (request) => {
         continue;
       }
 
-      const finishLog = async (status: "sent" | "failed", errorMessage?: string) => {
+      const finishLog = async (
+        status: "sent" | "failed",
+        errorMessage?: string,
+      ) => {
         const { error } = await supabase.from("notification_logs").update({
           status,
           error_message: errorMessage ?? null,
@@ -340,7 +354,12 @@ Deno.serve(async (request) => {
 
       if (!account || !accessToken) {
         failed += 1;
-        if (!await finishLog("failed", account ? "fcm_oauth_failed" : "fcm_service_account_missing")) {
+        if (
+          !await finishLog(
+            "failed",
+            account ? "fcm_oauth_failed" : "fcm_service_account_missing",
+          )
+        ) {
           console.error("fcm_delivery_log_update_failed");
         }
         continue;
@@ -348,7 +367,9 @@ Deno.serve(async (request) => {
 
       try {
         const response = await fetch(
-          `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(account.projectId)}/messages:send`,
+          `https://fcm.googleapis.com/v1/projects/${
+            encodeURIComponent(account.projectId)
+          }/messages:send`,
           {
             method: "POST",
             headers: {
@@ -386,9 +407,14 @@ Deno.serve(async (request) => {
         } else {
           failed += 1;
           let providerData: unknown = null;
-          try { providerData = await response.json(); } catch { /* Never retain the provider body. */ }
+          try {
+            providerData = await response.json();
+          } catch { /* Never retain the provider body. */ }
           if (fcmTokenUnregistered(providerData)) {
-            await supabase.from("mobile_update_push_devices").delete().eq("id", device.id);
+            await supabase.from("mobile_update_push_devices").delete().eq(
+              "id",
+              device.id,
+            );
           }
           if (!await finishLog("failed", "fcm_send_failed")) {
             console.error("fcm_delivery_log_update_failed");
