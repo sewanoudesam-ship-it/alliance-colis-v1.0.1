@@ -1,95 +1,74 @@
-import { useCallback, useEffect, useState } from "react";
-import { listAdminReferralRateRules, type ReferralRateRule } from "../../services/referralService";
+import { useEffect, useMemo, useState } from "react";
+import { formatFCFA, formatDateShort } from "../../utils/format";
+import { activateAdminReferralCampaign, closeAdminReferralCampaign, getReferralControlSnapshot, listAdminReferralCampaigns, listReferralAnomalies, listReferralAudit, listReferralLedger, listReferralMembers, listReferralNetwork, listReferralReleases, listReferralWallets, resolveReferralAnomaly, saveAdminReferralCampaign, type ReferralAnomaly, type ReferralAudit, type ReferralCampaign, type ReferralLedgerRow, type ReferralMember, type ReferralNetworkRow, type ReferralRelease, type ReferralSnapshot, type ReferralWallet } from "../../services/referralService";
 
-const CATEGORY_LABELS: Record<string, string> = {
-  courier: "Coursier",
-  digital_seller: "Vendeur digital",
-  ordinary_customer: "Client ordinaire",
-  physical_shop: "Boutique physique",
-};
-const BASIS_LABELS: Record<string, string> = {
-  eligible_paid_delivery_amount: "Montant de livraison éligible et payé",
-  eligible_digital_platform_share: "Part plateforme éligible sur vente digitale",
-  eligible_customer_purchase_amount: "Montant d’achat client éligible",
-  fixed_5_percent_shop_commission: "Commission boutique contractuelle de 5 %",
-};
-const FUNDING_LABELS: Record<string, string> = {
-  platform_commission: "Commission plateforme",
-  platform_marketing_budget: "Budget marketing plateforme",
-};
+type Section = "overview" | "members" | "network" | "rates" | "commissions" | "wallets" | "batches" | "releases" | "promotions" | "fraud" | "automations" | "audit" | "reports";
+const sections: Array<[Section, string]> = [["overview", "Vue générale"], ["members", "Membres et parrains"], ["network", "Réseau de parrainage"], ["rates", "Barèmes et paramètres"], ["commissions", "Gestion des commissions"], ["wallets", "Gestion des portefeuilles"], ["batches", "Lots mensuels"], ["releases", "Libérations et échéances"], ["promotions", "Promotions et période de grâce"], ["fraud", "Antifraude et anomalies"], ["automations", "Automatisations"], ["audit", "Journal d’administration"], ["reports", "Rapports et statistiques"]];
+const date = (value: string | null) => value ? formatDateShort(value) : "—";
 
 export default function AdminReferrals() {
-  const [rules, setRules] = useState<ReferralRateRule[]>([]);
+  const [section, setSection] = useState<Section>("overview");
+  const [snapshot, setSnapshot] = useState<ReferralSnapshot | null>(null);
+  const [members, setMembers] = useState<ReferralMember[]>([]);
+  const [network, setNetwork] = useState<ReferralNetworkRow[]>([]);
+  const [ledger, setLedger] = useState<ReferralLedgerRow[]>([]);
+  const [wallets, setWallets] = useState<ReferralWallet[]>([]);
+  const [releases, setReleases] = useState<ReferralRelease[]>([]);
+  const [anomalies, setAnomalies] = useState<ReferralAnomaly[]>([]);
+  const [audit, setAudit] = useState<ReferralAudit[]>([]);
+  const [campaigns, setCampaigns] = useState<ReferralCampaign[]>([]);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  async function load(target = section) {
+    setLoading(true); setError(null);
     try {
-      const currentRules = await listAdminReferralRateRules();
-      setRules(currentRules);
-      setUpdatedAt(new Date().toISOString());
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Impossible de charger les règles Supabase.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+      if (target === "overview" || target === "rates" || target === "reports") setSnapshot(await getReferralControlSnapshot());
+      if (target === "members") setMembers(await listReferralMembers(search));
+      if (target === "network") setNetwork(await listReferralNetwork(search));
+      if (target === "commissions") setLedger(await listReferralLedger());
+      if (target === "wallets") setWallets(await listReferralWallets());
+      if (target === "releases" || target === "batches") setReleases(await listReferralReleases());
+      if (target === "fraud") setAnomalies(await listReferralAnomalies());
+      if (target === "audit") setAudit(await listReferralAudit());
+      if (target === "promotions") setCampaigns(await listAdminReferralCampaigns());
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Impossible de charger ce compartiment."); }
+    finally { setLoading(false); }
+  }
   useEffect(() => {
-    const timer = window.setTimeout(() => { void load(); }, 0);
+    const timer = window.setTimeout(() => { void load(section); }, 0);
     return () => window.clearTimeout(timer);
-  }, [load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [section]);
+  const exportRows = useMemo(() => section === "members" ? members : section === "commissions" ? ledger : section === "wallets" ? wallets : anomalies, [section, members, ledger, wallets, anomalies]);
+  function exportCsv() { if (!exportRows.length) return; const keys = Object.keys(exportRows[0]); const csv = [keys.join(","), ...exportRows.map((row) => keys.map((key) => JSON.stringify((row as Record<string, unknown>)[key] ?? "")).join(","))].join("\n"); const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = `parrainage-${section}.csv`; link.click(); URL.revokeObjectURL(url); }
+  async function review(anomaly: ReferralAnomaly, status: "under_review" | "resolved" | "rejected") { const note = window.prompt("Justification obligatoire (minimum 5 caractères) :", anomaly.resolution_note ?? ""); if (!note?.trim()) return; try { await resolveReferralAnomaly(anomaly.id, status, note); setNotice("Anomalie journalisée et mise à jour."); await load("fraud"); } catch (cause) { setError(cause instanceof Error ? cause.message : "Traitement impossible."); } }
 
-  return (
-    <section>
-      <div className="ac-flex ac-justify-between ac-items-center ac-mb-16" style={{ gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <p className="ac-eyebrow">Source de vérité : Supabase</p>
-          <h2 className="ac-section-title">Règles de parrainage</h2>
-          <p className="ac-text-sm">Taux, bases de calcul et financement lus en direct depuis la configuration serveur. Aucun taux n’est recopié ou recalculé dans l’interface.</p>
-        </div>
-        <button className="ac-btn ac-btn--outline ac-btn--sm" type="button" onClick={() => void load()} disabled={loading}>
-          {loading ? "Actualisation…" : "Actualiser les règles"}
-        </button>
-      </div>
-
-      {error && <div className="ac-alert ac-alert--danger" role="alert">{error}</div>}
-      {updatedAt && <p className="ac-text-sm ac-mb-8">Dernière lecture serveur : {new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Abidjan" }).format(new Date(updatedAt))} (heure d’Abidjan).</p>}
-
-      <div className="ac-card ac-card--pad">
-        <div className="ac-flex ac-justify-between ac-items-center ac-mb-8" style={{ gap: 12, flexWrap: "wrap" }}>
-          <div>
-            <h3 className="ac-section-title">Paramètres actifs par catégorie</h3>
-            <p className="ac-text-sm">Les règles financières sont appliquées par les fonctions Supabase. Cette vue est volontairement en lecture seule.</p>
-          </div>
-          <span className="ac-badge ac-badge--neutral">{rules.length} catégorie(s)</span>
-        </div>
-
-        {loading ? <div className="ac-skeleton" style={{ height: 160 }} /> : rules.length === 0 ? (
-          <p className="ac-text-sm">Aucune règle disponible. Ne lancez pas de promotion tant que la configuration serveur n’est pas vérifiée.</p>
-        ) : (
-          <div className="ac-table-wrap">
-            <table className="ac-table">
-              <thead><tr><th>Catégorie</th><th>Taux direct</th><th>Taux indirect</th><th>Base de calcul</th><th>Source de financement</th><th>État</th></tr></thead>
-              <tbody>
-                {rules.map((rule) => (
-                  <tr key={rule.category}>
-                    <td><strong>{CATEGORY_LABELS[rule.category] ?? rule.category}</strong><br /><span className="ac-text-sm">{rule.source_document}</span></td>
-                    <td>{Number(rule.direct_rate).toLocaleString("fr-FR", { maximumFractionDigits: 3 })}%</td>
-                    <td>{Number(rule.indirect_rate).toLocaleString("fr-FR", { maximumFractionDigits: 3 })}%</td>
-                    <td>{BASIS_LABELS[rule.calculation_basis] ?? rule.calculation_basis}</td>
-                    <td>{FUNDING_LABELS[rule.funding_source] ?? rule.funding_source}</td>
-                    <td><span className={`ac-badge ${rule.active ? "ac-badge--success" : "ac-badge--neutral"}`}>{rule.active ? "active" : "inactive"}</span></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </section>
-  );
+  return <section className="ac-admin-dashboard">
+    <div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12, flexWrap: "wrap" }}><div><p className="ac-eyebrow">Contrôle serveur · données Supabase réelles</p><h2 className="ac-section-title">Centre de contrôle Parrainage</h2><p className="ac-text-sm">Relations permanentes non modifiables · opérations financières uniquement via RPC sécurisées.</p></div><div className="ac-flex ac-gap-8"><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => void load()}>Actualiser</button>{["members", "commissions", "wallets", "fraud"].includes(section) && <button className="ac-btn ac-btn--outline ac-btn--sm" onClick={exportCsv}>Exporter CSV</button>}</div></div>
+    <nav className="ac-card ac-card--pad ac-mb-8" aria-label="Sous-navigation Parrainage"><div className="ac-flex ac-gap-8 ac-flex-wrap">{sections.map(([id, label]) => <button key={id} type="button" className={`ac-btn ac-btn--sm ${section === id ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => setSection(id)}>{label}</button>)}</div></nav>
+    {error && <div className="ac-alert ac-alert--danger" role="alert">{error}</div>}{notice && <div className="ac-alert ac-alert--success" role="status">{notice}</div>}
+    {loading && <div className="ac-skeleton" style={{ height: 180 }} />}
+    {!loading && section === "overview" && snapshot && <Overview snapshot={snapshot} />}
+    {!loading && section === "rates" && snapshot && <Rates rules={snapshot.rules} />}
+    {!loading && section === "reports" && snapshot && <Reports snapshot={snapshot} />}
+    {!loading && section === "members" && <><Search value={search} setValue={setSearch} onSearch={() => void load("members")} /><Table title="Membres et parrains" columns={["Membre", "Rôle(s)", "Code", "Directs", "Indirects", "Portefeuille"]} rows={members.map((m) => [m.full_name ?? m.email ?? m.user_id.slice(0, 8), m.roles.join(", "), m.referral_code ?? "—", m.direct_referrals, m.indirect_referrals, formatFCFA(Number(m.wallet_balance))])} /></>}
+    {!loading && section === "network" && <><Search value={search} setValue={setSearch} onSearch={() => void load("network")} /><Table title="Explorateur de réseau" columns={["Parrain", "Filleul", "Code source", "Attribué le"]} rows={network.map((n) => [n.referrer_name, n.referred_name, n.source_code_id.slice(0, 8), date(n.attributed_at)])} empty="Aucune relation réseau disponible côté serveur." /></>}
+    {!loading && section === "commissions" && <Table title="Registre financier des commissions" columns={["Source", "Catégorie", "Niveau", "Assiette", "Taux", "Montant", "Statut", "Date"]} rows={ledger.map((l) => [l.source_type, l.category, l.referral_level === 1 ? "Direct" : "Indirect", formatFCFA(Number(l.base_amount)), `${l.rate_applied}%`, formatFCFA(Number(l.calculated_amount)), l.calculation_status, date(l.calculated_at)])} empty="Aucune commission enregistrée." />}
+    {!loading && section === "wallets" && <Table title="Portefeuilles de parrainage" columns={["Propriétaire", "Disponible", "Total crédité", "Inversé", "Récupération", "Actualisé"]} rows={wallets.map((w) => [w.full_name ?? w.user_id.slice(0, 8), formatFCFA(Number(w.available_balance)), formatFCFA(Number(w.lifetime_credited)), formatFCFA(Number(w.lifetime_reversed)), formatFCFA(Number(w.recovery_balance)), date(w.updated_at)])} empty="Aucun portefeuille créé côté serveur." />}
+    {!loading && (section === "batches" || section === "releases") && <Table title={section === "batches" ? "Lots mensuels" : "Libérations et échéances"} columns={["Ledger", "Éligible le", "Statut", "Libéré le", "Motif de retenue"]} rows={releases.map((r) => [r.ledger_id.slice(0, 8), date(r.eligible_at), r.status, date(r.released_at), r.hold_reason ?? "—"])} empty="Aucune échéance enregistrée côté serveur." />}
+    {!loading && section === "promotions" && <Promotions campaigns={campaigns} onChanged={() => void load("promotions")} />}
+    {!loading && section === "automations" && <Unavailable title="Automatisations" text="L’état des tâches Cron du moteur de parrainage n’est pas exposé par une source serveur dédiée. Aucun statut n’est simulé." />}
+    {!loading && section === "fraud" && <div className="ac-list">{anomalies.length === 0 && <Unavailable title="Antifraude et anomalies" text="Aucune anomalie ouverte dans la file serveur." />}{anomalies.map((a) => <article className="ac-card ac-card--pad" key={a.id}><div className="ac-flex ac-justify-between"><div><strong>{a.anomaly_type}</strong><p className="ac-text-sm">{JSON.stringify(a.details)} · {date(a.created_at)}</p></div><span className="ac-badge ac-badge--warning">{a.severity} · {a.status}</span></div><div className="ac-flex ac-gap-8 ac-mt-8"><button className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => void review(a, "under_review")}>Prendre en charge</button><button className="ac-btn ac-btn--primary ac-btn--sm" onClick={() => void review(a, "resolved")}>Résoudre</button><button className="ac-btn ac-btn--danger ac-btn--sm" onClick={() => void review(a, "rejected")}>Rejeter</button></div></article>)}</div>}
+    {!loading && section === "audit" && <Table title="Journal d’administration Parrainage" columns={["Action", "Type", "Cible", "Administrateur", "Date"]} rows={audit.map((a) => [a.action, a.entity_type, a.entity_id?.slice(0, 8) ?? "—", a.actor_id?.slice(0, 8) ?? "—", date(a.created_at)])} empty="Aucune intervention Parrainage journalisée." />}
+  </section>;
 }
+function Search({ value, setValue, onSearch }: { value: string; setValue: (value: string) => void; onSearch: () => void }) { return <div className="ac-card ac-card--pad ac-mb-8 ac-flex ac-gap-8"><input className="ac-input" value={value} onChange={(e) => setValue(e.target.value)} placeholder="Rechercher un nom, email ou code" /><button className="ac-btn ac-btn--primary" onClick={onSearch}>Rechercher</button></div>; }
+function Table({ title, columns, rows, empty = "Aucune donnée disponible." }: { title: string; columns: string[]; rows: Array<unknown[]>; empty?: string }) { return <div className="ac-card ac-card--pad"><h3 className="ac-section-title">{title}</h3>{rows.length === 0 ? <p className="ac-text-sm">{empty}</p> : <div style={{ overflowX: "auto" }}><table className="ac-table"><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex}>{String(cell)}</td>)}</tr>)}</tbody></table></div>}</div>; }
+function Overview({ snapshot }: { snapshot: ReferralSnapshot }) { const cards: Array<[string, string]> = [["Membres avec code", String(snapshot.members)], ["Relations directes", String(snapshot.direct_relations)], ["Relations indirectes", String(snapshot.indirect_relations)], ["Commissions calculées", formatFCFA(Number(snapshot.calculated_amount))], ["Montants libérés", formatFCFA(Number(snapshot.released_amount))], ["Portefeuilles", formatFCFA(Number(snapshot.wallet_balance))], ["Échéances en attente", String(snapshot.pending_releases)], ["Anomalies ouvertes", String(snapshot.anomalies)]]; return <><div className="ac-stat-grid ac-mb-8">{cards.map(([label, value]) => <div className="ac-stat-card" key={label}><div className="ac-stat-card__value">{value}</div><div className="ac-stat-card__label">{label}</div></div>)}</div><Unavailable title="Évolutions et graphiques" text="Les agrégats temporels détaillés nécessitent une RPC de rapports dédiée ; aucun graphique fictif n’est affiché." /></>; }
+function Rates({ rules }: { rules: ReferralSnapshot["rules"] }) { return <Table title="Barèmes actifs — source de vérité Supabase" columns={["Catégorie", "Direct", "Indirect", "Assiette", "Financement"]} rows={rules.map((r) => [r.category, `${r.direct_rate}%`, `${r.indirect_rate}%`, r.calculation_basis, r.funding_source])} />; }
+function Reports({ snapshot }: { snapshot: ReferralSnapshot }) { return <Unavailable title="Rapports et statistiques" text={`Les indicateurs consolidés disponibles sont ${snapshot.ledger_entries} écriture(s), ${snapshot.network_relations} relation(s) et ${snapshot.anomalies} anomalie(s). Les séries journalières, hebdomadaires et mensuelles seront ajoutées avec une RPC d’agrégation serveur dédiée.`} />; }
+function Promotions({ campaigns, onChanged }: { campaigns: ReferralCampaign[]; onChanged: () => void }) { const [name, setName] = useState(""); const [code, setCode] = useState(""); const [busy, setBusy] = useState(false); async function create() { if (!name.trim() || !code.trim()) return; setBusy(true); try { await saveAdminReferralCampaign({ name: name.trim(), code: code.trim().toUpperCase(), status: "draft" }); setName(""); setCode(""); onChanged(); } finally { setBusy(false); } } async function action(fn: () => Promise<unknown>, message: string) { if (!window.confirm(message)) return; setBusy(true); try { await fn(); onChanged(); } finally { setBusy(false); } } return <><div className="ac-card ac-card--pad ac-mb-8"><h3 className="ac-section-title">Nouvelle campagne</h3><div className="ac-flex ac-gap-8 ac-flex-wrap"><input className="ac-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom de la campagne" /><input className="ac-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" /><button className="ac-btn ac-btn--primary" disabled={busy || !name.trim() || !code.trim()} onClick={() => void create()}>Créer en brouillon</button></div></div><div className="ac-card ac-card--pad"><h3 className="ac-section-title">Campagnes de parrainage existantes</h3>{campaigns.length === 0 ? <p className="ac-text-sm">Aucune campagne enregistrée.</p> : <div style={{ overflowX: "auto" }}><table className="ac-table"><thead><tr>{["Nom", "Code", "Statut", "Début", "Fin", "Actions"].map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{campaigns.map((campaign) => <tr key={campaign.id}><td>{campaign.name}</td><td>{campaign.code}</td><td>{campaign.status}</td><td>{date(campaign.starts_at)}</td><td>{date(campaign.closes_at)}</td><td><div className="ac-flex ac-gap-8">{campaign.status === "draft" && <button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busy} onClick={() => void action(() => activateAdminReferralCampaign(campaign.id), "Activer cette campagne via le serveur ?")}>Activer</button>}{campaign.status === "active" && <button className="ac-btn ac-btn--danger ac-btn--sm" disabled={busy} onClick={() => void action(() => closeAdminReferralCampaign(campaign.id), "Clôturer cette campagne via le serveur ?")}>Clôturer</button>}</div></td></tr>)}</tbody></table></div>}</div><Unavailable title="Période de grâce de 30 jours" text="Aucune RPC moderne de période de grâce n’est disponible. L’ancien système promotionnel n’est pas réactivé et aucune action fictive n’est proposée." /></>; }
+function Unavailable({ title, text }: { title: string; text: string }) { return <div className="ac-card ac-card--pad"><h3 className="ac-section-title">{title}</h3><p className="ac-text-sm">{text}</p></div>; }
