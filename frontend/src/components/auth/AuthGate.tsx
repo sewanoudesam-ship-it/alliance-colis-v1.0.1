@@ -196,7 +196,12 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
     setLoading(true);
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
-    if (error) setMessage({ type: "danger", text: friendlyAuthError(error) });
+    if (error) {
+      const noAccountMessage = isPartnersApp && /invalid login credentials|user not found|email not confirmed/i.test(error.message)
+        ? "Vous ne possédez pas encore de compte Alliance Colis. Veuillez créer votre compte depuis l'application Alliance Colis Client."
+        : friendlyAuthError(error);
+      setMessage({ type: "danger", text: noAccountMessage });
+    }
     else {
       const pendingCode = window.localStorage.getItem(PENDING_REFERRAL_CODE_KEY);
       if (pendingCode && data.session) await attachPendingReferralCode(pendingCode);

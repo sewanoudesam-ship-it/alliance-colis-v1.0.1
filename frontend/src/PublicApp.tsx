@@ -17,6 +17,7 @@ import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
 import { NATIVE_NOTIFICATION_REFRESH_EVENT } from "./services/mobileUpdatePushService";
 import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
+import PartnersLanding from "./components/public/PartnersLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
 import PublicShopPage from "./components/customer/PublicShopPage";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
@@ -78,7 +79,7 @@ export default function PublicApp() {
   const [cartCount, setCartCount] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [legalView, setLegalView] = useState<"terms" | "privacy" | null>(null);
-  const [kycTarget, setKycTarget] = useState<KycTarget | null>(initialNavigation.kycTarget ?? null);
+  const [kycTarget, setKycTarget] = useState<KycTarget | null>(appSurface === "pro" ? initialNavigation.kycTarget ?? null : null);
   const [kycReturnWorkspace, setKycReturnWorkspace] = useState<"customer" | "professional">(initialNavigation.workspace);
   const [kycOverview, setKycOverview] = useState<KycOverview | null>(null);
   const lockedKycTarget: KycTarget | null = kycOverview?.seller?.submitted_at
@@ -111,7 +112,7 @@ export default function PublicApp() {
     setMarketSearch(next.marketSearch);
     setMarketShopId(next.marketShopId);
     setSection(next.section);
-    setKycTarget(next.section === "kyc" ? next.kycTarget ?? null : null);
+    setKycTarget(appSurface === "pro" && next.section === "kyc" ? next.kycTarget ?? null : null);
   }), [appSurface]);
 
   useEffect(() => {
@@ -242,7 +243,7 @@ export default function PublicApp() {
   }
 
   function openKyc(target: KycTarget) {
-    if (!user) return;
+    if (!user || appSurface !== "pro") return;
     if (!user.email_confirmed_at) {
       window.alert("Confirmez votre adresse email avant de commencer le parcours partenaire.");
       return;
@@ -266,6 +267,10 @@ export default function PublicApp() {
 
   function handleBecomeSeller() { openKyc("seller"); }
   function handleBecomeCourier() { openKyc("courier"); }
+  async function handleLogout() {
+    await logout();
+    setShowAuth(false);
+  }
 
   // Le lien Supabase de récupération doit toujours rester dans AuthGate,
   // même si Supabase a déjà restauré une session de récupération.
@@ -279,10 +284,10 @@ export default function PublicApp() {
 
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
   // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
-  if (referralCode.trim()) return <AuthGate initialReferralCode={referralCode} />;
+  if (referralCode.trim() && appSurface !== "pro") return <AuthGate initialReferralCode={referralCode} />;
 
   if (appSurface === "pro" && initializing) return <DeferredScreen label="Vérification de votre session Partners…" />;
-  if (appSurface === "pro" && !user) return <AuthGate />;
+  if (appSurface === "pro" && !user) return showAuth ? <AuthGate /> : <PartnersLanding onLogin={() => setShowAuth(true)} />;
 
   // Le catalogue public ne dépend pas de la session. Le rendre pendant la
   // restauration évite de laisser l’écran vide sans exposer de données privées.
@@ -343,7 +348,7 @@ export default function PublicApp() {
         <HamburgerMenu
           profile={profile}
           onClose={() => setMenuOpen(false)}
-          onLogout={logout}
+          onLogout={() => { void handleLogout(); }}
           onBecomeSeller={handleBecomeSeller}
           onBecomeCourier={handleBecomeCourier}
           onOpenCustomerSpace={() => { navigateWithParams({ workspace: "customer", tab: "home", section: undefined, order_id: undefined }); setMenuOpen(false); }}
@@ -372,7 +377,7 @@ export default function PublicApp() {
               navigateWithParams({ workspace: "customer", tab: "tracking", order_id: returnedOrderId });
             }}
           />
-        ) : kycTarget ? (
+        ) : appSurface === "pro" && kycTarget ? (
           <Suspense fallback={<DeferredScreen label="Chargement de la vérification…" />}>
             <KycScreen
               userId={user.id}
@@ -383,9 +388,9 @@ export default function PublicApp() {
               }}
             />
           </Suspense>
-        ) : section === "kyc" && profile && !kycOverview ? (
+        ) : appSurface === "pro" && section === "kyc" && profile && !kycOverview ? (
           <DeferredScreen label="Vérification de votre dossier partenaire…" />
-        ) : section === "kyc" && profile ? (
+        ) : appSurface === "pro" && section === "kyc" && profile ? (
           <section className="ac-card ac-card--pad ac-professional-entry" aria-labelledby="professional-kyc-choice-title">
             <span className="ac-eyebrow">Alliance Colis Partners</span>
             <h1 id="professional-kyc-choice-title" className="ac-section-title">Choisissez votre activité professionnelle</h1>
