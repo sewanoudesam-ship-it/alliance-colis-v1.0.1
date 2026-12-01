@@ -408,8 +408,13 @@ export type CustomerOrderLookupResult =
   | { order?: never; error: "invalid_reference" | "not_found" | "ambiguous" | "unavailable" };
 
 export async function findCustomerOrderByReference(userId: string, reference: string): Promise<CustomerOrderLookupResult> {
-  const normalized = reference.trim().replace(/^#/, "").replace(/[\s-]/g, "").toLowerCase();
-  if (!/^(?:[0-9a-f]{8}|[0-9a-f]{32})$/.test(normalized)) return { error: "invalid_reference" };
+  const compact = reference.trim().toUpperCase().replace(/[\s]/g, "");
+  const publicReference = compact.replace(/^#/, "");
+  const isPublicReference = /^AC-[0-9A-Z]{5}$/.test(publicReference);
+  const normalized = isPublicReference
+    ? publicReference
+    : publicReference.replace(/^#/, "").replace(/[-]/g, "").toLowerCase();
+  if (!isPublicReference && !/^(?:[0-9a-f]{8}|[0-9a-f]{32})$/.test(normalized)) return { error: "invalid_reference" };
 
   const { data, error } = await supabase.rpc("find_my_order_ids_by_reference", { p_reference: normalized });
   if (error) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getCustomerOrder, listCustomerOrders } from "../../services/orderService";
 import { getPaymentForOrder } from "../../services/paymentService";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
+import { formatOrderReference } from "../../utils/format";
 import type { Order, Payment } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 
@@ -74,7 +75,7 @@ export default function PaymentReturn({ userId, cancelled, orderId, onDone }: Pr
         onRetry={onDone}
         continueLabel="Voir le suivi de ma commande"
       />
-      {order && <p className="ac-text-sm ac-text-center">Commande #{order.id.slice(0, 8).toUpperCase()} · <span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[order.status]}</span></p>}
+      {order && <p className="ac-text-sm ac-text-center">Commande {formatOrderReference(order)} · <span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[order.status]}</span></p>}
     </div>
   );
 }

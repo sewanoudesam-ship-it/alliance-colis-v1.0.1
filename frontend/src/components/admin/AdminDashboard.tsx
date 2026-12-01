@@ -6,7 +6,7 @@ import { listAdminUsers, listProfiles } from "../../services/profileService";
 import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
 import { assignDeliveryCourier, autoDispatchDelivery, listAdminCourierAssignmentOptions, listAllActiveDeliveries, listLogisticsQueue, type AdminCourierAssignmentOption } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
-import { formatFCFA, formatDateShort } from "../../utils/format";
+import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
 import WarehouseSettings from "./WarehouseSettings";
@@ -422,7 +422,7 @@ export default function AdminDashboard({ tab }: Props) {
             const fulfillments = order.order_item_fulfillment ?? [];
             return <div key={order.id} className="ac-card ac-card--pad">
               <button className="ac-flex ac-justify-between ac-items-center" style={{ width: "100%", border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => navigateWithParams({ tab: "orders", order_id: expanded ? undefined : order.id })}>
-                <span className="ac-row__title">Commande #{order.id.slice(0, 8).toUpperCase()}</span>
+                <span className="ac-row__title">Commande {formatOrderReference(order)}</span>
                 <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[order.status]} · {expanded ? "Masquer" : "Voir le détail"}</span>
               </button>
               <p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p>

@@ -3,7 +3,7 @@ import { getShopByOwner } from "../../services/shopService";
 import { listShopProducts, updateProductStatus, submitProductForReview, deleteProduct } from "../../services/productService";
 import { listShopOrders, listShopPreparations, listShopItemFulfillments, updateOrderItemFulfillment } from "../../services/orderService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
-import { formatFCFA, formatDateShort } from "../../utils/format";
+import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
 import Toast from "../shared/Toast";
@@ -351,7 +351,7 @@ export default function SellerDashboard({ userId }: Props) {
             const itemRows = itemFulfillments.filter((item) => item.order_id === o.id && item.shop_id === shop.id);
             return <div key={o.id} className="ac-card ac-card--pad ac-seller-order-card">
               <div className="ac-seller-order-card__head">
-                <div><span className="ac-row__title">Commande #{o.id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · {orderItems.length} article(s)</span></div>
+                <div><span className="ac-row__title">Commande {formatOrderReference(o)}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · {orderItems.length} article(s)</span></div>
                 <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[o.status]}</span>
               </div>
               <div className="ac-list">

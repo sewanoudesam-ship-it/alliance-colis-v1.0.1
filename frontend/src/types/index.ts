@@ -211,6 +211,7 @@ export type OrderStatus =
 
 export type Order = {
   id: string;
+  public_reference?: string | null;
   customer_id: string;
   status: OrderStatus;
   subtotal: number;
