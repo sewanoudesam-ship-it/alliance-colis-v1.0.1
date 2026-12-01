@@ -19,7 +19,6 @@ import { NATIVE_NOTIFICATION_REFRESH_EVENT } from "./services/mobileUpdatePushSe
 import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
 import PublicShopPage from "./components/customer/PublicShopPage";
-import useReferralCampaignWindow from "./hooks/useReferralCampaignWindow";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { KycTarget, TabType } from "./types";
@@ -58,14 +57,6 @@ function readPublicNavigation() {
   };
 }
 
-function formatReferralWindowTime(value: string) {
-  return new Intl.DateTimeFormat("fr-FR", {
-    timeZone: "Africa/Abidjan",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
-
 export default function PublicApp() {
   const configuredSurface = import.meta.env.VITE_APP_SURFACE;
   const appSurface: "all" | "client" | "pro" = configuredSurface === "client" || configuredSurface === "pro" ? configuredSurface : "all";
@@ -73,10 +64,7 @@ export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, errorKind: profileErrorKind, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
-  // Un compte client peut être filleul, mais ne participe jamais au programme.
-  // L'accès partenaire exige un rôle vendeur/coursier effectivement actif.
-  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "seller" || role === "courier"));
-  const { campaignWindow: referralCampaignWindow, resolved: referralWindowResolved } = useReferralCampaignWindow(userId, referralEligible);
+  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "customer" || role === "seller" || role === "courier"));
 
   const initialNavigation = readPublicNavigation();
   const [tab, setTab] = useState<TabType>(initialNavigation.tab);
@@ -242,10 +230,8 @@ export default function PublicApp() {
   }
 
   useEffect(() => {
-    if (!referralWindowResolved || section !== "referral" || !profile) return;
-    if (referralEligible && referralCampaignWindow) return;
-    navigateWithParams({ workspace: "customer", section: undefined }, "replace");
-  }, [profile, referralCampaignWindow, referralEligible, referralWindowResolved, section]);
+    if (section === "referral" && profile && !referralEligible) navigateWithParams({ workspace: "customer", section: undefined }, "replace");
+  }, [profile, referralEligible, section]);
 
   function clearPaymentReturnParams() {
     navigateWithParams({ payment_return: undefined, payment_cancelled: undefined, order_id: undefined }, "replace");
@@ -365,22 +351,18 @@ export default function PublicApp() {
           onOpenPrivacy={() => { setMenuOpen(false); setLegalView("privacy"); }}
           onOpenSupport={() => { setMenuOpen(false); navigateWithParams({ workspace: "customer", tab: "home", section: "support", order_id: undefined }); setSection("support"); }}
           onOpenReferral={openReferral}
-          referralAvailable={Boolean(referralCampaignWindow)}
+          referralAvailable={referralEligible}
           appSurface={appSurface}
         />
       )}
 
       <main className="ac-main">
-        {referralCampaignWindow && profile && referralEligible && workspace === "customer" && section !== "referral" && !isPaymentReturn && !isPaymentCancelled && profile.roles.some((role) => role === "seller" || role === "courier") && (
+        {profile && referralEligible && workspace === "customer" && section !== "referral" && !isPaymentReturn && !isPaymentCancelled && (
           <section className="ac-card ac-card--pad ac-mb-8" aria-label="Programme de parrainage">
-            <p className="ac-eyebrow">{referralCampaignWindow.is_open ? "Programme de parrainage actif" : "Programme de parrainage programmé"}</p>
-            <h2 className="ac-section-title">{referralCampaignWindow.campaign_name}</h2>
-            <p className="ac-text-sm">{referralCampaignWindow.is_open
-              ? `Le programme est ouvert jusqu’au ${formatReferralWindowTime(referralCampaignWindow.closes_at)}.`
-              : `Ouverture le ${formatReferralWindowTime(referralCampaignWindow.starts_at)} · fin le ${formatReferralWindowTime(referralCampaignWindow.closes_at)}.`}</p>
-            <button className="ac-btn ac-btn--primary ac-mt-8" type="button" onClick={openReferral}>
-              {referralCampaignWindow.is_open ? "Accéder au parrainage" : "Voir le programme"}
-            </button>
+            <p className="ac-eyebrow">Réseau permanent</p>
+            <h2 className="ac-section-title">Parrainer dans la durée</h2>
+            <p className="ac-text-sm">Votre code personnel et vos rattachements sont gérés par le backend permanent Alliance Colis.</p>
+            <button className="ac-btn ac-btn--primary ac-mt-8" type="button" onClick={openReferral}>Accéder au parrainage</button>
           </section>
         )}
         {isPaymentReturn || isPaymentCancelled ? (
@@ -419,10 +401,8 @@ export default function PublicApp() {
           </section>
         ) : section === "support" ? (
           <CustomerSupport />
-        ) : section === "referral" && profile && referralEligible && !referralWindowResolved ? (
-          <DeferredScreen label="Vérification de la programmation du parrainage…" />
-        ) : section === "referral" && profile && referralEligible && referralCampaignWindow ? (
-          <ReferralPanel initialCode={referralCode} programWindow={referralCampaignWindow} canRegisterCode={profile.roles.includes("customer")} />
+        ) : section === "referral" && profile && referralEligible ? (
+          <ReferralPanel userId={user.id} initialCode={referralCode} canAttachCode={profile.roles.includes("customer")} />
         ) : profile && appSurface === "pro" && !["seller", "courier", "seller_pending", "courier_pending"].includes(getPrimaryRole(profile)) ? (
           <section className="ac-card ac-card--pad ac-professional-entry" aria-labelledby="professional-entry-title">
             <span className="ac-eyebrow">Alliance Colis Professionnelle</span>
