@@ -3,6 +3,7 @@ import {
   attachPermanentReferralCode,
   getMyPermanentReferralChain,
   getOrCreatePermanentReferralCode,
+  updatePermanentReferralCode,
   type PermanentReferralChain,
 } from "../../services/referralService";
 
@@ -13,6 +14,7 @@ type Props = {
 
 export default function ReferralPanel({ initialCode = "", canRegisterCode }: Props) {
   const [referralCode, setReferralCode] = useState("");
+  const [digits, setDigits] = useState("");
   const [chain, setChain] = useState<PermanentReferralChain | null>(null);
   const [codeInput, setCodeInput] = useState(initialCode);
   const [loading, setLoading] = useState(true);
@@ -28,6 +30,7 @@ export default function ReferralPanel({ initialCode = "", canRegisterCode }: Pro
         getMyPermanentReferralChain(),
       ]);
       setReferralCode(code);
+      setDigits(code.match(/(\d{4})$/)?.[1] ?? "");
       setChain(currentChain);
     } catch (error) {
       setNotice({ type: "danger", text: error instanceof Error ? error.message : "Impossible de charger le réseau de parrainage." });
@@ -71,6 +74,21 @@ export default function ReferralPanel({ initialCode = "", canRegisterCode }: Pro
     }
   }
 
+  async function updateCode() {
+    if (!/^\d{4}$/.test(digits)) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const code = await updatePermanentReferralCode(digits);
+      setReferralCode(code);
+      setNotice({ type: "success", text: "Les quatre chiffres de votre code ont été modifiés." });
+    } catch (error) {
+      setNotice({ type: "danger", text: error instanceof Error ? error.message : "Impossible de modifier votre code." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section aria-labelledby="referral-title">
       <div className="ac-flex ac-justify-between ac-items-center ac-mb-16" style={{ gap: 12, flexWrap: "wrap" }}>
@@ -91,6 +109,24 @@ export default function ReferralPanel({ initialCode = "", canRegisterCode }: Pro
               <strong style={{ fontSize: 28, letterSpacing: 2 }}>{referralCode || "—"}</strong>
               <button className="ac-btn ac-btn--primary" type="button" onClick={() => void shareCode()} disabled={!referralCode}>Partager mon code</button>
             </div>
+            <div className="ac-flex ac-gap-8 ac-items-center ac-mt-8" style={{ flexWrap: "wrap" }}>
+              <label className="ac-field" style={{ maxWidth: 220 }}>
+                <span className="ac-label">Modifier les 4 chiffres</span>
+                <input
+                  className="ac-input"
+                  inputMode="numeric"
+                  pattern="[0-9]{4}"
+                  maxLength={4}
+                  value={digits}
+                  onChange={(event) => setDigits(event.target.value.replace(/\D/g, "").slice(0, 4))}
+                  aria-label="Les quatre chiffres du code de parrainage"
+                />
+              </label>
+              <button className="ac-btn ac-btn--outline" type="button" onClick={() => void updateCode()} disabled={busy || !/^\d{4}$/.test(digits)}>
+                Enregistrer les chiffres
+              </button>
+            </div>
+            <p className="ac-text-sm ac-mt-8">Le prénom affiché dans le code est fixé par le serveur et ne peut pas être modifié ici.</p>
             <p className="ac-text-sm ac-mt-8">Le code est rattaché au réseau permanent; aucune promotion legacy n’est requise pour le partager.</p>
           </div>
 

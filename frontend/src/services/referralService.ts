@@ -28,6 +28,15 @@ export async function getOrCreatePermanentReferralCode(): Promise<string> {
   return data;
 }
 
+export async function updatePermanentReferralCode(digits: string): Promise<string> {
+  const normalized = digits.replace(/\D/g, "").slice(0, 4);
+  if (!/^\d{4}$/.test(normalized)) throw new Error("Le code doit se terminer par exactement quatre chiffres.");
+  const { data, error } = await supabase.rpc("update_referral_code", { p_digits: normalized });
+  if (error) throw new Error(message(error, "Impossible de modifier les quatre chiffres du code."));
+  if (typeof data !== "string" || !data.trim()) throw new Error("referral_code_update_failed");
+  return data;
+}
+
 export async function attachPermanentReferralCode(code: string): Promise<string> {
   const { data, error } = await supabase.rpc("attach_referral_code", { p_code: code.trim() });
   if (error) throw new Error(message(error, "Code de parrainage invalide ou déjà utilisé."));
