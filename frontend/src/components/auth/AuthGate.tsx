@@ -7,7 +7,7 @@ import LegalPage from "../legal/LegalPage";
 import Footer from "../layout/Footer";
 import logo from "../../assets/logo.webp";
 import type { AuthError } from "@supabase/supabase-js";
-import { getPublicReferralCampaignWindow, registerReferralByCode, type ReferralCampaignWindow } from "../../services/referralService";
+import { registerReferralByCode } from "../../services/referralService";
 
 /**
  * Convertit une erreur Supabase Auth en message lisible. Filet de sécurité
@@ -86,7 +86,6 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const [phone, setPhone] = useState("");
   const [country, setCountry] = useState("CI");
   const [signupReferralCode, setSignupReferralCode] = useState(initialReferralCode.trim().toUpperCase());
-  const [referralCampaignWindow, setReferralCampaignWindow] = useState<ReferralCampaignWindow | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const [newPassword, setNewPassword] = useState("");
@@ -94,31 +93,6 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showResetConfirmation, setShowResetConfirmation] = useState(false);
   const [recoveryState, setRecoveryState] = useState<RecoveryState>(() => isResetRoute ? "checking" : "idle");
-
-  useEffect(() => {
-    if (isResetRoute) return;
-    let disposed = false;
-    void getPublicReferralCampaignWindow()
-      .then((window) => {
-        if (disposed) return;
-        setReferralCampaignWindow(window);
-      })
-      .catch((error) => {
-        if (disposed) return;
-        console.error("getPublicReferralCampaignWindow:", error);
-        setReferralCampaignWindow(null);
-      });
-    return () => { disposed = true; };
-  }, [isResetRoute]);
-
-  useEffect(() => {
-    if (!referralCampaignWindow) return;
-    const closesAt = Date.parse(referralCampaignWindow.closes_at);
-    const serverNow = Date.parse(referralCampaignWindow.server_now);
-    if (!Number.isFinite(closesAt) || !Number.isFinite(serverNow)) return;
-    const timer = window.setTimeout(() => setReferralCampaignWindow(null), Math.max(0, closesAt - serverNow) + 100);
-    return () => window.clearTimeout(timer);
-  }, [referralCampaignWindow]);
 
   async function attachPendingReferralCode(code: string) {
     const normalized = code.trim();
@@ -128,7 +102,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
       window.localStorage.removeItem(PENDING_REFERRAL_CODE_KEY);
     } catch (error) {
       const detail = error instanceof Error ? error.message : "";
-      if (/campaign_not_active|referral_code_invalid|already_attached|self_referral/i.test(detail)) {
+      if (/campaign_not_active|referral_code_invalid|already_attached|referral_already_attributed|self_referral/i.test(detail)) {
         window.localStorage.removeItem(PENDING_REFERRAL_CODE_KEY);
       }
       console.warn("registerReferralByCode:", error);
@@ -255,14 +229,14 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
     setLoading(true);
     const selected = COUNTRIES.find((c) => c.code === country);
     const fullPhone = `${selected?.prefix ?? ""}${phone}`;
-    const referralCode = (referralCampaignWindow?.is_open || initialReferralCode.trim()) ? signupReferralCode.trim().toUpperCase() : "";
+    const referralCode = signupReferralCode.trim().toUpperCase();
     if (initialReferralCode.trim() && !referralCode) {
       setLoading(false);
       setMessage({ type: "danger", text: "Le code de parrainage est obligatoire pour ce lien." });
       return;
     }
 
-    const { data, error } = await supabase.auth.signUp({
+    const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -283,12 +257,8 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
       return;
     }
 
-    if (referralCode) {
-      window.localStorage.setItem(PENDING_REFERRAL_CODE_KEY, referralCode);
-      if (data.session) await attachPendingReferralCode(referralCode);
-    }
     setLoading(false);
-    setMessage({ type: "success", text: referralCode ? "Compte créé. Votre code de parrainage sera activé après la confirmation et la connexion." : "Compte créé avec succès. Vous pouvez vous connecter." });
+    setMessage({ type: "success", text: referralCode ? "Compte créé. Le serveur a vérifié votre code selon le réseau permanent; un code invalide ne crée aucun rattachement." : "Compte créé avec succès. Vous pouvez vous connecter." });
     setView("login");
   }
 
@@ -392,7 +362,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
                       <input className="ac-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="XX XX XX XX" />
                     </div>
                   </div>
-                  {Boolean(initialReferralCode.trim()) || referralCampaignWindow?.is_open ? (
+                  {(
                     <div className="ac-field">
                       <label className="ac-label">Code de parrainage{initialReferralCode.trim() ? " (obligatoire)" : " (facultatif)"}</label>
                       <input
@@ -403,9 +373,9 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
                         autoComplete="off"
                         maxLength={64}
                       />
-                      <span className="ac-help-text">Le code sera validé par le serveur selon le réseau permanent ou la campagne promotionnelle concernée.</span>
+                      <span className="ac-help-text">Le code sera validé par le serveur selon les règles du réseau permanent.</span>
                     </div>
-                  ) : null}
+                  )}
                 </>
               )}
 
