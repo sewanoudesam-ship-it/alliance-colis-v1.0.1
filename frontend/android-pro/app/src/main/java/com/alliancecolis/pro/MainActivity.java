@@ -32,9 +32,8 @@ public class MainActivity extends BridgeActivity {
     private void requestPartnersForegroundPermissions() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
         java.util.ArrayList<String> permissions = new java.util.ArrayList<>();
-        // Une permission COARSE seule ne suffit pas pour le suivi professionnel.
-        // Android doit pouvoir afficher le choix « localisation précise » comme
-        // dans le parcours système Google/Android attendu par Partners.
+        // Demander FINE et COARSE ensemble permet à Android d'afficher le choix
+        // de localisation précise dans le parcours système de Partners.
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
             permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION);
@@ -85,7 +84,7 @@ public class MainActivity extends BridgeActivity {
                 }
             });
     }
-}
+
     private void requestBackgroundLocationIfSupported() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
