@@ -462,7 +462,7 @@ jobs:
             local expected="$2"
             local url="https://alliance-colis-mobile-downloads.pages.dev/${filename}"
             local output="$RUNNER_TEMP/${filename}"
-            for attempt in $(seq 1 30); do
+            for attempt in $(seq 1 90); do
               if curl --fail --silent --show-error --location "${url}?ci=${RUN_ID}-${attempt}" -o "$output"; then
                 local actual
                 actual="$(sha256sum "$output" | awk '{print $1}')"
@@ -583,9 +583,9 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          url="https://alliance-colis-v1-0-1.pages.dev/mobile/latest.json?ci=${GITHUB_RUN_ID}"
+          url="https://alliancecolis.com/mobile/latest.json?ci=${GITHUB_RUN_ID}"
           manifest="$RUNNER_TEMP/latest-live.json"
-          for attempt in $(seq 1 30); do
+          for attempt in $(seq 1 90); do
             if curl --fail --silent --show-error --location "$url" -o "$manifest"; then
               if python3 - "$manifest" "$RUN_NUMBER" "$SOURCE_SHA" <<'PY'
           import json, sys
