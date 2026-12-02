@@ -20,6 +20,7 @@ export default function ReferralPanel({ initialCode = "", canRegisterCode }: Pro
   const [codeInput, setCodeInput] = useState(initialCode);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [shareOptionsOpen, setShareOptionsOpen] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "danger"; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -49,14 +50,20 @@ export default function ReferralPanel({ initialCode = "", canRegisterCode }: Pro
     if (!referralCode) return;
     const url = `${CANONICAL_APP_ORIGIN}/?ref=${encodeURIComponent(referralCode)}`;
     try {
-      if (navigator.share) await navigator.share({ title: "Alliance Colis", text: `Rejoignez-moi sur Alliance Colis avec le code ${referralCode}.`, url });
-      else {
-        await navigator.clipboard.writeText(url);
-        setNotice({ type: "success", text: "Lien de parrainage copié." });
+      if (navigator.share) {
+        await navigator.share({ title: "Alliance Colis", text: `Rejoignez-moi sur Alliance Colis avec le code ${referralCode}.`, url });
+        return;
       }
+      setShareOptionsOpen(true);
     } catch {
       setNotice({ type: "success", text: "Votre code est prêt à être partagé." });
     }
+  }
+
+  async function copyShareLink() {
+    const url = `${CANONICAL_APP_ORIGIN}/?ref=${encodeURIComponent(referralCode)}`;
+    await navigator.clipboard.writeText(url);
+    setNotice({ type: "success", text: "Lien de parrainage copié." });
   }
 
   async function attachCode() {
@@ -110,6 +117,18 @@ export default function ReferralPanel({ initialCode = "", canRegisterCode }: Pro
               <strong style={{ fontSize: 28, letterSpacing: 2 }}>{referralCode || "—"}</strong>
               <button className="ac-btn ac-btn--primary" type="button" onClick={() => void shareCode()} disabled={!referralCode}>Partager mon code</button>
             </div>
+            {shareOptionsOpen && (
+              <div className="ac-card ac-card--pad ac-mt-8" role="dialog" aria-label="Choisir une application de partage">
+                <p className="ac-label">Choisir une application</p>
+                <div className="ac-flex ac-gap-8 ac-flex-wrap">
+                  <a className="ac-btn ac-btn--primary" href={`https://wa.me/?text=${encodeURIComponent(`Rejoignez-moi sur Alliance Colis avec le code ${referralCode} : ${CANONICAL_APP_ORIGIN}/?ref=${encodeURIComponent(referralCode)}`)}`} target="_blank" rel="noreferrer">WhatsApp</a>
+                  <a className="ac-btn ac-btn--primary" href={`fb-messenger://share/?link=${encodeURIComponent(`${CANONICAL_APP_ORIGIN}/?ref=${encodeURIComponent(referralCode)}`)}`}>Messenger</a>
+                  <a className="ac-btn ac-btn--outline" href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(`${CANONICAL_APP_ORIGIN}/?ref=${encodeURIComponent(referralCode)}`)}`} target="_blank" rel="noreferrer">Facebook</a>
+                  <button className="ac-btn ac-btn--outline" type="button" onClick={() => void copyShareLink()}>Copier le lien</button>
+                  <button className="ac-btn ac-btn--outline" type="button" onClick={() => setShareOptionsOpen(false)}>Fermer</button>
+                </div>
+              </div>
+            )}
             <div className="ac-flex ac-gap-8 ac-items-center ac-mt-8" style={{ flexWrap: "wrap" }}>
               <label className="ac-field" style={{ maxWidth: 220 }}>
                 <span className="ac-label">Modifier les 4 chiffres</span>

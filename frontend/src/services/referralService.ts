@@ -43,6 +43,20 @@ export async function attachPermanentReferralCode(code: string): Promise<string>
   return data as string;
 }
 
+export type ReferralProgramStatus = {
+  is_active: boolean;
+  campaign_id: string | null;
+  starts_at: string | null;
+  closes_at: string | null;
+};
+
+export async function getReferralProgramStatus(): Promise<ReferralProgramStatus> {
+  const { data, error } = await supabase.rpc("get_referral_program_status");
+  if (error) throw new Error(message(error, "Impossible de vérifier le programme de parrainage."));
+  const row = (Array.isArray(data) ? data[0] : data) as ReferralProgramStatus | null;
+  return row ?? { is_active: false, campaign_id: null, starts_at: null, closes_at: null };
+}
+
 /** Compatibilité de nom pour les parcours d’auth existants, sans fallback legacy. */
 export async function registerReferralByCode(code: string): Promise<string> {
   return attachPermanentReferralCode(code);

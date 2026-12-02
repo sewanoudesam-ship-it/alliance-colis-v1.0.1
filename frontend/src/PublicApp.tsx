@@ -19,6 +19,7 @@ import { NATIVE_NOTIFICATION_REFRESH_EVENT } from "./services/mobileUpdatePushSe
 import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
 import PartnersLanding from "./components/public/PartnersLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
+import { getReferralProgramStatus } from "./services/referralService";
 import PublicShopPage from "./components/customer/PublicShopPage";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
@@ -65,9 +66,11 @@ export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, errorKind: profileErrorKind, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
+  const [referralProgramActive, setReferralProgramActive] = useState(false);
+  const [referralProgramLoading, setReferralProgramLoading] = useState(true);
   // Un compte client peut être filleul, mais ne participe jamais au programme.
   // L'accès partenaire exige un rôle vendeur/coursier effectivement actif.
-  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "seller" || role === "courier"));
+  const referralEligible = Boolean(referralProgramActive && profile?.is_active && profile.roles.some((role) => role === "seller" || role === "courier"));
 
   const initialNavigation = readPublicNavigation();
   const [tab, setTab] = useState<TabType>(initialNavigation.tab);
@@ -90,6 +93,21 @@ export default function PublicApp() {
   const [showAuth, setShowAuth] = useState(false);
   const [section, setSection] = useState<string | undefined>(initialNavigation.section);
   const [referralCode] = useState(() => new URLSearchParams(window.location.search).get("ref") ?? "");
+
+  useEffect(() => {
+    let disposed = false;
+    void getReferralProgramStatus()
+      .then((status) => {
+        if (!disposed) setReferralProgramActive(status.is_active);
+      })
+      .catch(() => {
+        if (!disposed) setReferralProgramActive(false);
+      })
+      .finally(() => {
+        if (!disposed) setReferralProgramLoading(false);
+      });
+    return () => { disposed = true; };
+  }, []);
 
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
@@ -284,7 +302,8 @@ export default function PublicApp() {
 
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
   // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
-  if (referralCode.trim() && appSurface !== "pro") return <AuthGate initialReferralCode={referralCode} />;
+  if (referralCode.trim() && appSurface !== "pro" && referralProgramLoading) return <DeferredScreen label="Vérification du programme de parrainage…" />;
+  if (referralCode.trim() && referralProgramActive && appSurface !== "pro") return <AuthGate initialReferralCode={referralCode} />;
 
   if (appSurface === "pro" && initializing) return <DeferredScreen label="Vérification de votre session Partners…" />;
   if (appSurface === "pro" && !user) return showAuth ? <AuthGate /> : <PartnersLanding onLogin={() => setShowAuth(true)} />;
