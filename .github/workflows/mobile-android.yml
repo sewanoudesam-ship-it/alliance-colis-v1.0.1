@@ -583,7 +583,7 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          url="https://alliancecolis.com/mobile/latest.json?ci=${GITHUB_RUN_ID}"
+          url="https://alliancecolis.com/mobile/latest.json"
           manifest="$RUNNER_TEMP/latest-live.json"
           for attempt in $(seq 1 90); do
             if curl --fail --silent --show-error --location "$url" -o "$manifest"; then
