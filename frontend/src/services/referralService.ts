@@ -75,7 +75,7 @@ export type ReferralCampaign = {
   updated_at: string;
 };
 export async function listAdminReferralCampaigns(): Promise<ReferralCampaign[]> {
-  const { data, error } = await supabase.from("referral_campaigns").select("id,code,name,status,bonus_rate,max_direct_referrals,starts_at,closes_at,created_at,updated_at").order("created_at", { ascending: false }).limit(100);
+  const { data, error } = await supabase.rpc("admin_list_referral_campaigns");
   if (error) throw new Error(message(error, "Impossible de charger les campagnes."));
   return (data ?? []) as ReferralCampaign[];
 }

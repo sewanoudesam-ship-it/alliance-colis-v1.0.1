@@ -6,6 +6,7 @@ import {
   updatePermanentReferralCode,
   type PermanentReferralChain,
 } from "../../services/referralService";
+import { CANONICAL_APP_ORIGIN } from "../../services/webPushService";
 
 type Props = {
   initialCode?: string;
@@ -46,7 +47,7 @@ export default function ReferralPanel({ initialCode = "", canRegisterCode }: Pro
 
   async function shareCode() {
     if (!referralCode) return;
-    const url = `${window.location.origin}${window.location.pathname}?ref=${encodeURIComponent(referralCode)}`;
+    const url = `${CANONICAL_APP_ORIGIN}/?ref=${encodeURIComponent(referralCode)}`;
     try {
       if (navigator.share) await navigator.share({ title: "Alliance Colis", text: `Rejoignez-moi sur Alliance Colis avec le code ${referralCode}.`, url });
       else {
