@@ -95,6 +95,15 @@ export default function PublicApp() {
   const [referralCode] = useState(() => new URLSearchParams(window.location.search).get("ref") ?? "");
 
   useEffect(() => {
+    if (appSurface !== "pro" || !profile?.roles.includes("courier") || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      () => undefined,
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
+    );
+  }, [appSurface, profile?.roles]);
+
+  useEffect(() => {
     let disposed = false;
     void getReferralProgramStatus()
       .then((status) => {
