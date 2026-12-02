@@ -462,7 +462,7 @@ jobs:
             local expected="$2"
             local url="https://alliance-colis-mobile-downloads.pages.dev/${filename}"
             local output="$RUNNER_TEMP/${filename}"
-            for attempt in $(seq 1 90); do
+            for attempt in $(seq 1 30); do
               if curl --fail --silent --show-error --location "${url}?ci=${RUN_ID}-${attempt}" -o "$output"; then
                 local actual
                 actual="$(sha256sum "$output" | awk '{print $1}')"
