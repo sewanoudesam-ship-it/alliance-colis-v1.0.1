@@ -53,6 +53,7 @@ public final class LocationForegroundService extends Service implements Location
     private volatile boolean isAvailable;
     private volatile String deliveryId;
     private volatile long lastHeartbeatAt;
+    private volatile boolean locationUpdatesStarted;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -71,7 +72,9 @@ public final class LocationForegroundService extends Service implements Location
         deliveryId = prefs.getString(EXTRA_DELIVERY_ID, null);
         createChannel();
         startForeground(NOTIFICATION_ID, buildNotification());
-        if (!ACTION_UPDATE.equals(action)) beginLocationUpdates();
+        // UPDATE peut démarrer un service qui avait été arrêté par Android.
+        // Il doit donc aussi enregistrer les écouteurs GPS.
+        beginLocationUpdates();
         return START_STICKY;
     }
 
@@ -91,6 +94,7 @@ public final class LocationForegroundService extends Service implements Location
     }
 
     private void beginLocationUpdates() {
+        if (locationUpdatesStarted) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
             && ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             Log.w(TAG, "Location permission is not granted; foreground tracking cannot start.");
@@ -112,6 +116,7 @@ public final class LocationForegroundService extends Service implements Location
         } catch (SecurityException | IllegalArgumentException error) {
             Log.w(TAG, "Could not register location provider", error);
         }
+        locationUpdatesStarted = requested;
         if (!requested) Log.w(TAG, "No enabled location provider; waiting for GPS/network to become available.");
     }
 
@@ -225,6 +230,7 @@ public final class LocationForegroundService extends Service implements Location
     }
 
     private void removeLocationUpdates() {
+        locationUpdatesStarted = false;
         if (locationManager == null) return;
         try { locationManager.removeUpdates(this); } catch (SecurityException ignored) { }
     }
@@ -248,7 +254,7 @@ public final class LocationForegroundService extends Service implements Location
         if (manager != null) manager.createNotificationChannel(channel);
     }
 
-    @Override public void onProviderEnabled(String provider) { }
+    @Override public void onProviderEnabled(String provider) { beginLocationUpdates(); }
     @Override public void onProviderDisabled(String provider) { }
     @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
 

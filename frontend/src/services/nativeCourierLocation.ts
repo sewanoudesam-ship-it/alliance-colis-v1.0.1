@@ -17,6 +17,8 @@ interface NativeCourierLocationPlugin {
   update(options: {
     isAvailable?: boolean;
     deliveryId?: string | null;
+    accessToken?: string;
+    refreshToken?: string;
   }): Promise<void>;
   getSessionTokens(): Promise<NativeSessionTokens>;
   stop(): Promise<void>;
@@ -50,7 +52,13 @@ export async function startNativeCourierLocation(isAvailable: boolean, deliveryI
 
 export async function updateNativeCourierLocation(isAvailable: boolean, deliveryId: string | null): Promise<void> {
   if (!isNativeAndroid()) return;
-  await NativeLocation.update({ isAvailable, deliveryId });
+  const { data } = await supabase.auth.getSession();
+  await NativeLocation.update({
+    isAvailable,
+    deliveryId,
+    accessToken: data.session?.access_token,
+    refreshToken: data.session?.refresh_token,
+  });
 }
 
 export async function restoreNativeCourierSession(): Promise<void> {
