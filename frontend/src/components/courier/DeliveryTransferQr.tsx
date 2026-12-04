@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { DeliveryTransferQr as TransferQrPayload } from "../../types";
 import { confirmTransferHandover, confirmTransferReceipt, getCourierTransferQr } from "../../services/deliveryService";
@@ -18,6 +18,25 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
   const [error, setError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
+
+  const submit = useCallback(async (raw: string) => {
+    let token = raw.trim();
+    try {
+      const parsed = JSON.parse(token) as { token?: string };
+      token = parsed.token?.trim() ?? token;
+    } catch { /* QR brut accepté */ }
+    if (!token) { setError("QR de transfert vide."); return; }
+    setBusy(true); setError(null); setNotice(null);
+    const result = await confirmTransferReceipt(transferId, token);
+    if (!result.success) {
+      setError(result.error?.includes("invalid_transfer_qr") ? "Ce QR est invalide ou déjà utilisé." : "La remise n’a pas pu être confirmée.");
+      setBusy(false);
+      return;
+    }
+    setNotice("Réception du colis confirmée. Vous pouvez poursuivre la livraison.");
+    setBusy(false);
+    await onChanged?.();
+  }, [onChanged, transferId]);
 
   useEffect(() => {
     if (mode !== "outgoing") return undefined;
@@ -50,26 +69,7 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
       if (active) { setScanning(false); setError("La caméra n’est pas disponible. Réessayez ou contactez l’administration."); }
     });
     return () => { active = false; controlsRef.current?.stop(); controlsRef.current = null; };
-  }, [scanning, busy]);
-
-  async function submit(raw: string) {
-    let token = raw.trim();
-    try {
-      const parsed = JSON.parse(token) as { token?: string };
-      token = parsed.token?.trim() ?? token;
-    } catch { /* QR brut accepté */ }
-    if (!token) { setError("QR de transfert vide."); return; }
-    setBusy(true); setError(null); setNotice(null);
-    const result = await confirmTransferReceipt(transferId, token);
-    if (!result.success) {
-      setError(result.error?.includes("invalid_transfer_qr") ? "Ce QR est invalide ou déjà utilisé." : "La remise n’a pas pu être confirmée.");
-      setBusy(false);
-      return;
-    }
-    setNotice("Réception du colis confirmée. Vous pouvez poursuivre la livraison.");
-    setBusy(false);
-    await onChanged?.();
-  }
+  }, [scanning, busy, submit]);
 
   async function confirmOutgoingHandover() {
     setBusy(true);
