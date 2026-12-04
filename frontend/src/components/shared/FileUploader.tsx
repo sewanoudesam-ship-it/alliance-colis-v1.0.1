@@ -11,13 +11,14 @@ type Props = {
   currentUrl?: string;
   onUploaded: (url: string) => void | Promise<void>;
   onUploadedPath?: (path: string, url: string) => void | Promise<void>;
+  onUploading?: (uploading: boolean) => void;
 };
 
 const MAX_SIZE_MB = 5;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 /** Upload contrôlé dans le bucket Supabase prévu par le contrat V1. */
-export default function FileUploader({ bucket, userId, label, accept = "image/*", currentUrl, onUploaded, onUploadedPath }: Props) {
+export default function FileUploader({ bucket, userId, label, accept = "image/*", currentUrl, onUploaded, onUploadedPath, onUploading }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [preview, setPreview] = useState<string | null>(currentUrl ?? null);
@@ -43,6 +44,7 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
     }
 
     setUploading(true);
+    onUploading?.(true);
     const safeName = file.name.replace(/[^a-zA-Z0-9.\-_]/g, "_");
     const uniqueId = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     const path = `${userId}/${uniqueId}-${safeName}`;
@@ -54,6 +56,7 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
 
     if (uploadError) {
       setUploading(false);
+      onUploading?.(false);
       setError(`Échec de l'envoi : ${uploadError.message}`);
       return;
     }
@@ -64,7 +67,9 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
         .from(bucket)
         .createSignedUrl(path, 60 * 60 * 24 * 7);
       if (signError || !data?.signedUrl) {
+        await supabase.storage.from(bucket).remove([path]);
         setUploading(false);
+        onUploading?.(false);
         setError("Fichier envoyé, mais impossible de générer le lien de consultation.");
         return;
       }
@@ -72,7 +77,9 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
     } else {
       const { data } = supabase.storage.from(bucket).getPublicUrl(path);
       if (!data.publicUrl) {
+        await supabase.storage.from(bucket).remove([path]);
         setUploading(false);
+        onUploading?.(false);
         setError("Fichier envoyé, mais son URL publique est indisponible.");
         return;
       }
@@ -84,12 +91,13 @@ export default function FileUploader({ bucket, userId, label, accept = "image/*"
       else await onUploaded(url);
       setPreview(url);
     } catch (callbackError) {
-      // Évite de laisser un avatar orphelin si l’écriture du profil échoue.
-      // Les justificatifs KYC ne sont jamais supprimables par le client.
-      if (bucket === "avatars") await supabase.storage.from(bucket).remove([path]);
+      // Évite de laisser un fichier produit ou un avatar orphelin si l’écriture
+      // métier échoue. Les justificatifs KYC ne sont jamais supprimables par le client.
+      if (bucket === "avatars" || bucket === "products") await supabase.storage.from(bucket).remove([path]);
       setError(callbackError instanceof Error ? callbackError.message : "La photo a été envoyée mais n'a pas pu être enregistrée dans le profil.");
     } finally {
       setUploading(false);
+      onUploading?.(false);
     }
   }
 

@@ -6,6 +6,20 @@ export const MARKETPLACE_PAGE_SIZE = 24;
 
 export type MarketplaceProductPage = { products: Product[]; hasMore: boolean; nextOffset: number };
 
+function productUpdateError(message?: string): string {
+  const normalized = (message ?? "").toLowerCase();
+  if (normalized.includes("product_status_conflict")) return "Cette fiche a changé entre-temps. Actualisez-la puis réessayez.";
+  if (normalized.includes("product_not_found") || normalized.includes("pgrst116")) return "Cette fiche n’existe plus ou a été supprimée.";
+  if (normalized.includes("product_not_editable")) return "Cette fiche ne peut plus être modifiée dans son état actuel.";
+  if (normalized.includes("product_has_finalized_sales")) return "Cette fiche est liée à une vente finalisée et ne peut plus être modifiée.";
+  if (normalized.includes("product_category_required_or_inactive")) return "La catégorie sélectionnée n’est plus disponible. Actualisez la fiche puis réessayez.";
+  if (normalized.includes("product_image_url_too_long")) return "L’image envoyée possède une URL trop longue. Choisissez une autre image.";
+  if (normalized.includes("product_seller_not_authorized")) return "Vous n’êtes plus autorisé à modifier cette fiche.";
+  if (normalized.includes("product_auth_required")) return "Votre session a expiré. Reconnectez-vous puis réessayez.";
+  if (normalized.includes("product_invalid_fields") || normalized.includes("product_description_too_long")) return "Les informations du produit sont invalides ou trop longues.";
+  return "La modification n’a pas été confirmée par le serveur. Actualisez la fiche puis réessayez.";
+}
+
 /** Marketplace public : les produits approuvés restent visibles même si la jointure boutique échoue. */
 export async function listMarketplaceProducts(search?: string, shopId?: string, offset = 0, categoryId?: string): Promise<MarketplaceProductPage> {
   const safeOffset = Math.max(0, Math.floor(offset));
@@ -117,7 +131,7 @@ export async function updateProduct(productId: string, payload: {
     .select("status")
     .eq("id", productId)
     .maybeSingle();
-  if (currentError || !current) return { success: false, error: "Ce produit n'est plus accessible." };
+  if (currentError || !current) return { success: false, error: productUpdateError(currentError?.message ?? "product_not_found") };
   const { data, error } = await supabase.rpc("seller_update_product_with_category", {
     p_product_id: productId,
     p_expected_status: current.status,
@@ -127,7 +141,7 @@ export async function updateProduct(productId: string, payload: {
     p_image_url: payload.image_url ?? null,
     p_category_id: payload.category_id,
   });
-  if (error || !data) return { success: false, error: "Modification non confirmée. Actualisez la fiche avant de réessayer." };
+  if (error || !data) return { success: false, error: productUpdateError(error?.message) };
   return { success: true };
 }
 
