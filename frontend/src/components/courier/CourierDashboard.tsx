@@ -5,11 +5,14 @@ import {
   listCourierDispatchOffers,
   acceptAssignedDelivery,
   getCourierDeliveryConfirmationQr,
+  listCourierDeliveryTransfers,
+  requestDeliveryTransfer,
   respondToDispatchOffer,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
 import { getEffectiveCourierPresence, setCourierOffline, startCourierPresenceTracking, syncCourierPresenceNow } from "../../services/courierPresenceService";
 import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
+import DeliveryTransferQr from "./DeliveryTransferQr";
 import CourierLiveRoute from "./CourierLiveRoute";
 import WalletPanel from "../shared/WalletPanel";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
@@ -17,7 +20,7 @@ import { formatFCFA, formatDateShort } from "../../utils/format";
 import { DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import { brandVisuals } from "../../lib/brandVisuals";
 import { supabase } from "../../lib/supabase";
-import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload, DeliveryStatus, DispatchOffer, Wallet } from "../../types";
+import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload, DeliveryStatus, DeliveryTransfer, DeliveryTransferReason, DispatchOffer, Wallet } from "../../types";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import { enableWebPush, isWebPushSupported } from "../../services/webPushService";
 import { isNativeAndroid, startNativeCourierLocation, stopNativeCourierLocation, updateNativeCourierLocation } from "../../services/nativeCourierLocation";
@@ -105,6 +108,11 @@ export default function CourierDashboard({ userId }: Props) {
   const [confirmationQr, setConfirmationQr] = useState<DeliveryConfirmationQrPayload | null>(null);
   const [confirmationQrError, setConfirmationQrError] = useState<string | null>(null);
   const [confirmationQrRetry, setConfirmationQrRetry] = useState(0);
+  const [transfers, setTransfers] = useState<DeliveryTransfer[]>([]);
+  const [transferFormDeliveryId, setTransferFormDeliveryId] = useState<string | null>(null);
+  const [transferReason, setTransferReason] = useState<DeliveryTransferReason>("motorcycle_breakdown");
+  const [transferDescription, setTransferDescription] = useState("");
+  const [transferBusy, setTransferBusy] = useState(false);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
   useEffect(() => subscribeToNavigation(() => setTab(readCourierTab())), []);
@@ -173,10 +181,33 @@ export default function CourierDashboard({ userId }: Props) {
   async function refresh() {
     setLoading(true);
     setOffers(await listCourierDispatchOffers());
-    if (tab === "active") setActive(await listCourierMissions(userId));
+    if (tab === "active") {
+      const [missions, transferRows] = await Promise.all([listCourierMissions(userId), listCourierDeliveryTransfers()]);
+      setActive(missions);
+      setTransfers(transferRows);
+    }
     if (tab === "history") setHistory(await listCourierHistory(userId));
     if (tab === "wallet") await refreshWallet();
     setLoading(false);
+  }
+
+  async function submitTransferRequest() {
+    if (!transferFormDeliveryId) return;
+    if (transferReason === "other" && !transferDescription.trim()) {
+      setMissionMessage("Une description est obligatoire pour le motif Autre.");
+      return;
+    }
+    setTransferBusy(true);
+    const result = await requestDeliveryTransfer({ deliveryId: transferFormDeliveryId, reasonCode: transferReason, description: transferDescription });
+    setTransferBusy(false);
+    if (!result.success) {
+      setMissionMessage("La demande de transfert n’a pas pu être envoyée.");
+      return;
+    }
+    setTransferFormDeliveryId(null);
+    setTransferDescription("");
+    setMissionMessage("Demande envoyée à l’administration. Votre responsabilité reste inchangée jusqu’à décision.");
+    void refresh();
   }
 
   useEffect(() => {
@@ -445,6 +476,9 @@ export default function CourierDashboard({ userId }: Props) {
 
       {!loading && tab === "active" && (
         <div className="ac-list">
+          {transfers.filter((transfer) => transfer.replacement_courier_id === userId && transfer.status === "designated_waiting_handoff").map((transfer) => (
+            <DeliveryTransferQr key={transfer.id} transferId={transfer.id} mode="incoming" onChanged={refresh} />
+          ))}
           {active.length === 0 && (
             <div className="ac-empty">
               <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.courierMarketing} alt="Illustration de l’espace coursier Alliance Colis" loading="lazy" decoding="async" />
@@ -490,6 +524,21 @@ export default function CourierDashboard({ userId }: Props) {
               {NEXT_STATUS[d.status] && (
                 <button className="ac-btn ac-btn--dark" disabled={busyDeliveryId === d.id} onClick={() => void handleAdvance(d)}>{busyDeliveryId === d.id ? "Traitement…" : NEXT_LABEL[d.status]}</button>
               )}
+              {d.courier_id === userId && ["assigned", "accepted", "picked_up", "in_progress"].includes(d.status) && (
+                <>
+                  {transferFormDeliveryId === d.id ? (
+                    <div className="ac-card ac-card--soft ac-mt-8" style={{ borderColor: "rgba(220,120,20,0.35)" }}>
+                      <strong>Demander un transfert de course</strong>
+                      <p className="ac-text-sm ac-mt-8">La demande sera étudiée par l’administration. Votre coursier responsable ne changera pas automatiquement.</p>
+                      <select className="ac-select ac-mt-8" value={transferReason} onChange={(event) => setTransferReason(event.target.value as DeliveryTransferReason)}>
+                        <option value="motorcycle_breakdown">Panne de moto</option><option value="car_breakdown">Panne de voiture</option><option value="accident">Accident</option><option value="health_issue">Problème de santé</option><option value="flat_tire">Pneu crevé</option><option value="mechanical_issue">Problème mécanique</option><option value="dead_battery">Batterie déchargée</option><option value="out_of_fuel">Manque de carburant</option><option value="urgent_unavailability">Indisponibilité urgente</option><option value="major_delay">Retard important</option><option value="courier_unreachable">Coursier injoignable</option><option value="inaccessible_area">Zone inaccessible</option><option value="security_issue">Problème de sécurité</option><option value="unsuitable_vehicle">Véhicule inadapté</option><option value="other">Autre motif</option>
+                      </select>
+                      <textarea className="ac-input ac-mt-8" rows={3} value={transferDescription} onChange={(event) => setTransferDescription(event.target.value)} placeholder="Description complémentaire (obligatoire pour Autre)" />
+                      <div className="ac-flex ac-gap-8 ac-mt-8"><button type="button" className="ac-btn ac-btn--primary" disabled={transferBusy} onClick={() => void submitTransferRequest()}>{transferBusy ? "Envoi…" : "Envoyer la demande"}</button><button type="button" className="ac-btn ac-btn--outline" disabled={transferBusy} onClick={() => setTransferFormDeliveryId(null)}>Annuler</button></div>
+                    </div>
+                  ) : <button type="button" className="ac-btn ac-btn--outline ac-mt-8" onClick={() => setTransferFormDeliveryId(d.id)}>Demander un transfert de course</button>}
+                </>
+              )}
               {(d.status === "picked_up" || d.status === "in_progress") && (
                 <div className="ac-mt-8">
                   {deliveryDestination(d) ? (
@@ -503,6 +552,7 @@ export default function CourierDashboard({ userId }: Props) {
               )}
               {d.status === "in_progress" && <p className="ac-alert ac-alert--info ac-mt-8">Le coursier ne clôture pas la livraison. Seul le client confirme la réception depuis son espace.</p>}
               {confirmationQr?.delivery_id === d.id && <DeliveryConfirmationQr delivery={d} payload={confirmationQr} />}
+              {transfers.filter((transfer) => transfer.delivery_id === d.id && transfer.current_courier_id === userId && transfer.status === "designated_waiting_handoff").map((transfer) => <DeliveryTransferQr key={transfer.id} transferId={transfer.id} mode="outgoing" onChanged={refresh} />)}
               {d.id === activeDelivery?.id && confirmationQrError && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert"><strong>Code QR indisponible.</strong><p className="ac-text-sm ac-mt-8">{confirmationQrError}</p><button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={() => setConfirmationQrRetry((value) => value + 1)}>Réessayer</button></div>}
               {d.id === activeDelivery?.id && <CourierLiveRoute delivery={d} />}
             </div>

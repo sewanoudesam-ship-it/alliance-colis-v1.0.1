@@ -23,8 +23,9 @@ import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
 import { listAdminConfirmedOrderPayments, type AdminConfirmedOrderPayment } from "../../services/adminControlService";
+import AdminDeliveryTransfers from "./AdminDeliveryTransfers";
 
-export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "digital_products" | "users" | "deliveries" | "external_deliveries" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
+export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "digital_products" | "users" | "deliveries" | "external_deliveries" | "transfers" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 
 type Props = { tab: AdminTab };
@@ -295,6 +296,7 @@ export default function AdminDashboard({ tab }: Props) {
       {!loading && tab === "finance" && <AdminControlCenter mode="finance" />}
       {!loading && tab === "reconciliation" && <AdminControlCenter mode="reconciliation" />}
       {!loading && tab === "courier_presence" && <AdminControlCenter mode="courier_presence" />}
+      {!loading && tab === "transfers" && <AdminDeliveryTransfers />}
 
       {!loading && tab === "kyc" && (
         <div className="ac-list">

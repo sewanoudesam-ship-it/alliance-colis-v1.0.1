@@ -414,6 +414,41 @@ export type DeliveryConfirmationQr = {
   status: DeliveryStatus;
 };
 
+export type DeliveryTransferReason =
+  | "motorcycle_breakdown" | "car_breakdown" | "accident" | "health_issue"
+  | "flat_tire" | "mechanical_issue" | "dead_battery" | "out_of_fuel"
+  | "urgent_unavailability" | "major_delay" | "courier_unreachable"
+  | "inaccessible_area" | "security_issue" | "unsuitable_vehicle"
+  | "administrative_intervention" | "other";
+
+export type DeliveryTransferStatus =
+  | "pending_review" | "refused" | "approved_searching" | "awaiting_acceptance"
+  | "designated_waiting_handoff" | "confirmed" | "cancelled" | "completed";
+
+export type DeliveryTransfer = {
+  id: string;
+  delivery_id: string;
+  status: DeliveryTransferStatus;
+  reason_code: DeliveryTransferReason;
+  description?: string | null;
+  package_picked_up: boolean;
+  requested_by: string;
+  current_courier_id: string;
+  replacement_courier_id?: string | null;
+  created_at: string;
+  decided_at?: string | null;
+  confirmed_at?: string | null;
+  current_courier_name?: string | null;
+  replacement_courier_name?: string | null;
+};
+
+export type DeliveryTransferQr = {
+  transfer_id: string;
+  delivery_id: string;
+  token: string;
+  replacement_courier_id: string;
+};
+
 export type CourierPresence = {
   courier_id: string;
   is_online: boolean;
