@@ -1454,8 +1454,7 @@ a { color: inherit; }
 .ac-courier-route__gps { padding: 5px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .ac-courier-route__gps.is-fresh { color: #075b38; background: #dff7eb; }
 .ac-courier-route__gps.is-stale { color: #8a3412; background: #ffedd5; }
-.ac-courier-route__exit { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: var(--ink); font-size: 27px; line-height: 1; }
-.ac-courier-route__eyebrow { display: block; margin-top: 10px; color: #1954a6; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.ac-courier-route__exit { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; background: #fff; color: var(--ink); font-size: 27px; line-height: 1; pointer-events: auto; }
 .ac-courier-route__direction { display: block; margin-top: 6px; color: #182637; font-size: clamp(21px, 5vw, 30px); line-height: 1.2; }
 .ac-courier-route__distance { display: block; margin-top: 8px; color: #425267; font-size: 16px; font-weight: 700; }
 .ac-courier-route__summary { padding: 14px 16px; }

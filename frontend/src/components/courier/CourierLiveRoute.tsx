@@ -91,12 +91,13 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         if (result.destination) setDestination(result.destination);
         if (result.accuracyMeters != null) setAccuracyMeters(result.accuracyMeters);
         if (!result.success) {
+          setInstructions([]);
           setRouteError(routeErrorMessage(result.error ?? "route_request_failed"));
           return;
         }
 
         setRouteError(null);
-        if (result.instructions && result.instructions.length > 0) setInstructions(result.instructions);
+        setInstructions(result.instructions ?? []);
         if (result.geometry && result.distanceMeters != null && result.durationSeconds != null) {
           setDelivery((current) => ({
             ...current,
@@ -108,7 +109,10 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
           }));
         }
       } catch {
-        if (!stopped) setRouteError(routeErrorMessage("route_request_failed"));
+        if (!stopped) {
+          setInstructions([]);
+          setRouteError(routeErrorMessage("route_request_failed"));
+        }
       } finally {
         if (!stopped) {
           setRouteLoading(false);
@@ -195,8 +199,10 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
     </div>;
   }
 
-  const currentInstruction = instructions[0];
-  const fallbackInstruction = targetKind === "pickup" ? "Rejoignez le point de collecte" : "Rejoignez la destination du client";
+  const currentInstruction = instructions.find((item) => {
+    const text = item.instruction.trim();
+    return text.length > 0 && !/^rejoignez (?:la destination du client|le point de collecte)\.?$/i.test(text);
+  });
 
   return <div className={`ac-courier-route${fullscreen ? " ac-courier-route--fullscreen" : ""}`}>
     {!fullscreen && <div className="ac-card ac-card--pad ac-mb-8" role="status" aria-live="polite">
@@ -243,16 +249,17 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       height={fullscreen ? "100%" : 340}
     />
     {fullscreen && <div className="ac-courier-route__overlay">
-      <section className="ac-courier-route__instruction" aria-label="Guidage textuel">
-        <div className="ac-courier-route__topline">
-          <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
-        </div>
-        <span className="ac-courier-route__eyebrow">Prochaine indication</span>
-        <strong className="ac-courier-route__direction">
-          {currentInstruction?.instruction ?? fallbackInstruction}
-        </strong>
-        {currentInstruction?.distanceMeters != null && <span className="ac-courier-route__distance">Dans {distance(currentInstruction.distanceMeters)}</span>}
-      </section>
+      {currentInstruction ? (
+        <section className="ac-courier-route__instruction" aria-label="Instruction réelle de conduite" aria-live="polite">
+          <div className="ac-courier-route__topline">
+            <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
+          </div>
+          <strong className="ac-courier-route__direction">{currentInstruction.instruction.trim()}</strong>
+          {currentInstruction.distanceMeters != null && <span className="ac-courier-route__distance">Dans {distance(currentInstruction.distanceMeters)}</span>}
+        </section>
+      ) : (
+        <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
+      )}
     </div>}
   </div>;
 }
