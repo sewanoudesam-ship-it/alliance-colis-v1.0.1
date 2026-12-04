@@ -91,13 +91,12 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         if (result.destination) setDestination(result.destination);
         if (result.accuracyMeters != null) setAccuracyMeters(result.accuracyMeters);
         if (!result.success) {
-          setInstructions([]);
           setRouteError(routeErrorMessage(result.error ?? "route_request_failed"));
           return;
         }
 
         setRouteError(null);
-        setInstructions(result.instructions ?? []);
+        if (result.instructions && result.instructions.length > 0) setInstructions(result.instructions);
         if (result.geometry && result.distanceMeters != null && result.durationSeconds != null) {
           setDelivery((current) => ({
             ...current,
@@ -197,9 +196,7 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
   }
 
   const currentInstruction = instructions[0];
-  const gpsStatus = positionFresh
-    ? `GPS à jour · ${positionAgeSeconds} s`
-    : `GPS ancien · ${positionAgeSeconds} s`;
+  const fallbackInstruction = targetKind === "pickup" ? "Rejoignez le point de collecte" : "Rejoignez la destination du client";
 
   return <div className={`ac-courier-route${fullscreen ? " ac-courier-route--fullscreen" : ""}`}>
     {!fullscreen && <div className="ac-card ac-card--pad ac-mb-8" role="status" aria-live="polite">
@@ -246,14 +243,13 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       height={fullscreen ? "100%" : 340}
     />
     {fullscreen && <div className="ac-courier-route__overlay">
-      <section className="ac-courier-route__instruction" aria-label="Guidage textuel" aria-live="polite">
+      <section className="ac-courier-route__instruction" aria-label="Guidage textuel">
         <div className="ac-courier-route__topline">
-          <span className={`ac-courier-route__gps${positionFresh ? " is-fresh" : " is-stale"}`}>{gpsStatus}</span>
           <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
         </div>
         <span className="ac-courier-route__eyebrow">Prochaine indication</span>
         <strong className="ac-courier-route__direction">
-          {currentInstruction?.instruction ?? (routeLoading ? "Calcul de l’itinéraire…" : "Aucune instruction disponible pour le moment")}
+          {currentInstruction?.instruction ?? fallbackInstruction}
         </strong>
         {currentInstruction?.distanceMeters != null && <span className="ac-courier-route__distance">Dans {distance(currentInstruction.distanceMeters)}</span>}
       </section>
