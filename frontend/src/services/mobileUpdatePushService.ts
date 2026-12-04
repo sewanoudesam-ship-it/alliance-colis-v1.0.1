@@ -65,6 +65,10 @@ async function handleNotificationAction(data: Record<string, unknown> | undefine
   const referenceId = typeof data.referenceId === "string" ? data.referenceId : "";
   const notificationType = typeof data.notificationType === "string" ? data.notificationType : "";
   if (APP_ID === "com.alliancecolis.pro") {
+    if (referenceType === "dispatch_offer" && referenceId) {
+      navigateWithParams({ workspace: "professional", section: "active", dispatch_offer_id: referenceId, tab: undefined });
+      return;
+    }
     if (notificationType === "kyc" || referenceType === "kyc" || referenceType === "kyc_case") {
       const target = data.kycTarget === "seller" || data.kycTarget === "courier" ? data.kycTarget : undefined;
       navigateWithParams({ workspace: "professional", section: "kyc", kyc_target: target, tab: undefined });

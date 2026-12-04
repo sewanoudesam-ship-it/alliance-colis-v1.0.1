@@ -463,10 +463,21 @@ export type CourierPresence = {
 export type DispatchOffer = {
   id: string;
   delivery_id: string;
+  offer_source: "automatic" | "manual";
   distance_km?: number | null;
   offered_at: string;
   expires_at: string;
+  server_now: string;
+  pickup_address: string;
   delivery_address: string;
+  delivery_mode?: string | null;
+  route_distance_km?: number | null;
+  route_duration_seconds?: number | null;
+  courier_amount?: number | null;
+  package_description?: string | null;
+  customer_instructions?: string | null;
+  customer_rating?: number | null;
+  customer_rating_count: number;
 };
 
 export type LogisticsQueueItem = {
@@ -492,7 +503,8 @@ export type DeliveryIncidentCode =
   | "invalid_destination_coordinates"
   | "courier_position_invalid"
   | "courier_position_stale"
-  | "route_provider_unavailable";
+  | "route_provider_unavailable"
+  | "suspected_package";
 
 export type DeliveryIncident = {
   id: string;

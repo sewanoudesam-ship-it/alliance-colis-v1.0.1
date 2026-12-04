@@ -8,11 +8,13 @@ import {
   listCourierDeliveryTransfers,
   requestDeliveryTransfer,
   respondToDispatchOffer,
+  reportSuspiciousDispatchOffer,
   updateDeliveryStatus,
 } from "../../services/deliveryService";
 import { getEffectiveCourierPresence, setCourierOffline, startCourierPresenceTracking, syncCourierPresenceNow } from "../../services/courierPresenceService";
 import DeliveryConfirmationQr from "./DeliveryConfirmationQr";
 import DeliveryTransferQr from "./DeliveryTransferQr";
+import CourierDispatchOfferScreen from "./CourierDispatchOfferScreen";
 import CourierLiveRoute from "./CourierLiveRoute";
 import WalletPanel from "../shared/WalletPanel";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
@@ -45,6 +47,9 @@ function shouldBootstrapGpsOnEntry(userId: string) {
 function readCourierTab(): Tab {
   const value = new URLSearchParams(window.location.search).get("section") as Tab | null;
   return value && COURIER_TABS.has(value) ? value : "active";
+}
+function readDispatchOfferId(): string | null {
+  return new URLSearchParams(window.location.search).get("dispatch_offer_id");
 }
 
 function deliveryDestination(delivery: Delivery): { latitude: number; longitude: number } | null {
@@ -96,6 +101,9 @@ export default function CourierDashboard({ userId }: Props) {
   const [walletLoading, setWalletLoading] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
   const [offers, setOffers] = useState<DispatchOffer[]>([]);
+  const [selectedOfferId, setSelectedOfferId] = useState<string | null>(readDispatchOfferId);
+  const [secondsRemaining, setSecondsRemaining] = useState(0);
+  const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId) || gpsBootstrapOnEntry);
   const [presenceConfirmed, setPresenceConfirmed] = useState(false);
@@ -115,7 +123,10 @@ export default function CourierDashboard({ userId }: Props) {
   const [transferBusy, setTransferBusy] = useState(false);
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
 
-  useEffect(() => subscribeToNavigation(() => setTab(readCourierTab())), []);
+  useEffect(() => subscribeToNavigation(() => {
+    setTab(readCourierTab());
+    setSelectedOfferId(readDispatchOfferId());
+  }), []);
   useEffect(() => {
     if (!gpsBootstrapOnEntry) return;
     try { window.sessionStorage.setItem(`alliance:courier-gps-prompted:${userId}`, "true"); } catch { /* stockage session indisponible */ }
@@ -230,12 +241,44 @@ export default function CourierDashboard({ userId }: Props) {
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "delivery_dispatch_offers", filter: `courier_id=eq.${userId}` }, () => { void refreshDispatchState(); })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "deliveries", filter: `courier_id=eq.${userId}` }, () => { void refreshDispatchState(); })
       .subscribe();
+    const onResume = () => { if (document.visibilityState === "visible") void refreshDispatchState(); };
+    document.addEventListener("visibilitychange", onResume);
+    window.addEventListener("focus", onResume);
+    window.addEventListener("pageshow", onResume);
     return () => {
       disposed = true;
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onResume);
+      window.removeEventListener("focus", onResume);
+      window.removeEventListener("pageshow", onResume);
       void supabase.removeChannel(channel);
     };
   }, [tab, userId]);
+
+  const focusedOffer = offers.find((offer) => offer.id === selectedOfferId && Date.parse(offer.expires_at) > Date.parse(offer.server_now))
+    ?? offers.find((offer) => Date.parse(offer.expires_at) > Date.parse(offer.server_now))
+    ?? null;
+  const focusedOfferId = focusedOffer?.id ?? null;
+  const focusedOfferExpiresAt = focusedOffer?.expires_at ?? null;
+  const focusedOfferServerNow = focusedOffer?.server_now ?? null;
+
+  useEffect(() => {
+    if (!focusedOfferId || !focusedOfferExpiresAt || !focusedOfferServerNow) return;
+    let expirationRefreshStarted = false;
+    const updateCountdown = () => {
+      const serverNow = Date.parse(focusedOfferServerNow);
+      const clockOffset = Number.isFinite(serverNow) ? serverNow - Date.now() : 0;
+      const remaining = Math.max(0, Math.ceil((Date.parse(focusedOfferExpiresAt) - (Date.now() + clockOffset)) / 1000));
+      setSecondsRemaining(remaining);
+      if (remaining === 0 && !expirationRefreshStarted) {
+        expirationRefreshStarted = true;
+        window.setTimeout(() => { void listCourierDispatchOffers().then(setOffers); }, 250);
+      }
+    };
+    updateCountdown();
+    const timer = window.setInterval(updateCountdown, 1000);
+    return () => window.clearInterval(timer);
+  }, [focusedOfferId, focusedOfferExpiresAt, focusedOfferServerNow]);
 
   const activeDelivery = active.find((delivery) =>
     ["assigned", "accepted", "picked_up", "in_progress"].includes(delivery.status),
@@ -357,6 +400,34 @@ export default function CourierDashboard({ userId }: Props) {
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
+  async function answerDispatchOffer(kind: "accept" | "reject" | "suspect", reason?: string) {
+    const offer = focusedOffer;
+    if (!offer || busyOfferId) return;
+    setBusyOfferId(offer.id);
+    setMissionMessage(null);
+    const result = kind === "suspect"
+      ? await reportSuspiciousDispatchOffer(offer.id, reason)
+      : await respondToDispatchOffer(offer.id, kind === "accept", reason);
+    setBusyOfferId(null);
+    if (!result.success) {
+      setMissionMessage(result.error?.includes("courier_already_has_active_delivery")
+        ? "Acceptation refusée : une autre course est déjà en cours sur votre compte."
+        : result.error?.includes("dispatch_offer_unavailable")
+          ? "Cette proposition a expiré ou n’est plus disponible. L’état a été actualisé."
+          : "La réponse n’a pas été enregistrée. Vérifiez votre connexion puis réessayez.");
+      await refresh();
+      return;
+    }
+    setOffers((current) => current.filter((candidate) => candidate.id !== offer.id));
+    setSelectedOfferId(null);
+    setMissionMessage(kind === "accept"
+      ? "Mission acceptée. Les détails sont disponibles dans Mes missions."
+      : kind === "suspect"
+        ? "Refus enregistré et incident colis suspect transmis à l’administration."
+        : "Refus enregistré. La commande du client reste active et peut être reproposée.");
+    await refresh();
+  }
+
   async function toggleAvailability() {
     if (activeDelivery) return;
     const next = !isAvailable;
@@ -414,6 +485,17 @@ export default function CourierDashboard({ userId }: Props) {
       <h1 className="ac-page-title">Espace coursier</h1>
       <p className="ac-page-subtitle">Vos missions assignées par Alliance Colis.</p>
 
+      {focusedOffer && (
+        <CourierDispatchOfferScreen
+          offer={focusedOffer}
+          secondsRemaining={secondsRemaining}
+          busy={busyOfferId === focusedOffer.id}
+          onAccept={() => { void answerDispatchOffer("accept"); }}
+          onReject={(reason) => { void answerDispatchOffer("reject", reason); }}
+          onReportSuspicious={(reason) => { void answerDispatchOffer("suspect", reason); }}
+        />
+      )}
+
       <div className="ac-card ac-card--pad ac-mb-8">
         <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
           <div>
@@ -447,24 +529,6 @@ export default function CourierDashboard({ userId }: Props) {
           </div>
         )}
       </div>
-
-      {offers.length > 0 && (
-        <div className="ac-card ac-card--pad ac-mb-8">
-          <strong>Nouvelle proposition de course</strong>
-          {offers.map((offer) => (
-            <div key={offer.id} className="ac-row ac-mt-8">
-              <div className="ac-row__main">
-                <span className="ac-row__title">À environ {offer.distance_km ?? "?"} km</span>
-                <span className="ac-row__meta">{offer.delivery_address} · expire à {new Date(offer.expires_at).toLocaleTimeString("fr-FR")}</span>
-              </div>
-              <div className="ac-flex ac-gap-8">
-                <button className="ac-btn ac-btn--outline ac-btn--sm" onClick={async () => { await respondToDispatchOffer(offer.id, false); void refresh(); }}>Refuser</button>
-                <button className="ac-btn ac-btn--primary ac-btn--sm" onClick={async () => { const result = await respondToDispatchOffer(offer.id, true); if (!result.success && result.error?.includes("courier_already_has_active_delivery")) setMissionMessage("Acceptation refusée : une autre course est déjà en cours sur votre compte."); void refresh(); }}>Accepter</button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       <div className="ac-tabs">
         <button className={`ac-tab ${tab === "active" ? "active" : ""}`} onClick={() => selectTab("active")}>Mes missions</button>

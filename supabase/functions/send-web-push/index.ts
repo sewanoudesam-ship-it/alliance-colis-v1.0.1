@@ -117,10 +117,14 @@ function fcmTokenUnregistered(data: unknown): boolean {
 }
 
 function notificationUrl(
+  targetSurface: NotificationSurface,
   referenceType: string | null,
   referenceId: string | null,
   kycTarget: string | null,
 ): string {
+  if (targetSurface === "professional" && referenceType === "dispatch_offer" && referenceId) {
+    return `${CANONICAL_APP_ORIGIN}/?workspace=professional&section=active&dispatch_offer_id=${encodeURIComponent(referenceId)}`;
+  }
   if (referenceType === "kyc_case" || referenceType === "kyc") {
     const targetParam = kycTarget === "seller" || kycTarget === "courier"
       ? `&kyc_target=${kycTarget}`
@@ -237,6 +241,7 @@ Deno.serve(async (request) => {
     reference_type: notification.reference_type,
     reference_id: notification.reference_id,
     url: notificationUrl(
+      targetSurface,
       notification.reference_type,
       notification.reference_id,
       kycTarget,

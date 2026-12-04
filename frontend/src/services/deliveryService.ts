@@ -1,6 +1,33 @@
 import { supabase } from "../lib/supabase";
 import type { Delivery, DeliveryConfirmationQr, DeliveryRequest, DeliveryStatus, DeliveryTransfer, DeliveryTransferQr, DeliveryTransferReason, DispatchOffer, LogisticsQueueItem, Order } from "../types";
 
+export type AdminDispatchProposal = {
+  offer_id: string | null;
+  delivery_id: string;
+  courier_id: string | null;
+  courier_name: string | null;
+  offer_status: string | null;
+  offer_source: "automatic" | "manual" | null;
+  distance_km: number | null;
+  offered_at: string | null;
+  expires_at: string | null;
+  responded_at: string | null;
+  response_reason: string | null;
+  incident_id: string | null;
+  offered_by: string | null;
+  delivery_status: string;
+  delivery_mode: string | null;
+  pickup_address: string;
+  delivery_address: string;
+  route_distance_km: number | null;
+  route_duration_seconds: number | null;
+  courier_amount: number | null;
+  package_description: string | null;
+  customer_instructions: string | null;
+  created_at: string;
+  server_now: string;
+};
+
 export async function updateCourierPresence(input: {
   isOnline: boolean;
   isAvailable: boolean;
@@ -25,12 +52,15 @@ export async function updateCourierPresence(input: {
 }
 
 export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
-  const { data, error } = await supabase.rpc("courier_list_dispatch_offers");
+  const { data, error } = await supabase.rpc("courier_list_dispatch_offer_details");
   if (error) {
     console.error("listCourierDispatchOffers:", error.message);
     return [];
   }
-  return (data ?? []) as DispatchOffer[];
+  return ((data ?? []) as Array<Omit<DispatchOffer, "id"> & { offer_id: string }>).map(({ offer_id, ...offer }) => ({
+    ...offer,
+    id: offer_id,
+  }));
 }
 
 export type CourierLivePosition = {
@@ -55,16 +85,29 @@ export async function getCourierLivePosition(courierId: string): Promise<Courier
   return data as CourierLivePosition;
 }
 
-export async function respondToDispatchOffer(offerId: string, accept: boolean): Promise<{ success: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("courier_respond_dispatch_offer", {
+export async function respondToDispatchOffer(offerId: string, accept: boolean, reason?: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("courier_respond_dispatch_offer_with_reason", {
     p_offer_id: offerId,
     p_accept: accept,
+    p_reason: reason?.trim() || null,
   });
   if (error) {
     console.error("respondToDispatchOffer:", error.message);
     return { success: false, error: error.message };
   }
-  return { success: data === true };
+  return data === true ? { success: true } : { success: false, error: "dispatch_offer_unavailable" };
+}
+
+export async function reportSuspiciousDispatchOffer(offerId: string, reason?: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("courier_report_suspected_package", {
+    p_offer_id: offerId,
+    p_reason: reason?.trim() || null,
+  });
+  if (error) {
+    console.error("reportSuspiciousDispatchOffer:", error.message);
+    return { success: false, error: error.message };
+  }
+  return data === true ? { success: true } : { success: false, error: "dispatch_offer_unavailable" };
 }
 
 export async function listLogisticsQueue(): Promise<LogisticsQueueItem[]> {
@@ -77,14 +120,14 @@ export async function listLogisticsQueue(): Promise<LogisticsQueueItem[]> {
 }
 
 export async function autoDispatchDelivery(deliveryId: string): Promise<{ success: boolean; error?: string }> {
-  const { error } = await supabase.rpc("admin_dispatch_next_courier", {
+  const { data, error } = await supabase.rpc("admin_dispatch_next_courier", {
     p_delivery_id: deliveryId,
   });
   if (error) {
     console.error("autoDispatchDelivery:", error.message);
     return { success: false, error: error.message };
   }
-  return { success: true };
+  return data === true ? { success: true } : { success: false, error: "no_eligible_courier_or_offer_pending" };
 }
 
 export type NearestCourierAssignment = {
@@ -96,23 +139,25 @@ export type NearestCourierAssignment = {
 };
 
 export async function assignNearestCourier(deliveryId: string): Promise<{ success: boolean; assignment?: NearestCourierAssignment; error?: string }> {
-  const { data, error } = await supabase.rpc("admin_assign_nearest_courier", {
+  const { data, error } = await supabase.rpc("admin_dispatch_next_courier", {
     p_delivery_id: deliveryId,
   });
   if (error) {
     console.error("assignNearestCourier:", error.message);
     return { success: false, error: error.message };
   }
-  const row = Array.isArray(data) ? data[0] : data;
-  if (!row) return { success: false, error: "nearest_courier_not_assigned" };
+  if (data !== true) return { success: false, error: "nearest_courier_not_available" };
+  const proposals = await listAdminDispatchProposals(50, 0);
+  const row = proposals.find((proposal) => proposal.delivery_id === deliveryId && proposal.offer_status === "pending");
+  if (!row) return { success: false, error: "dispatch_offer_not_created" };
   return {
     success: true,
     assignment: {
       deliveryId: row.delivery_id,
-      courierId: row.courier_id,
-      courierName: row.courier_name,
-      distanceKm: Number(row.distance_km),
-      assignedAt: row.assigned_at,
+      courierId: row.courier_id ?? "",
+      courierName: row.courier_name ?? "Coursier",
+      distanceKm: Number(row.distance_km ?? 0),
+      assignedAt: row.offered_at ?? row.created_at,
     },
   };
 }
@@ -528,4 +573,34 @@ export async function assignDeliveryCourier(deliveryId: string, courierId: strin
     return false;
   }
   return data === true;
+}
+
+export async function listAdminDispatchProposals(limit = 200, offset = 0): Promise<AdminDispatchProposal[]> {
+  const { data, error } = await supabase.rpc("admin_list_dispatch_proposals", {
+    p_limit: limit,
+    p_offset: offset,
+  });
+  if (error) {
+    console.error("listAdminDispatchProposals:", error.message);
+    throw new Error(error.message);
+  }
+  return (data ?? []) as AdminDispatchProposal[];
+}
+
+export async function getAdminDispatchOfferSeconds(): Promise<number> {
+  const { data, error } = await supabase.rpc("admin_get_dispatch_offer_seconds");
+  if (error) {
+    console.error("getAdminDispatchOfferSeconds:", error.message);
+    throw new Error(error.message);
+  }
+  return Number(data) || 180;
+}
+
+export async function setAdminDispatchOfferSeconds(seconds: number): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("admin_set_dispatch_offer_seconds", { p_seconds: seconds });
+  if (error) {
+    console.error("setAdminDispatchOfferSeconds:", error.message);
+    return { success: false, error: error.message };
+  }
+  return Number(data) === seconds ? { success: true } : { success: false, error: "dispatch_duration_not_saved" };
 }

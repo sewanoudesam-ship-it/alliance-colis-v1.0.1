@@ -4,7 +4,7 @@ import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listAdminUsers, listProfiles } from "../../services/profileService";
 import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
-import { assignDeliveryCourier, autoDispatchDelivery, listAdminCourierAssignmentOptions, listAllActiveDeliveries, listLogisticsQueue, type AdminCourierAssignmentOption } from "../../services/deliveryService";
+import { assignDeliveryCourier, autoDispatchDelivery, getAdminDispatchOfferSeconds, listAdminCourierAssignmentOptions, listAdminDispatchProposals, listAllActiveDeliveries, listLogisticsQueue, setAdminDispatchOfferSeconds, type AdminCourierAssignmentOption, type AdminDispatchProposal } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
@@ -27,6 +27,13 @@ import AdminDeliveryTransfers from "./AdminDeliveryTransfers";
 
 export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "digital_products" | "users" | "deliveries" | "external_deliveries" | "transfers" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
 type ToastState = { type: "success" | "danger"; text: string } | null;
+type DispatchFilter = "all" | "automatic" | "manual" | "pending" | "rejected" | "expired" | "accepted" | "no_courier";
+function matchesDispatchFilter(row: AdminDispatchProposal, filter: DispatchFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "no_courier") return row.offer_id === null && row.delivery_status === "waiting";
+  if (filter === "automatic" || filter === "manual") return row.offer_source === filter;
+  return row.offer_status === filter;
+}
 
 type Props = { tab: AdminTab };
 
@@ -40,6 +47,14 @@ export default function AdminDashboard({ tab }: Props) {
   const [confirmedOrderPayments, setConfirmedOrderPayments] = useState<AdminConfirmedOrderPayment[] | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [couriers, setCouriers] = useState<AdminCourierAssignmentOption[]>([]);
+  const [dispatchProposals, setDispatchProposals] = useState<AdminDispatchProposal[]>([]);
+  const [dispatchOffset, setDispatchOffset] = useState(0);
+  const [dispatchHasMore, setDispatchHasMore] = useState(false);
+  const [dispatchNow, setDispatchNow] = useState(() => Date.now());
+  const [dispatchServerOffset, setDispatchServerOffset] = useState(0);
+  const [dispatchOfferSeconds, setDispatchOfferSeconds] = useState(180);
+  const [dispatchSecondsInput, setDispatchSecondsInput] = useState("180");
+  const [dispatchFilter, setDispatchFilter] = useState<DispatchFilter>("all");
   const [logisticsQueue, setLogisticsQueue] = useState<LogisticsQueueItem[]>([]);
   const [incidents, setIncidents] = useState<DeliveryIncident[]>([]);
   const [externalDeliveries, setExternalDeliveries] = useState<AdminDeliveryRequest[]>([]);
@@ -89,9 +104,18 @@ export default function AdminDashboard({ tab }: Props) {
         if (tab === "products") setProducts(await listPendingProducts());
         if (tab === "users") setAdminUsers(await listAdminUsers());
         if (tab === "deliveries") {
-          const [activeDeliveries, eligibleCouriers] = await Promise.all([listAllActiveDeliveries(), listAdminCourierAssignmentOptions()]);
+          const [activeDeliveries, eligibleCouriers, proposals, offerSeconds] = await Promise.all([
+            listAllActiveDeliveries(), listAdminCourierAssignmentOptions(), listAdminDispatchProposals(200, 0), getAdminDispatchOfferSeconds(),
+          ]);
           setDeliveries(activeDeliveries);
           setCouriers(eligibleCouriers);
+          setDispatchProposals(proposals);
+          const serverNow = Date.parse(proposals[0]?.server_now ?? "");
+          setDispatchServerOffset(Number.isFinite(serverNow) ? serverNow - Date.now() : 0);
+          setDispatchOffset(0);
+          setDispatchHasMore(proposals.length === 200);
+          setDispatchOfferSeconds(offerSeconds);
+          setDispatchSecondsInput(String(offerSeconds));
         }
         if (tab === "external_deliveries") setExternalDeliveries(await listAdminDeliveryRequests());
         if (tab === "orders") setOrders(await listAllOrders());
@@ -117,6 +141,41 @@ export default function AdminDashboard({ tab }: Props) {
     const timer = window.setTimeout(() => { void refresh(); }, 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "deliveries") return undefined;
+    const timer = window.setInterval(() => setDispatchNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== "deliveries") return undefined;
+    let disposed = false;
+    async function syncDispatchBoard() {
+      try {
+        const [proposals, activeDeliveries] = await Promise.all([listAdminDispatchProposals(200, 0), listAllActiveDeliveries()]);
+        if (disposed) return;
+        const serverNow = Date.parse(proposals[0]?.server_now ?? "");
+        setDispatchServerOffset(Number.isFinite(serverNow) ? serverNow - Date.now() : 0);
+        setDispatchProposals(proposals);
+        setDispatchOffset(0);
+        setDispatchHasMore(proposals.length === 200);
+        setDeliveries(activeDeliveries);
+      } catch (cause) {
+        if (!disposed) console.warn("Admin dispatch board refresh failed", cause);
+      }
+    }
+    const channel = supabase.channel("admin-dispatch-proposals")
+      .on("postgres_changes", { event: "*", schema: "public", table: "delivery_dispatch_offers" }, () => { void syncDispatchBoard(); })
+      .on("postgres_changes", { event: "*", schema: "public", table: "deliveries" }, () => { void syncDispatchBoard(); })
+      .subscribe();
+    const timer = window.setInterval(() => { void syncDispatchBoard(); }, 15000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      void supabase.removeChannel(channel);
+    };
   }, [tab]);
 
   useEffect(() => {
@@ -218,10 +277,10 @@ export default function AdminDashboard({ tab }: Props) {
     const ok = await assignDeliveryCourier(delivery.id, courierId);
     setBusyId(null);
     if (!ok) {
-      flashError("Échec de l'assignation. La livraison a peut-être déjà été attribuée.");
+      flashError("La proposition n’a pas pu être envoyée. Vérifiez la disponibilité du coursier et l’état de la course.");
       return;
     }
-    flashSuccess("Coursier assigné. La mission est maintenant visible dans son espace.");
+    flashSuccess("Proposition manuelle envoyée. Le coursier doit l’accepter avant toute affectation.");
     refresh();
   }
 
@@ -233,8 +292,38 @@ export default function AdminDashboard({ tab }: Props) {
       flashError(result.error === "pickup_coordinates_missing" ? "Auto-dispatch impossible : coordonnées du point de collecte manquantes." : "Aucun coursier disponible pour le moment. Le système réessaiera automatiquement.");
       return;
     }
-    flashSuccess("Offre envoyée au coursier disponible le plus proche. Il dispose de 3 minutes pour accepter.");
+    flashSuccess(`Proposition envoyée au coursier disponible le plus proche. Délai configuré : ${dispatchOfferSeconds} s.`);
     refresh();
+  }
+
+  async function handleSaveDispatchSeconds() {
+    const seconds = Number(dispatchSecondsInput);
+    if (!Number.isInteger(seconds) || seconds < 30 || seconds > 600) {
+      flashError("La durée doit être un nombre entier de 30 à 600 secondes.");
+      return;
+    }
+    setBusyId("dispatch-duration");
+    const result = await setAdminDispatchOfferSeconds(seconds);
+    setBusyId(null);
+    if (!result.success) { flashError("La durée n’a pas été enregistrée côté serveur."); return; }
+    setDispatchOfferSeconds(seconds);
+    flashSuccess("Durée serveur enregistrée. Les nouvelles propositions utiliseront ce délai.");
+  }
+
+  async function handleLoadMoreDispatchProposals() {
+    if (!dispatchHasMore || busyId === "dispatch-history") return;
+    setBusyId("dispatch-history");
+    const nextOffset = dispatchOffset + 200;
+    try {
+      const page = await listAdminDispatchProposals(200, nextOffset);
+      setDispatchProposals((current) => [...current, ...page]);
+      setDispatchOffset(nextOffset);
+      setDispatchHasMore(page.length === 200);
+    } catch {
+      flashError("L’historique complémentaire n’a pas pu être chargé.");
+    } finally {
+      setBusyId(null);
+    }
   }
 
   async function handleValidateOrderForDelivery(order: Order) {
@@ -387,11 +476,60 @@ export default function AdminDashboard({ tab }: Props) {
       </div>}
 
       {!loading && tab === "deliveries" && <div className="ac-list">
+        <section className="ac-card ac-card--pad">
+          <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+            <div><h2 className="ac-section-title">Dispatch et historique des propositions</h2><p className="ac-text-sm">Le dispatch automatique et l’envoi manuel créent une offre identique. Une course n’est affectée qu’après acceptation du coursier.</p></div>
+            <div className="ac-flex ac-gap-8 ac-items-center">
+              <label className="ac-text-sm" htmlFor="dispatch-offer-seconds">Délai de réponse (secondes)</label>
+              <input id="dispatch-offer-seconds" className="ac-input" type="number" min={30} max={600} step={1} value={dispatchSecondsInput} onChange={(event) => setDispatchSecondsInput(event.target.value)} style={{ width: 110 }} />
+              <button className="ac-btn ac-btn--primary ac-btn--sm" type="button" disabled={busyId === "dispatch-duration"} onClick={() => void handleSaveDispatchSeconds()}>{busyId === "dispatch-duration" ? "Enregistrement…" : "Enregistrer"}</button>
+            </div>
+          </div>
+          <p className="ac-help-text">Valeur serveur actuelle : {dispatchOfferSeconds} secondes. Les offres déjà émises gardent leur échéance; le réglage ne concerne que les nouvelles offres.</p>
+          <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8" role="group" aria-label="Filtrer l’historique du dispatch">
+            {(["all", "automatic", "manual", "pending", "rejected", "expired", "accepted", "no_courier"] as DispatchFilter[]).map((filter) => {
+              const label: Record<DispatchFilter, string> = { all: "Tout", automatic: "Automatique", manual: "Manuel", pending: "En attente", rejected: "Refusées", expired: "Expirées", accepted: "Acceptées", no_courier: "Sans coursier" };
+              const count = dispatchProposals.filter((proposal) => matchesDispatchFilter(proposal, filter)).length;
+              return <button key={filter} type="button" className={`ac-btn ac-btn--sm ${dispatchFilter === filter ? "ac-btn--primary" : "ac-btn--outline"}`} aria-pressed={dispatchFilter === filter} onClick={() => setDispatchFilter(filter)}>{label[filter]} ({count})</button>;
+            })}
+          </div>
+          <div className="ac-list ac-mt-8">
+            {dispatchProposals.filter((proposal) => matchesDispatchFilter(proposal, dispatchFilter)).map((proposal) => {
+              const remaining = proposal.expires_at && proposal.offer_status === "pending"
+                ? Math.max(0, Math.ceil((Date.parse(proposal.expires_at) - (dispatchNow + dispatchServerOffset)) / 1000))
+                : null;
+              const liveDelivery = deliveries.find((delivery) => delivery.id === proposal.delivery_id);
+              return <article key={`${proposal.delivery_id}:${proposal.offer_id ?? "none"}`} className="ac-card ac-card--pad">
+                <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+                  <div className="ac-row__main"><span className="ac-row__title">Course #{proposal.delivery_id.slice(0, 8).toUpperCase()} · {proposal.delivery_mode ?? "mode non précisé"}</span><span className="ac-row__meta">{proposal.pickup_address} → {proposal.delivery_address}</span></div>
+                  <div className="ac-flex ac-gap-8 ac-items-center ac-flex-wrap">
+                    <span className="ac-badge ac-badge--neutral">{proposal.offer_source === "manual" ? "Proposition manuelle" : proposal.offer_source === "automatic" ? "Dispatch automatique" : "Sans proposition"}</span>
+                    <span className={`ac-badge ${proposal.offer_status === "accepted" ? "ac-badge--success" : proposal.offer_status === "rejected" || proposal.offer_status === "expired" ? "ac-badge--warning" : "ac-badge--brand"}`}>{proposal.offer_status ?? (proposal.delivery_status === "waiting" ? "Sans coursier" : proposal.delivery_status)}</span>
+                    {remaining !== null && <span className="ac-badge ac-badge--warning">{remaining > 0 ? `Échéance dans ${remaining} s` : "Échéance atteinte · resynchronisation"}</span>}
+                    {liveDelivery && proposal.delivery_status === "waiting" && proposal.offer_status !== "pending" && <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" disabled={busyId === liveDelivery.id} onClick={() => void handleNearestAssignment(liveDelivery)}>Reproposer au plus proche</button>}
+                  </div>
+                </div>
+                <div className="ac-detail-grid ac-mt-8">
+                  <div><span className="ac-detail-label">Coursier sollicité</span><strong>{proposal.courier_name ?? "Aucun"}</strong></div>
+                  <div><span className="ac-detail-label">Gain coursier</span><strong>{proposal.courier_amount == null ? "Non communiqué" : formatFCFA(proposal.courier_amount)}</strong></div>
+                  <div><span className="ac-detail-label">Distance / durée</span><strong>{proposal.route_distance_km == null ? "Distance non disponible" : `${proposal.route_distance_km.toFixed(1)} km`} · {proposal.route_duration_seconds == null ? "durée non disponible" : `${Math.round(proposal.route_duration_seconds / 60)} min`}</strong></div>
+                  <div><span className="ac-detail-label">Proposé / échéance</span><strong>{proposal.offered_at ? formatDateShort(proposal.offered_at) : "Pas encore proposé"}{proposal.expires_at ? ` · ${new Date(proposal.expires_at).toLocaleTimeString("fr-FR")}` : ""}</strong></div>
+                  <div><span className="ac-detail-label">Réponse</span><strong>{proposal.responded_at ? formatDateShort(proposal.responded_at) : "En attente"}</strong></div>
+                  <div><span className="ac-detail-label">Colis</span><strong>{proposal.package_description || "Description non renseignée"}</strong></div>
+                </div>
+                {proposal.response_reason && <p className="ac-text-sm ac-mt-8"><strong>Motif / événement :</strong> {proposal.response_reason}</p>}
+                {proposal.customer_instructions && <p className="ac-text-sm"><strong>Précisions client :</strong> {proposal.customer_instructions}</p>}
+                {proposal.incident_id && <p className="ac-alert ac-alert--danger ac-mt-8">Incident colis suspect enregistré · #{proposal.incident_id.slice(0, 8).toUpperCase()}</p>}
+              </article>;
+            })}
+          </div>
+          {dispatchHasMore && <button className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" type="button" disabled={busyId === "dispatch-history"} onClick={() => void handleLoadMoreDispatchProposals()}>{busyId === "dispatch-history" ? "Chargement…" : "Charger l’historique suivant"}</button>}
+        </section>
         {deliveries.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🚚</div><div className="ac-empty__title">Aucune livraison active</div></div>}
         {deliveries.map((delivery) => <div key={delivery.id} className="ac-card ac-card--pad">
           <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
             <div className="ac-row__main"><span className="ac-row__title">{delivery.order_id ? `Commande #${delivery.order_id.slice(0, 8).toUpperCase()}` : `Course ${delivery.delivery_mode ?? "externe"}`}</span><span className="ac-row__meta">{delivery.delivery_address}</span></div>
-            <div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Assigner au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Assigner manuellement</option>{couriers.map((courier) => <option key={courier.courier_id} value={courier.courier_id} disabled={!courier.assignable}>{courier.courier_name}{courier.is_busy ? " — OCCUPÉ" : courier.assignable ? " — DISPONIBLE" : " — HORS LIGNE"}</option>)}</select></>}</div>
+            <div className="ac-flex ac-gap-8 ac-items-center"><span className="ac-badge ac-badge--brand">{DELIVERY_STATUS_LABELS[delivery.status]}</span>{delivery.status === "waiting" && <><button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === delivery.id} onClick={() => void handleNearestAssignment(delivery)}>Proposer au plus proche</button><select className="ac-select" defaultValue="" disabled={busyId === delivery.id} onChange={(event) => void handleAssignCourier(delivery, event.target.value)}><option value="" disabled>Proposer manuellement</option>{couriers.map((courier) => <option key={courier.courier_id} value={courier.courier_id} disabled={!courier.assignable}>{courier.courier_name}{courier.is_busy ? " — OCCUPÉ" : courier.assignable ? " — DISPONIBLE" : " — HORS LIGNE"}</option>)}</select></>}</div>
           </div>
           {delivery.courier_id && ["assigned", "accepted", "picked_up", "in_progress"].includes(delivery.status) && <LiveTracking delivery={delivery} />}
         </div>)}
@@ -587,6 +725,7 @@ function incidentLabel(code: DeliveryIncident["code"]): string {
     courier_position_invalid: "Position du coursier invalide",
     courier_position_stale: "Position du coursier obsolète",
     route_provider_unavailable: "Fournisseur d’itinéraire indisponible",
+    suspected_package: "Colis signalé comme suspect",
   };
   return labels[code];
 }
