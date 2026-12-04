@@ -253,25 +253,6 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         </strong>
         {currentInstruction?.distanceMeters != null && <span className="ac-courier-route__distance">Dans {distance(currentInstruction.distanceMeters)}</span>}
       </section>
-      <section className="ac-courier-route__summary" aria-label="Résumé du trajet">
-        <div className="ac-courier-route__destination">
-          <span>Vers {targetPhrase}</span>
-          <strong>{targetAddress}</strong>
-        </div>
-        {positionFresh && delivery.remaining_route_distance_m != null
-          ? <div className="ac-courier-route__metrics">
-            <strong>{distance(delivery.remaining_route_distance_m)}</strong>
-            {delivery.remaining_route_duration_seconds != null && <strong>{duration(delivery.remaining_route_duration_seconds)}</strong>}
-          </div>
-          : <p className="ac-courier-route__stale-note">Distance et ETA masquées : position GPS non confirmée comme récente.</p>}
-        <div className="ac-courier-route__footer">
-          <span>{realtimeConnected ? "Temps réel connecté" : "Synchronisation de secours active"}
-            {(courierPosition.accuracy_m ?? accuracyMeters) != null && ` · précision ≈ ${Math.round(courierPosition.accuracy_m ?? accuracyMeters!)} m`}
-          </span>
-          <a className="ac-btn ac-btn--primary ac-btn--sm" href={navigationUrl} target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
-        </div>
-        {routeError && <p className="ac-courier-route__error" role="alert">{routeError}</p>}
-      </section>
     </div>}
   </div>;
 }
