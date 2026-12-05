@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Delivery } from "../../types";
 import { calculateRemainingDeliveryRoute, getCourierDelivery, getCourierLivePosition } from "../../services/deliveryService";
 import { supabase } from "../../lib/supabase";
@@ -41,6 +41,32 @@ function googleNavigationUrl(destination: Destination | null, address: string) {
   return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(target)}&travelmode=driving&dir_action=navigate`;
 }
 
+function instructionStorageKey(deliveryId: string) {
+  return `alliance-courier-live-instruction:${deliveryId}`;
+}
+
+function readStoredInstruction(deliveryId: string): Instruction | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const saved = window.localStorage.getItem(instructionStorageKey(deliveryId));
+    if (!saved) return null;
+    const value = JSON.parse(saved) as { instruction?: unknown; distanceMeters?: unknown };
+    if (typeof value.instruction !== "string" || !value.instruction.trim()) return null;
+    return {
+      instruction: value.instruction.trim(),
+      distanceMeters: typeof value.distanceMeters === "number" && Number.isFinite(value.distanceMeters)
+        ? value.distanceMeters
+        : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeInstruction(value: string) {
+  return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("fr-FR");
+}
+
 export default function CourierLiveRoute({ delivery: initial }: Props) {
   const [delivery, setDelivery] = useState(initial);
   const [courierPosition, setCourierPosition] = useState<{ latitude: number; longitude: number; accuracy_m: number | null; last_seen_at: string } | null>(null);
@@ -48,14 +74,33 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
   const [routeLoading, setRouteLoading] = useState(false);
   const [destination, setDestination] = useState<Destination | null>(null);
   const [accuracyMeters, setAccuracyMeters] = useState<number | null>(null);
-  const [instructions, setInstructions] = useState<Instruction[]>([]);
+  const [currentInstruction, setCurrentInstruction] = useState<Instruction | null>(() => readStoredInstruction(initial.id));
+  const currentInstructionRef = useRef(currentInstruction);
   const [realtimeConnected, setRealtimeConnected] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(true);
   const [clock, setClock] = useState(() => Date.now());
+  const updateCurrentInstruction = useCallback((incoming: Instruction[]) => {
+    const next = incoming.find((item) => {
+      const text = item.instruction.trim();
+      return text.length > 0 && !/^rejoignez (?:la destination du client|le point de collecte)\.?$/i.test(text);
+    });
+    if (!next) return;
+
+    const current = currentInstructionRef.current;
+    if (current && normalizeInstruction(current.instruction) === normalizeInstruction(next.instruction)) return;
+
+    const accepted = { instruction: next.instruction.trim(), distanceMeters: next.distanceMeters };
+    currentInstructionRef.current = accepted;
+    setCurrentInstruction(accepted);
+    try {
+      window.localStorage.setItem(instructionStorageKey(initial.id), JSON.stringify(accepted));
+    } catch {
+      // Keep the active-screen behavior even when browser storage is unavailable.
+    }
+  }, [initial.id]);
   const positionAgeMs = courierPosition ? clock - Date.parse(courierPosition.last_seen_at) : Number.POSITIVE_INFINITY;
   const positionFresh = Boolean(courierPosition && positionAgeMs <= 120_000 && positionAgeMs >= -5_000);
   const targetKind = destination?.kind ?? (delivery.status === "accepted" ? "pickup" : "delivery");
-  const targetTitle = targetKind === "pickup" ? "point de collecte" : "destination du client";
   const targetPhrase = targetKind === "pickup" ? "le point de collecte" : "la destination du client";
   const targetAddress = destination?.address || (targetKind === "pickup" ? delivery.pickup_address : delivery.delivery_address);
   const navigationUrl = googleNavigationUrl(destination, targetAddress);
@@ -91,13 +136,12 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         if (result.destination) setDestination(result.destination);
         if (result.accuracyMeters != null) setAccuracyMeters(result.accuracyMeters);
         if (!result.success) {
-          setInstructions([]);
           setRouteError(routeErrorMessage(result.error ?? "route_request_failed"));
           return;
         }
 
         setRouteError(null);
-        setInstructions(result.instructions ?? []);
+        updateCurrentInstruction(result.instructions ?? []);
         if (result.geometry && result.distanceMeters != null && result.durationSeconds != null) {
           setDelivery((current) => ({
             ...current,
@@ -110,7 +154,6 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         }
       } catch {
         if (!stopped) {
-          setInstructions([]);
           setRouteError(routeErrorMessage("route_request_failed"));
         }
       } finally {
@@ -154,7 +197,6 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         });
         if (nextTarget) {
           setDestination((current) => current?.kind === nextTarget ? current : null);
-          setInstructions([]);
           setRouteError(null);
           void refresh();
         }
@@ -183,26 +225,9 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       window.clearInterval(timer);
       void supabase.removeChannel(channel);
     };
-  }, [initial.id, initial.courier_id]);
+  }, [initial.id, initial.courier_id, updateCurrentInstruction]);
 
   const positionAgeSeconds = courierPosition ? Math.max(0, Math.floor(positionAgeMs / 1000)) : null;
-
-  if (!courierPosition) {
-    return <div className="ac-card ac-card--pad ac-courier-route">
-      <strong>Navigation de la mission vers {targetPhrase}</strong>
-      <p className="ac-text-sm ac-mt-8">Aucune position GPS valide n’est actuellement disponible. Vérifiez les autorisations de localisation et l’état du service GPS.</p>
-      {!destination && <p className="ac-text-sm ac-mt-8">Le point GPS exact n’est pas encore chargé; le lien de secours utilisera l’adresse enregistrée et peut être moins précis.</p>}
-      {routeError && <p className="ac-alert ac-alert--info ac-mt-8" role="alert">{routeError}</p>}
-      <a className="ac-btn ac-btn--primary ac-mt-8" href={navigationUrl} target="_blank" rel="noopener noreferrer">
-        Ouvrir Google Maps vers {targetTitle} ↗
-      </a>
-    </div>;
-  }
-
-  const currentInstruction = instructions.find((item) => {
-    const text = item.instruction.trim();
-    return text.length > 0 && !/^rejoignez (?:la destination du client|le point de collecte)\.?$/i.test(text);
-  });
 
   return <div className={`ac-courier-route${fullscreen ? " ac-courier-route--fullscreen" : ""}`}>
     {!fullscreen && <div className="ac-card ac-card--pad ac-mb-8" role="status" aria-live="polite">
@@ -224,42 +249,41 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
         Distance restante : <strong>{distance(delivery.remaining_route_distance_m)}</strong>
         {delivery.remaining_route_duration_seconds != null && <> · ETA estimée : <strong>{duration(delivery.remaining_route_duration_seconds)}</strong></>}
       </p>}
-      {!positionFresh && <p className="ac-alert ac-alert--info ac-mt-8">Distance restante et ETA masquées tant qu’une position GPS récente n’est pas confirmée.</p>}
+      {!positionFresh && courierPosition && <p className="ac-alert ac-alert--info ac-mt-8">Distance restante et ETA masquées tant qu’une position GPS récente n’est pas confirmée.</p>}
       <p className="ac-text-sm ac-mt-8" role="status" aria-live="polite">
-        {positionFresh ? `Position GPS synchronisée il y a ${positionAgeSeconds} s.` : `Position GPS ancienne — dernière synchronisation il y a ${positionAgeSeconds} s; elle n’est pas considérée comme actuelle.`}
+        {!courierPosition ? "Position GPS indisponible." : positionFresh ? `Position GPS synchronisée il y a ${positionAgeSeconds} s.` : `Position GPS ancienne — dernière synchronisation il y a ${positionAgeSeconds} s; elle n’est pas considérée comme actuelle.`}
         {realtimeConnected ? " Flux temps réel connecté." : " Reconnexion temps réel en cours; contrôle de secours actif."}
       </p>
-      {(courierPosition.accuracy_m ?? accuracyMeters) != null && <p className="ac-text-sm ac-mt-8">Précision GPS rapportée : environ {Math.round(courierPosition.accuracy_m ?? accuracyMeters!)} m.</p>}
+      {(courierPosition?.accuracy_m ?? accuracyMeters) != null && <p className="ac-text-sm ac-mt-8">Précision GPS rapportée : environ {Math.round(courierPosition?.accuracy_m ?? accuracyMeters!)} m.</p>}
       {!destination && <p className="ac-text-sm ac-mt-8">Le point GPS exact n’est pas encore disponible; le lien de secours ci-dessus utilisera l’adresse enregistrée.</p>}
-      {currentInstruction && <div className="ac-alert ac-alert--info ac-mt-8">
-        <strong>Prochaine indication</strong>
-        <p className="ac-text-sm ac-mt-8">{currentInstruction.instruction}</p>
-        {currentInstruction.distanceMeters != null && <p className="ac-text-sm ac-mt-8">Distance jusqu’à l’indication : {distance(currentInstruction.distanceMeters)}</p>}
-      </div>}
+      <section className="ac-courier-route__instruction ac-courier-route__instruction--inline" aria-label="Instruction réelle de conduite" aria-live="polite">
+        {currentInstruction && <>
+          <strong className="ac-courier-route__direction">{currentInstruction.instruction}</strong>
+          {currentInstruction.distanceMeters != null && <span className="ac-courier-route__distance">Dans {distance(currentInstruction.distanceMeters)}</span>}
+        </>}
+      </section>
       {routeLoading && <p className="ac-text-sm ac-mt-8">Actualisation de la position, du tracé et de l’ETA…</p>}
       {delivery.remaining_route_calculated_at && <p className="ac-text-sm ac-mt-8">Calcul actualisé à {new Date(delivery.remaining_route_calculated_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}.</p>}
       {routeError && <p className="ac-alert ac-alert--info ac-mt-8" role="alert">{routeError}</p>}
       <p className="ac-text-sm ac-mt-8">L’ETA est une estimation routière. Gardez le GPS activé et cette page au premier plan pour des mises à jour régulières.</p>
     </div>}
-    <MapboxRouteMap
+    {courierPosition && <MapboxRouteMap
       className={fullscreen ? "ac-courier-route__map" : undefined}
       courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: positionFresh ? "Position GPS actualisée depuis Supabase" : "Dernière position connue — ancienne", color: positionFresh ? "#1f6feb" : "#d97706" }}
       destination={destinationPosition ? { ...destinationPosition, label: targetKind === "pickup" ? "Point de collecte enregistré" : "Destination enregistrée", color: "#dc2626" } : null}
       geometry={positionFresh ? delivery.remaining_route_geometry : null}
       height={fullscreen ? "100%" : 340}
-    />
+    />}
     {fullscreen && <div className="ac-courier-route__overlay">
-      {currentInstruction ? (
-        <section className="ac-courier-route__instruction" aria-label="Instruction réelle de conduite" aria-live="polite">
-          <div className="ac-courier-route__topline">
-            <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
-          </div>
-          <strong className="ac-courier-route__direction">{currentInstruction.instruction.trim()}</strong>
+      <section className="ac-courier-route__instruction" aria-label="Instruction réelle de conduite" aria-live="polite">
+        <div className="ac-courier-route__topline">
+          <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
+        </div>
+        {currentInstruction && <>
+          <strong className="ac-courier-route__direction">{currentInstruction.instruction}</strong>
           {currentInstruction.distanceMeters != null && <span className="ac-courier-route__distance">Dans {distance(currentInstruction.distanceMeters)}</span>}
-        </section>
-      ) : (
-        <button type="button" className="ac-courier-route__exit" onClick={() => setFullscreen(false)} aria-label="Quitter le plein écran">×</button>
-      )}
+        </>}
+      </section>
     </div>}
   </div>;
 }
