@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import type { DispatchOffer } from "../../types";
 import { formatFCFA } from "../../utils/format";
 import "./CourierDispatchOfferScreen.css";
@@ -10,6 +11,7 @@ type Props = {
   onAccept: () => void;
   onReject: (reason?: string) => void;
   onReportSuspicious: (reason?: string) => void;
+  onMuteAlert?: () => void;
 };
 
 function durationLabel(seconds: number | null | undefined): string {
@@ -31,18 +33,31 @@ export default function CourierDispatchOfferScreen({
   onAccept,
   onReject,
   onReportSuspicious,
+  onMuteAlert,
 }: Props) {
   const [action, setAction] = useState<"none" | "reject" | "suspect">("none");
   const [reason, setReason] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [alertElapsed, setAlertElapsed] = useState(0);
   const isOfferActive = secondsRemaining > 0;
+  const isAlertActive = isOfferActive && !muted && alertElapsed < 40;
 
   useEffect(() => {
+    const startedAt = Date.now();
+    const timer = window.setInterval(() => {
+      setAlertElapsed(Math.min(40, Math.floor((Date.now() - startedAt) / 1000)));
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [offer.id]);
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) return;
     let audio: AudioContext | null = null;
     let interval = 0;
     let resumeHandler: (() => void) | null = null;
     const stopVibration = () => navigator.vibrate?.(0);
     const beep = () => {
-      if (document.visibilityState !== "visible" || !isOfferActive) return;
+      if (document.visibilityState !== "visible" || !isAlertActive) return;
       try {
         audio ??= new window.AudioContext();
         if (audio.state === "suspended") return;
@@ -78,7 +93,7 @@ export default function CourierDispatchOfferScreen({
       stopVibration();
       if (audio && audio.state !== "closed") void audio.close().catch(() => undefined);
     };
-  }, [offer.id, isOfferActive]);
+  }, [offer.id, isAlertActive]);
 
   const minutes = Math.floor(Math.max(0, secondsRemaining) / 60);
   const seconds = Math.max(0, secondsRemaining) % 60;
@@ -103,6 +118,15 @@ export default function CourierDispatchOfferScreen({
             <strong>{timeLabel}</strong>
           </div>
         </header>
+
+        {isOfferActive && (
+          <div className="ac-dispatch-screen__alert-control" role="status">
+            <span>{isAlertActive ? `Sonnerie active · ${40 - alertElapsed} s maximum` : "Sonnerie arrêtée"}</span>
+            <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" disabled={!isAlertActive} onClick={() => { setMuted(true); onMuteAlert?.(); }}>
+              Couper
+            </button>
+          </div>
+        )}
 
         <div className="ac-dispatch-screen__content">
           <section className="ac-dispatch-screen__earning" aria-label="Gain estimé">

@@ -26,6 +26,7 @@ import type { Delivery, DeliveryConfirmationQr as DeliveryConfirmationQrPayload,
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import { enableWebPush, isWebPushSupported } from "../../services/webPushService";
 import { isNativeAndroid, startNativeCourierLocation, stopNativeCourierLocation, updateNativeCourierLocation } from "../../services/nativeCourierLocation";
+import { stopNativeAlert } from "../../services/mobileUpdatePushService";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
@@ -487,12 +488,14 @@ export default function CourierDashboard({ userId }: Props) {
 
       {focusedOffer && (
         <CourierDispatchOfferScreen
+          key={focusedOffer.id}
           offer={focusedOffer}
           secondsRemaining={secondsRemaining}
           busy={busyOfferId === focusedOffer.id}
           onAccept={() => { void answerDispatchOffer("accept"); }}
           onReject={(reason) => { void answerDispatchOffer("reject", reason); }}
           onReportSuspicious={(reason) => { void answerDispatchOffer("suspect", reason); }}
+          onMuteAlert={() => { void stopNativeAlert("dispatch_offer", focusedOffer.id); }}
         />
       )}
 

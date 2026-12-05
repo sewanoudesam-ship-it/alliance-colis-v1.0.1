@@ -16,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeUpdatePlugin.class);
+        registerPlugin(NativeAlertsPlugin.class);
         super.onCreate(savedInstanceState);
         requestClientPermissions();
     }

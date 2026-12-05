@@ -1,16 +1,21 @@
-import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
-import { LocalNotifications } from "@capacitor/local-notifications";
 import { supabase } from "../lib/supabase";
 import { openMobileUpdate } from "./mobileUpdateService";
 import { navigateWithParams } from "../lib/navigation";
+import { markNotificationRead } from "./notificationService";
+
+type NativeAlertsPlugin = {
+  consumeLaunchAction(): Promise<Record<string, string | undefined>>;
+  stopAlert(options: { referenceType: string; referenceId: string }): Promise<void>;
+};
+const NativeAlerts = registerPlugin<NativeAlertsPlugin>("NativeAlerts");
 
 const APP_ID = import.meta.env.VITE_MOBILE_APP_ID;
 const STORAGE_PREFIX = "alliance-colis.mobile-update-push";
 const REFRESH_EVENT = "alliance-colis:mobile-update-push-refresh";
 export const NATIVE_NOTIFICATION_REFRESH_EVENT = "alliance-colis:native-notification-refresh";
 const ACTION_EVENT = "alliance-colis:mobile-update-push-action";
-const BUSINESS_CHANNEL_ID = "alliance-business";
 let listenerSetup: Promise<void> | null = null;
 let tokenHandler: ((token: string) => Promise<void>) | null = null;
 let tokenRegistration: Promise<void> | null = null;
@@ -64,9 +69,21 @@ async function handleNotificationAction(data: Record<string, unknown> | undefine
   const referenceType = typeof data.referenceType === "string" ? data.referenceType : "";
   const referenceId = typeof data.referenceId === "string" ? data.referenceId : "";
   const notificationType = typeof data.notificationType === "string" ? data.notificationType : "";
+  const notificationId = typeof data.notificationId === "string" ? data.notificationId : "";
+  if (notificationId) {
+    const { data: authData } = await supabase.auth.getUser();
+    if (authData.user?.id) {
+      const surface: "professional" | "customer" = APP_ID === "com.alliancecolis.pro" ? "professional" : "customer";
+      try { await markNotificationRead(notificationId, authData.user.id, surface); } catch { /* Navigation remains available when acknowledgement is offline. */ }
+    }
+  }
   if (APP_ID === "com.alliancecolis.pro") {
     if (referenceType === "dispatch_offer" && referenceId) {
       navigateWithParams({ workspace: "professional", section: "active", dispatch_offer_id: referenceId, tab: undefined });
+      return;
+    }
+    if (notificationType === "order" && referenceType === "order" && referenceId) {
+      navigateWithParams({ workspace: "professional", section: "orders", order_id: referenceId, tab: undefined, dispatch_offer_id: undefined });
       return;
     }
     if (notificationType === "kyc" || referenceType === "kyc" || referenceType === "kyc_case") {
@@ -100,27 +117,15 @@ async function handleNotificationAction(data: Record<string, unknown> | undefine
   }
 }
 
-function localNotificationId(value: unknown): number {
-  const text = typeof value === "string" && value ? value : `${Date.now()}`;
-  let hash = 0;
-  for (let index = 0; index < text.length; index += 1) hash = (hash * 31 + text.charCodeAt(index)) | 0;
-  return Math.abs(hash) || 1;
-}
 async function setupListeners(): Promise<void> {
   if (listenerSetup) return listenerSetup;
   listenerSetup = (async () => {
-    try {
-      await LocalNotifications.createChannel({
-        id: BUSINESS_CHANNEL_ID,
-        name: "Notifications Alliance Colis",
-        description: "Paiements, courses et portefeuille",
-        importance: 5,
-        visibility: 1,
-        vibration: true,
-      });
-    } catch {
-      // FCM conserve son canal Android par défaut si la création échoue.
-    }
+    const consumeNativeAction = async () => {
+      try {
+        const action = await NativeAlerts.consumeLaunchAction();
+        if (action.type) await handleNotificationAction({ ...action, appId: APP_ID, notificationType: "order" });
+      } catch { /* The native bridge may be unavailable during a web preview. */ }
+    };
     listenerHandles.push(await PushNotifications.addListener("registration", ({ value }) => {
       if (tokenHandler && value) void tokenHandler(value);
     }));
@@ -131,25 +136,14 @@ async function setupListeners(): Promise<void> {
       if (notification.data?.type === "mobile_update") window.dispatchEvent(new Event(REFRESH_EVENT));
       if (notification.data?.type === "app_notification") {
         window.dispatchEvent(new Event(NATIVE_NOTIFICATION_REFRESH_EVENT));
-        if (notification.data.appId === APP_ID) {
-          void LocalNotifications.schedule({
-            notifications: [{
-              id: localNotificationId(notification.data.notificationId),
-              title: notification.title || "Alliance Colis",
-              body: notification.body || "Vous avez une nouvelle notification.",
-              channelId: BUSINESS_CHANNEL_ID,
-              extra: notification.data,
-            }],
-          }).catch(() => undefined);
-        }
       }
     }));
     listenerHandles.push(await PushNotifications.addListener("pushNotificationActionPerformed", ({ notification }) => {
       void handleNotificationAction(notification.data as Record<string, unknown> | undefined);
     }));
-    listenerHandles.push(await LocalNotifications.addListener("localNotificationActionPerformed", ({ notification }) => {
-      void handleNotificationAction(notification.extra as Record<string, unknown> | undefined);
-    }));
+    window.addEventListener("focus", () => { void consumeNativeAction(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void consumeNativeAction(); });
+    void consumeNativeAction();
   })().catch((error) => {
     listenerSetup = null;
     throw error;
@@ -167,6 +161,12 @@ async function registerToken(userId: string, token: string): Promise<void> {
   }
   const { error } = await supabase.rpc("register_mobile_update_device", { p_fcm_token: token, p_app_id: APP_ID });
   if (error) throw new Error("Impossible d’enregistrer cet appareil. Réessayez plus tard.");
+  const { error: capabilityError } = await supabase.rpc("register_mobile_native_alerts", {
+    p_fcm_token: token,
+    p_app_id: APP_ID,
+    p_protocol_version: 2,
+  });
+  if (capabilityError) throw new Error("Impossible d’activer le format natif des alertes sur cet appareil.");
   // The token stays private in local storage solely to restore registration and support opt-out.
   try { localStorage.setItem(storageKey(userId), token); } catch { /* local state can be unavailable in private contexts */ }
 }
@@ -252,4 +252,9 @@ export function onMobileUpdatePushRefresh(callback: () => void): () => void {
 export function onMobileUpdatePushAction(callback: () => void): () => void {
   window.addEventListener(ACTION_EVENT, callback);
   return () => window.removeEventListener(ACTION_EVENT, callback);
+}
+
+export async function stopNativeAlert(referenceType: string, referenceId: string): Promise<void> {
+  if (!Capacitor.isNativePlatform() || !referenceType || !referenceId) return;
+  await NativeAlerts.stopAlert({ referenceType, referenceId });
 }

@@ -37,6 +37,7 @@ type ToastState = { type: "success" | "danger"; text: string } | null;
 export default function SellerDashboard({ userId }: Props) {
   const [shop, setShop] = useState<Shop | null | undefined>(undefined);
   const [tab, setTab] = useState<Tab>(readSellerTab);
+  const [focusedOrderId, setFocusedOrderId] = useState<string | undefined>(() => new URLSearchParams(window.location.search).get("order_id") ?? undefined);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [preparations, setPreparations] = useState<ShopPreparation[]>([]);
@@ -50,10 +51,21 @@ export default function SellerDashboard({ userId }: Props) {
   const [toast, setToast] = useState<ToastState>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  useEffect(() => subscribeToNavigation(() => setTab(readSellerTab())), []);
+  useEffect(() => subscribeToNavigation(() => {
+    setTab(readSellerTab());
+    setFocusedOrderId(new URLSearchParams(window.location.search).get("order_id") ?? undefined);
+  }), []);
+
+  useEffect(() => {
+    if (tab !== "orders" || !focusedOrderId || orders.length === 0) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById(`ac-seller-order-${focusedOrderId}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [focusedOrderId, orders.length, tab]);
 
   function selectTab(nextTab: Tab) {
-    navigateWithParams({ workspace: "professional", section: nextTab });
+    navigateWithParams({ workspace: "professional", section: nextTab, order_id: undefined });
   }
 
   function flashSuccess(text: string) {
@@ -349,7 +361,7 @@ export default function SellerDashboard({ userId }: Props) {
           {orders.map((o) => {
             const orderItems = (o.order_items ?? []).filter((orderItem) => orderItem.shop_id === shop.id);
             const itemRows = itemFulfillments.filter((item) => item.order_id === o.id && item.shop_id === shop.id);
-            return <div key={o.id} className="ac-card ac-card--pad ac-seller-order-card">
+            return <div key={o.id} id={`ac-seller-order-${o.id}`} className="ac-card ac-card--pad ac-seller-order-card" style={focusedOrderId === o.id ? { outline: "3px solid #f5b544", scrollMarginTop: 120 } : undefined}>
               <div className="ac-seller-order-card__head">
                 <div><span className="ac-row__title">Commande {formatOrderReference(o)}</span><span className="ac-row__meta">{formatDateShort(o.created_at)} · {orderItems.length} article(s)</span></div>
                 <span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[o.status]}</span>
