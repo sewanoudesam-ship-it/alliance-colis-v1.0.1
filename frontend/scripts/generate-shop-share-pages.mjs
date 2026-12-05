@@ -187,6 +187,133 @@ async function createSocialImage(shop, fallbackImage) {
   }
 }
 
+async function loadProducts() {
+  const supabaseUrl = process.env.VITE_SUPABASE_URL;
+  const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY;
+  if (!supabaseUrl || !supabaseAnonKey) return [];
+  try {
+    const response = await fetch(`${supabaseUrl}/rest/v1/rpc/get_public_product_share_metadata`, {
+      method: "POST",
+      headers: {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+        "Content-Type": "application/json",
+      },
+      body: "{}",
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) {
+      console.warn(`Public product share metadata RPC returned HTTP ${response.status}`);
+      return [];
+    }
+    const value = await response.json();
+    if (!Array.isArray(value)) return [];
+    return value.filter((product) => product && /^[a-f0-9]{24}$/i.test(String(product.public_share_id ?? "")) && String(product.name ?? "").trim());
+  } catch (error) {
+    console.warn("Impossible de charger les métadonnées publiques des produits:", error.message);
+    return [];
+  }
+}
+
+async function createProductSocialImage(product, fallbackImage) {
+  const source = String(product.image_url ?? "").trim();
+  let sourceUrl;
+  let supabaseOrigin;
+  try {
+    sourceUrl = new URL(source);
+    supabaseOrigin = process.env.VITE_SUPABASE_URL ? new URL(process.env.VITE_SUPABASE_URL).origin : "";
+  } catch {
+    return fallbackImageMetadata(fallbackImage, product.name);
+  }
+  if (sourceUrl.protocol !== "https:" || !supabaseOrigin || sourceUrl.origin !== supabaseOrigin
+      || !sourceUrl.pathname.startsWith("/storage/v1/object/public/products/")) {
+    return fallbackImageMetadata(fallbackImage, product.name);
+  }
+  try {
+    const response = await fetch(sourceUrl, { redirect: "error", signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(`image fetch returned HTTP ${response.status}`);
+    const contentLength = Number(response.headers.get("content-length") ?? 0);
+    if (Number.isFinite(contentLength) && contentLength > MAX_SOURCE_IMAGE_BYTES) throw new Error("source image exceeds build limit");
+    if (!response.headers.get("content-type")?.toLowerCase().startsWith("image/")) throw new Error("source response is not an image");
+    const input = await readImageWithLimit(response);
+    if (input.length === 0) throw new Error("source image is empty");
+    const output = await sharp(input, { limitInputPixels: 40_000_000 })
+      .rotate()
+      .resize(1200, 630, { fit: "contain", background: "#ffffff" })
+      .flatten({ background: "#ffffff" })
+      .jpeg({ quality: 84, mozjpeg: true })
+      .toBuffer();
+    const hash = createHash("sha256").update(output).digest("hex").slice(0, 16);
+    const relativePath = `share/products/${product.public_share_id}-${hash}.jpg`;
+    const outputPath = new URL(relativePath, DIST);
+    await mkdir(new URL(".", outputPath), { recursive: true });
+    await writeFile(outputPath, output);
+    return { url: `${ORIGIN}/${relativePath}`, type: "image/jpeg", width: 1200, height: 630, alt: `Alliance Colis — ${product.name}` };
+  } catch (error) {
+    console.warn(`Image de partage optimisée indisponible pour ${product.public_share_id}: ${error.message}`);
+    return fallbackImageMetadata(fallbackImage, product.name);
+  }
+}
+
+function normalizeProduct(product) {
+  if (!product || typeof product !== "object") return null;
+  const publicShareId = String(product.public_share_id ?? "").trim().toLowerCase();
+  const name = String(product.name ?? "").trim();
+  if (!/^[a-f0-9]{24}$/.test(publicShareId) || !name) return null;
+  return {
+    public_share_id: publicShareId,
+    name: name.slice(0, 160),
+    description: String(product.description ?? "").trim().slice(0, 300),
+    price: Number(product.price ?? 0),
+    image_url: String(product.image_url ?? "").trim(),
+    shop_name: String(product.shop_name ?? "Boutique partenaire").trim().slice(0, 120),
+    available: product.available === true,
+  };
+}
+
+async function generateProductPage(product) {
+  const canonical = `${ORIGIN}/produit/${encodeURIComponent(product.public_share_id)}/`;
+  const title = `${product.name} — ${product.shop_name} | Alliance Colis`;
+  const stockText = product.available ? "Disponible" : "Actuellement indisponible";
+  const description = `${product.description || product.name} · ${product.shop_name} · ${stockText} sur Alliance Colis.`.slice(0, 300);
+  const image = await createProductSocialImage(product, `${ORIGIN}/icon-512.png`);
+  const imageProperties = [
+    `<meta property="og:image" content="${escapeHtml(image.url)}" />`,
+    image.url.startsWith("https://") ? `<meta property="og:image:secure_url" content="${escapeHtml(image.url)}" />` : "",
+    image.type ? `<meta property="og:image:type" content="${escapeHtml(image.type)}" />` : "",
+    image.width ? `<meta property="og:image:width" content="${image.width}" />` : "",
+    image.height ? `<meta property="og:image:height" content="${image.height}" />` : "",
+    `<meta property="og:image:alt" content="${escapeHtml(image.alt)}" />`,
+  ].filter(Boolean).join("\n    ");
+  const replacements = {
+    title: `<title>${escapeHtml(title)}</title>`,
+    description: `<meta name="description" content="${escapeHtml(description)}" />`,
+    ogTitle: `<meta property="og:title" content="${escapeHtml(title)}" />`,
+    ogDescription: `<meta property="og:description" content="${escapeHtml(description)}" />`,
+    ogUrl: `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
+    ogImage: imageProperties,
+    canonical: `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
+  };
+  const html = source
+    .replace(/<title>[^<]*<\/title>/, replacements.title)
+    .replace(/<meta name="description"[^>]*>/, replacements.description)
+    .replace(/<meta property="og:title"[^>]*>/, replacements.ogTitle)
+    .replace(/<meta property="og:description"[^>]*>/, replacements.ogDescription)
+    .replace(/<meta property="og:url"[^>]*>/, replacements.ogUrl)
+    .replace(/<meta property="og:image"[^>]*>/, replacements.ogImage)
+    .replace(/<link rel="canonical"[^>]*>/, replacements.canonical);
+  const socialHtml = [
+    ["twitter:card", '<meta name="twitter:card" content="summary_large_image" />'],
+    ["twitter:title", `<meta name="twitter:title" content="${escapeHtml(title)}" />`],
+    ["twitter:description", `<meta name="twitter:description" content="${escapeHtml(description)}" />`],
+    ["twitter:image", `<meta name="twitter:image" content="${escapeHtml(image.url)}" />`],
+  ].reduce((html, [name, tag]) => upsertTwitterMeta(html, name, tag), html);
+  const output = new URL(`produit/${product.public_share_id}/index.html`, DIST);
+  await mkdir(new URL(".", output), { recursive: true });
+  await writeFile(output, socialHtml);
+  console.log(`Product share metadata generated: /produit/${product.public_share_id}/ (${stockText})`);
+}
+
 const source = await readFile(new URL("index.html", DIST), "utf8");
 const shops = await loadShops();
 const fallbackImage = `${ORIGIN}/icon-512.png`;
@@ -236,3 +363,6 @@ async function generateShopPage(shop) {
 }
 
 await mapWithConcurrency(shops, 3, generateShopPage);
+const products = (await loadProducts()).map(normalizeProduct).filter(Boolean);
+await mapWithConcurrency(products, 3, generateProductPage);
+console.log(`Public product share pages generated: ${products.length}`);

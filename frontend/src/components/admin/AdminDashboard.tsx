@@ -24,8 +24,9 @@ import { listAdminDeliveryRequests } from "../../services/serviceHistoryService"
 import type { AdminDeliveryRequest } from "../../types";
 import { listAdminConfirmedOrderPayments, type AdminConfirmedOrderPayment } from "../../services/adminControlService";
 import AdminDeliveryTransfers from "./AdminDeliveryTransfers";
+import AdminOrderShares from "./AdminOrderShares";
 
-export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "digital_products" | "users" | "deliveries" | "external_deliveries" | "transfers" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals";
+export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "digital_products" | "users" | "deliveries" | "external_deliveries" | "transfers" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals" | "order_shares";
 type ToastState = { type: "success" | "danger"; text: string } | null;
 type DispatchFilter = "all" | "automatic" | "manual" | "pending" | "rejected" | "expired" | "accepted" | "no_courier";
 function matchesDispatchFilter(row: AdminDispatchProposal, filter: DispatchFilter): boolean {
@@ -386,6 +387,7 @@ export default function AdminDashboard({ tab }: Props) {
       {!loading && tab === "reconciliation" && <AdminControlCenter mode="reconciliation" />}
       {!loading && tab === "courier_presence" && <AdminControlCenter mode="courier_presence" />}
       {!loading && tab === "transfers" && <AdminDeliveryTransfers />}
+      {!loading && tab === "order_shares" && <AdminOrderShares />}
 
       {!loading && tab === "kyc" && (
         <div className="ac-list">

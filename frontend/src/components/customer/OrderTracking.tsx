@@ -10,6 +10,7 @@ import { brandVisuals } from "../../lib/brandVisuals";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import OrderShareManager from "./OrderShareManager";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
@@ -251,6 +252,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         )}
 
         {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">{selectedPayment?.status === "reconciliation_pending" ? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement; le suivi reste bloqué jusqu’au rapprochement." : "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
+
+        <OrderShareManager orderId={selected.id} />
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}

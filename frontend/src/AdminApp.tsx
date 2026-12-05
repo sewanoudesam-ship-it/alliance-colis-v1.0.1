@@ -9,7 +9,7 @@ import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import AdminGlobalSearch from "./components/admin/AdminGlobalSearch";
 import NotificationBell from "./components/layout/NotificationBell";
 
-const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "digital_products", "users", "deliveries", "external_deliveries", "transfers", "orders", "warehouse", "incidents", "withdrawals", "support", "referrals"];
+const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "digital_products", "users", "deliveries", "external_deliveries", "transfers", "orders", "warehouse", "incidents", "withdrawals", "support", "referrals", "order_shares"];
 function readAdminTab(): AdminTab {
   const value = new URLSearchParams(window.location.search).get("tab") as AdminTab | null;
   return value && ADMIN_TABS.includes(value) ? value : "overview";
@@ -71,6 +71,7 @@ export default function AdminApp() {
     { id: "reconciliation", label: "Rapprochement", icon: "↔", group: "Pilotage" },
     { id: "courier_presence", label: "Coursiers & présence", icon: "◎", group: "Pilotage" },
     { id: "orders", label: "Commandes", icon: "▣", group: "Pilotage" },
+    { id: "order_shares", label: "Partages de commandes", icon: "↗", group: "Pilotage" },
     { id: "deliveries", label: "Livraisons", icon: "⇢", group: "Pilotage" },
     { id: "external_deliveries", label: "Courses externes L2/L3", icon: "↗", group: "Pilotage" },
     { id: "transfers", label: "Transferts de courses", icon: "⇄", group: "Pilotage" },

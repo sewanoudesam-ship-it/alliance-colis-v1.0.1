@@ -162,6 +162,7 @@ export type ProductCategory = {
 
 export type Product = {
   id: string;
+  public_share_id?: string;
   shop_id: string;
   name: string;
   description?: string | null;

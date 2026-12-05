@@ -1,5 +1,6 @@
 import { formatFCFA } from "../../utils/format";
 import type { Product } from "../../types";
+import ProductShareActions from "../shared/ProductShareActions";
 
 type Props = { product: Product; onClose: () => void; onAdd: () => void; adding: boolean };
 
@@ -23,6 +24,7 @@ export default function ProductDetails({ product, onClose, onAdd, adding }: Prop
           </button>
         </div>
       </div>
+      {product.public_share_id && <ProductShareActions shareId={product.public_share_id} productName={product.name} priceLabel={formatFCFA(product.price)} />}
     </div>
   );
 }

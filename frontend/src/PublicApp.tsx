@@ -21,6 +21,8 @@ import PartnersLanding from "./components/public/PartnersLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
 import { getReferralProgramStatus } from "./services/referralService";
 import PublicShopPage from "./components/customer/PublicShopPage";
+import PublicProductSharePage from "./components/customer/PublicProductSharePage";
+import PublicOrderSharePage from "./components/customer/PublicOrderSharePage";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { KycTarget, TabType } from "./types";
@@ -122,6 +124,10 @@ export default function PublicApp() {
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
+  const productShareMatch = window.location.pathname.match(/^\/produit\/([a-f0-9]{24})\/?$/i);
+  const productShareId = productShareMatch?.[1]?.toLowerCase();
+  const orderShareMatch = window.location.pathname.match(/^\/commande-partagee\/([a-f0-9]{64})\/?$/i);
+  const orderShareToken = orderShareMatch?.[1]?.toLowerCase();
   const publicShopMatch = window.location.pathname.match(/^\/boutique\/([^/]+)\/?$/);
   let publicShopSlug: string | undefined;
   if (publicShopMatch) {
@@ -303,6 +309,29 @@ export default function PublicApp() {
   // même si Supabase a déjà restauré une session de récupération.
   if (invalidNativeSurface) return <NotFoundScreen onLogout={logout} />;
   if (isPasswordResetRoute) return <AuthGate />;
+
+  if (orderShareToken) {
+    if (showAuth && !user) return <AuthGate />;
+    return <PublicOrderSharePage
+      key={orderShareToken}
+      token={orderShareToken}
+      userId={user?.id}
+      email={user?.email}
+      emailConfirmedAt={user?.email_confirmed_at}
+      onRequestAuth={() => setShowAuth(true)}
+    />;
+  }
+
+  if (productShareId) {
+    if (showAuth && !user) return <AuthGate />;
+    return <PublicProductSharePage
+      key={productShareId}
+      shareId={productShareId}
+      userId={user?.id}
+      onRequestAuth={() => setShowAuth(true)}
+      onContinueShopping={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined, order_id: undefined })}
+    />;
+  }
 
   if (publicShopSlug) {
     if (showAuth) return <AuthGate />;

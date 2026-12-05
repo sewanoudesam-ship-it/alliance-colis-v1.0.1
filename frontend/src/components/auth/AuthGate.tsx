@@ -44,6 +44,12 @@ function getRecoveryRedirectUrl() {
   return `${isCanonicalHost ? window.location.origin : PRODUCTION_ORIGIN}${RESET_PASSWORD_PATH}`;
 }
 
+function getOrderShareRedirectUrl() {
+  return /^\/commande-partagee\/[a-f0-9]{64}\/?$/i.test(window.location.pathname)
+    ? window.location.href
+    : undefined;
+}
+
 function hasRecoveryRedirect() {
   const query = new URLSearchParams(window.location.search);
   const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
@@ -252,6 +258,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
           terms_accepted: true,
           terms_version: TERMS_VERSION,
           referral_code: referralCode || undefined,
+          emailRedirectTo: getOrderShareRedirectUrl(),
         },
       },
     });
