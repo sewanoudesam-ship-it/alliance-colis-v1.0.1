@@ -19,7 +19,6 @@ import { NATIVE_NOTIFICATION_REFRESH_EVENT } from "./services/mobileUpdatePushSe
 import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
 import PartnersLanding from "./components/public/PartnersLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
-import { getReferralProgramStatus } from "./services/referralService";
 import PublicShopPage from "./components/customer/PublicShopPage";
 import PublicProductSharePage from "./components/customer/PublicProductSharePage";
 import PublicOrderSharePage from "./components/customer/PublicOrderSharePage";
@@ -68,11 +67,7 @@ export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, errorKind: profileErrorKind, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
-  const [referralProgramActive, setReferralProgramActive] = useState(false);
-  const [referralProgramLoading, setReferralProgramLoading] = useState(true);
-  // Un compte client peut être filleul, mais ne participe jamais au programme.
-  // L'accès partenaire exige un rôle vendeur/coursier effectivement actif.
-  const referralEligible = Boolean(referralProgramActive && profile?.is_active && profile.roles.some((role) => role === "seller" || role === "courier"));
+  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "customer" || role === "seller" || role === "courier"));
 
   const initialNavigation = readPublicNavigation();
   const [tab, setTab] = useState<TabType>(initialNavigation.tab);
@@ -104,21 +99,6 @@ export default function PublicApp() {
       { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 },
     );
   }, [appSurface, profile?.roles]);
-
-  useEffect(() => {
-    let disposed = false;
-    void getReferralProgramStatus()
-      .then((status) => {
-        if (!disposed) setReferralProgramActive(status.is_active);
-      })
-      .catch(() => {
-        if (!disposed) setReferralProgramActive(false);
-      })
-      .finally(() => {
-        if (!disposed) setReferralProgramLoading(false);
-      });
-    return () => { disposed = true; };
-  }, []);
 
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
@@ -340,8 +320,7 @@ export default function PublicApp() {
 
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
   // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
-  if (referralCode.trim() && appSurface !== "pro" && referralProgramLoading) return <DeferredScreen label="Vérification du programme de parrainage…" />;
-  if (referralCode.trim() && referralProgramActive && appSurface !== "pro") return <AuthGate initialReferralCode={referralCode} />;
+  if (referralCode.trim() && appSurface !== "pro") return <AuthGate initialReferralCode={referralCode} />;
 
   if (appSurface === "pro" && initializing) return <DeferredScreen label="Vérification de votre session Partners…" />;
   if (appSurface === "pro" && !user) return showAuth ? <AuthGate /> : <PartnersLanding onLogin={() => setShowAuth(true)} />;
@@ -460,7 +439,7 @@ export default function PublicApp() {
         ) : section === "support" ? (
           <CustomerSupport />
         ) : section === "referral" && profile && referralEligible ? (
-          <ReferralPanel initialCode={referralCode} canRegisterCode={profile.roles.includes("customer")} />
+          <ReferralPanel userId={user.id} initialCode={referralCode} canAttachCode={profile.roles.includes("customer")} />
         ) : profile && appSurface === "pro" && !["seller", "courier", "seller_pending", "courier_pending"].includes(getPrimaryRole(profile)) ? (
           <section className="ac-card ac-card--pad ac-professional-entry" aria-labelledby="professional-entry-title">
             <span className="ac-eyebrow">Alliance Colis Professionnelle</span>

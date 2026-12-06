@@ -7,7 +7,6 @@ import LegalPage from "../legal/LegalPage";
 import Footer from "../layout/Footer";
 import logo from "../../assets/logo.webp";
 import type { AuthError } from "@supabase/supabase-js";
-import { registerReferralByCode } from "../../services/referralService";
 
 /**
  * Convertit une erreur Supabase Auth en message lisible. Filet de sécurité
@@ -34,7 +33,6 @@ const RESET_PASSWORD_PATH = "/reset-password";
 const PRODUCTION_ORIGIN = "https://www.alliancecolis.com";
 const RECOVERY_MESSAGE = "Si un compte correspond à cette adresse, vous recevrez un e-mail contenant les instructions de récupération.";
 const RECOVERY_VALIDITY_MS = 180_000;
-const PENDING_REFERRAL_CODE_KEY = "alliance_colis_pending_referral_code";
 
 function getRecoveryRedirectUrl() {
   const hostname = window.location.hostname;
@@ -99,21 +97,6 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showResetConfirmation, setShowResetConfirmation] = useState(false);
   const [recoveryState, setRecoveryState] = useState<RecoveryState>(() => isResetRoute ? "checking" : "idle");
-
-  async function attachPendingReferralCode(code: string) {
-    const normalized = code.trim();
-    if (!normalized) return;
-    try {
-      await registerReferralByCode(normalized);
-      window.localStorage.removeItem(PENDING_REFERRAL_CODE_KEY);
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : "";
-      if (/campaign_not_active|referral_code_invalid|already_attached|referral_already_attributed|self_referral/i.test(detail)) {
-        window.localStorage.removeItem(PENDING_REFERRAL_CODE_KEY);
-      }
-      console.warn("registerReferralByCode:", error);
-    }
-  }
 
   useEffect(() => {
     let timeoutId: number | undefined;
@@ -200,17 +183,13 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
       return;
     }
     setLoading(true);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) {
       const noAccountMessage = isPartnersApp && /invalid login credentials|user not found|email not confirmed/i.test(error.message)
         ? "Vous ne possédez pas encore de compte Alliance Colis. Veuillez créer votre compte depuis l'application Alliance Colis Client."
         : friendlyAuthError(error);
       setMessage({ type: "danger", text: noAccountMessage });
-    }
-    else {
-      const pendingCode = window.localStorage.getItem(PENDING_REFERRAL_CODE_KEY);
-      if (pendingCode && data.session) await attachPendingReferralCode(pendingCode);
     }
   }
 
