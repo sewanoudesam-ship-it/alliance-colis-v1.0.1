@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import type { DispatchOffer } from "../../types";
 import { formatFCFA } from "../../utils/format";
 import "./CourierDispatchOfferScreen.css";
+
+type NativeAlertsPlugin = {
+  startAlert(): Promise<void>;
+  stopAlert(options: { referenceType: string; referenceId: string }): Promise<void>;
+};
+
+const NativeAlerts = registerPlugin<NativeAlertsPlugin>("NativeAlerts");
 
 type Props = {
   offer: DispatchOffer;
@@ -51,7 +58,13 @@ export default function CourierDispatchOfferScreen({
   }, [offer.id]);
 
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) return;
+    if (Capacitor.isNativePlatform()) {
+      if (!isAlertActive) return;
+      void NativeAlerts.startAlert().catch(() => undefined);
+      return () => {
+        void NativeAlerts.stopAlert({ referenceType: "dispatch_offer", referenceId: offer.id }).catch(() => undefined);
+      };
+    }
     let audio: AudioContext | null = null;
     let interval = 0;
     let resumeHandler: (() => void) | null = null;
