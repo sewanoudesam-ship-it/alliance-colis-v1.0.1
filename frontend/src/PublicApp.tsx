@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { App as CapacitorApp } from "@capacitor/app";
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
+import useReferralProgramStatus from "./hooks/useReferralProgramStatus";
 import { getCart } from "./services/cartService";
 import { getKycOverview, type KycOverview } from "./services/kycService";
 import AuthGate from "./components/auth/AuthGate";
@@ -67,7 +68,8 @@ export default function PublicApp() {
   const { user, initializing, logout } = useAuth();
   const { profile, loading: profileLoading, errorKind: profileErrorKind, refresh: refreshProfile } = useProfile(user?.id);
   const userId = user?.id;
-  const referralEligible = Boolean(profile?.is_active && profile.roles.some((role) => role === "customer" || role === "seller" || role === "courier"));
+  const referralProgramActive = useReferralProgramStatus();
+  const referralEligible = Boolean(referralProgramActive && profile?.is_active && profile.roles.some((role) => role === "customer" || role === "seller" || role === "courier"));
 
   const initialNavigation = readPublicNavigation();
   const [tab, setTab] = useState<TabType>(initialNavigation.tab);
@@ -240,6 +242,7 @@ export default function PublicApp() {
   }, [refreshCurrentView]);
 
   function openReferral() {
+    if (!referralEligible) return;
     navigateWithParams({ workspace: "customer", tab: "home", section: "referral", order_id: undefined });
     setSection("referral");
     setMenuOpen(false);
@@ -320,7 +323,7 @@ export default function PublicApp() {
 
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
   // ouvrir l'inscription, avant le catalogue et avant toute session restaurée.
-  if (referralCode.trim() && appSurface !== "pro") return <AuthGate initialReferralCode={referralCode} />;
+  if (referralCode.trim() && appSurface !== "pro" && referralProgramActive) return <AuthGate initialReferralCode={referralCode} />;
 
   if (appSurface === "pro" && initializing) return <DeferredScreen label="Vérification de votre session Partners…" />;
   if (appSurface === "pro" && !user) return showAuth ? <AuthGate /> : <PartnersLanding onLogin={() => setShowAuth(true)} />;

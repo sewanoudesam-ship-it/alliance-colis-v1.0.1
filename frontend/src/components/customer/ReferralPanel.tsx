@@ -5,6 +5,7 @@ import { getMyReferralWallet, type ReferralWallet } from "../../services/referra
 
 type Props = { userId: string; initialCode?: string; canAttachCode: boolean };
 type Notice = { type: "success" | "danger"; text: string } | null;
+const PUBLIC_REFERRAL_ORIGIN = "https://www.alliancecolis.com";
 
 function shortId(value: string | null | undefined) { return value ? `#${value.slice(0, 8).toUpperCase()}` : "—"; }
 
@@ -34,10 +35,11 @@ export default function ReferralPanel({ userId, initialCode = "", canAttachCode 
 
   async function share() {
     if (!code) return;
-    const url = `${window.location.origin}${window.location.pathname}?ref=${encodeURIComponent(code)}`;
+    const url = new URL("/", PUBLIC_REFERRAL_ORIGIN);
+    url.searchParams.set("ref", code);
     try {
-      if (navigator.share) await navigator.share({ title: "Alliance Colis", text: `Mon code Alliance Colis : ${code}`, url });
-      else { await navigator.clipboard.writeText(url); setNotice({ type: "success", text: "Lien permanent copié." }); }
+      if (navigator.share) await navigator.share({ title: "Alliance Colis", text: `Mon code Alliance Colis : ${code}`, url: url.toString() });
+      else { await navigator.clipboard.writeText(url.toString()); setNotice({ type: "success", text: "Lien permanent copié." }); }
     } catch { setNotice({ type: "success", text: "Votre code permanent est prêt à être partagé." }); }
   }
 

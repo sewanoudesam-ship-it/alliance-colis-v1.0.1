@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
+import useReferralProgramStatus from "../../hooks/useReferralProgramStatus";
 import { COUNTRIES } from "../../lib/constants";
 import { TERMS_VERSION, TERMS_SECTIONS, PRIVACY_SECTIONS } from "../../lib/legalContent";
 import { brandVisuals } from "../../lib/brandVisuals";
@@ -75,6 +76,7 @@ type AuthGateProps = { initialReferralCode?: string };
 export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   const isResetRoute = window.location.pathname.replace(/\/$/, "") === RESET_PASSWORD_PATH;
   const isPartnersApp = import.meta.env.VITE_APP_SURFACE === "pro";
+  const referralProgramActive = useReferralProgramStatus();
   const recoveryRedirectPresent = isResetRoute && (initialRecoveryRedirect || hasRecoveryRedirect());
   const [view, setView] = useState<View>(() => isResetRoute ? "reset" : initialReferralCode.trim() && !isPartnersApp ? "signup" : "login");
   const [legalView, setLegalView] = useState<LegalView>(null);
@@ -219,8 +221,8 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
     setLoading(true);
     const selected = COUNTRIES.find((c) => c.code === country);
     const fullPhone = `${selected?.prefix ?? ""}${phone}`;
-    const referralCode = signupReferralCode.trim().toUpperCase();
-    if (initialReferralCode.trim() && !referralCode) {
+    const referralCode = referralProgramActive ? signupReferralCode.trim().toUpperCase() : "";
+    if (referralProgramActive && initialReferralCode.trim() && !referralCode) {
       setLoading(false);
       setMessage({ type: "danger", text: "Le code de parrainage est obligatoire pour ce lien." });
       return;
@@ -353,7 +355,7 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
                       <input className="ac-input" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="XX XX XX XX" />
                     </div>
                   </div>
-                  {(
+                  {referralProgramActive && (
                     <div className="ac-field">
                       <label className="ac-label">Code de parrainage{initialReferralCode.trim() ? " (obligatoire)" : " (facultatif)"}</label>
                       <input
