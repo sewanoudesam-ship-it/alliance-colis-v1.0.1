@@ -7,6 +7,15 @@ import { markNotificationRead } from "./notificationService";
 
 type NativeAlertsPlugin = {
   consumeLaunchAction(): Promise<Record<string, string | undefined>>;
+  startAlert(options: {
+    alertKind: "courier_offer" | "shop_order";
+    referenceType: string;
+    referenceId: string;
+    notificationId?: string;
+    title: string;
+    body: string;
+    alertUntilMs: string;
+  }): Promise<void>;
   stopAlert(options: { referenceType: string; referenceId: string }): Promise<void>;
 };
 const NativeAlerts = registerPlugin<NativeAlertsPlugin>("NativeAlerts");
@@ -136,6 +145,30 @@ async function setupListeners(): Promise<void> {
       if (notification.data?.type === "mobile_update") window.dispatchEvent(new Event(REFRESH_EVENT));
       if (notification.data?.type === "app_notification") {
         window.dispatchEvent(new Event(NATIVE_NOTIFICATION_REFRESH_EVENT));
+        const data = notification.data as Record<string, unknown>;
+        const referenceType = typeof data.referenceType === "string" ? data.referenceType : "";
+        const referenceId = typeof data.referenceId === "string" ? data.referenceId : "";
+        const explicitKind = data.alertKind === "courier_offer" || data.alertKind === "shop_order"
+          ? data.alertKind
+          : undefined;
+        const alertKind = explicitKind ?? (APP_ID === "com.alliancecolis.pro" && referenceType === "dispatch_offer"
+          ? "courier_offer"
+          : APP_ID === "com.alliancecolis.pro" && notification.data?.notificationType === "order" && referenceType === "order"
+            ? "shop_order"
+            : undefined);
+        if (data.appId === APP_ID && alertKind && referenceId) {
+          void startNativeAlert({
+            alertKind,
+            referenceType,
+            referenceId,
+            notificationId: typeof data.notificationId === "string" ? data.notificationId : undefined,
+            title: typeof data.title === "string" ? data.title : alertKind === "courier_offer" ? "Nouvelle mission" : "Nouvelle commande",
+            body: typeof data.body === "string" ? data.body : "Une nouvelle alerte vous attend dans Alliance Colis.",
+            alertUntilMs: typeof data.alertUntilMs === "string" && data.alertUntilMs
+              ? data.alertUntilMs
+              : String(Date.now() + 40000),
+          }).catch(() => undefined);
+        }
       }
     }));
     listenerHandles.push(await PushNotifications.addListener("pushNotificationActionPerformed", ({ notification }) => {
@@ -257,4 +290,17 @@ export function onMobileUpdatePushAction(callback: () => void): () => void {
 export async function stopNativeAlert(referenceType: string, referenceId: string): Promise<void> {
   if (!Capacitor.isNativePlatform() || !referenceType || !referenceId) return;
   await NativeAlerts.stopAlert({ referenceType, referenceId });
+}
+
+export async function startNativeAlert(options: {
+  alertKind: "courier_offer" | "shop_order";
+  referenceType: string;
+  referenceId: string;
+  notificationId?: string;
+  title: string;
+  body: string;
+  alertUntilMs: string;
+}): Promise<void> {
+  if (!Capacitor.isNativePlatform() || !options.referenceType || !options.referenceId) return;
+  await NativeAlerts.startAlert(options);
 }

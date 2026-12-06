@@ -2,13 +2,14 @@ package com.alliancecolis.client;
 
 import android.content.Intent;
 
-import androidx.core.app.NotificationManagerCompat;
-
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @CapacitorPlugin(name = "NativeAlerts")
 public class NativeAlertsPlugin extends Plugin {
@@ -41,9 +42,32 @@ public class NativeAlertsPlugin extends Plugin {
         String referenceType = call.getString("referenceType", "");
         String referenceId = call.getString("referenceId", "");
         if (!referenceType.isEmpty() && !referenceId.isEmpty()) {
-            String tag = "ac-alert:" + referenceType + ":" + referenceId;
-            NotificationManagerCompat.from(getContext()).cancel(tag, Math.abs(tag.hashCode()));
+            NativeAlertNotifier.cancel(getContext(), referenceType, referenceId, null);
         }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void startAlert(PluginCall call) {
+        String alertKind = call.getString("alertKind", "");
+        String referenceType = call.getString("referenceType", "");
+        String referenceId = call.getString("referenceId", "");
+        if (!("courier_offer".equals(alertKind) || "shop_order".equals(alertKind))
+            || referenceType.isEmpty() || referenceId.isEmpty()) {
+            call.reject("invalid_native_alert");
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "app_notification");
+        data.put("appId", getContext().getPackageName());
+        data.put("alertKind", alertKind);
+        data.put("referenceType", referenceType);
+        data.put("referenceId", referenceId);
+        data.put("notificationId", call.getString("notificationId", ""));
+        data.put("title", call.getString("title", "Alliance Colis"));
+        data.put("body", call.getString("body", "Nouvelle alerte Alliance Colis."));
+        data.put("alertUntilMs", call.getString("alertUntilMs", String.valueOf(System.currentTimeMillis() + 40000L)));
+        NativeAlertNotifier.show(getContext(), data);
         call.resolve();
     }
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import type { DispatchOffer } from "../../types";
+import { startNativeAlert, stopNativeAlert } from "../../services/mobileUpdatePushService";
 import { formatFCFA } from "../../utils/format";
 import "./CourierDispatchOfferScreen.css";
 
@@ -51,7 +52,20 @@ export default function CourierDispatchOfferScreen({
   }, [offer.id]);
 
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) return;
+    if (Capacitor.isNativePlatform()) {
+      if (!isAlertActive) return;
+      const offerExpiryMs = Date.parse(offer.expires_at);
+      const ttlMs = Math.min(40000, Math.max(0, Number.isFinite(offerExpiryMs) ? offerExpiryMs - Date.now() : 0));
+      void startNativeAlert({
+        alertKind: "courier_offer",
+        referenceType: "dispatch_offer",
+        referenceId: offer.id,
+        title: "Nouvelle mission Alliance Colis",
+        body: "Une proposition de course vous attend. Ouvrez l’application pour répondre.",
+        alertUntilMs: String(Date.now() + ttlMs),
+      }).catch(() => undefined);
+      return () => { void stopNativeAlert("dispatch_offer", offer.id).catch(() => undefined); };
+    }
     let audio: AudioContext | null = null;
     let interval = 0;
     let resumeHandler: (() => void) | null = null;
@@ -93,7 +107,7 @@ export default function CourierDispatchOfferScreen({
       stopVibration();
       if (audio && audio.state !== "closed") void audio.close().catch(() => undefined);
     };
-  }, [offer.id, isAlertActive]);
+  }, [offer.id, offer.expires_at, isAlertActive]);
 
   const minutes = Math.floor(Math.max(0, secondsRemaining) / 60);
   const seconds = Math.max(0, secondsRemaining) % 60;
