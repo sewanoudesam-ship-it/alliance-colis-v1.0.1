@@ -8,6 +8,7 @@ export type ProviderSnapshot = {
   phone?: unknown;
   reason?: unknown;
   responsemsg?: unknown;
+  payment_url?: unknown;
 };
 
 export type ProviderStatusCheck =
@@ -17,6 +18,7 @@ export type ProviderStatusCheck =
     amount: number;
     reference: string;
     callbackInfo: string;
+    paymentUrl?: string;
   }
   | {
     valid: false;
@@ -118,6 +120,9 @@ export async function fetchVerifiedProviderStatus(
     amount,
     reference,
     callbackInfo: snapshot.callback_info,
+    paymentUrl: typeof snapshot.payment_url === "string" && /^https:\/\//i.test(snapshot.payment_url)
+      ? snapshot.payment_url
+      : undefined,
   };
 }
 

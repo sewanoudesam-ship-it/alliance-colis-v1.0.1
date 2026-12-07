@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Payment, PaymentStatus } from "../../types";
-import { getPaymentById, getPaymentForDeliveryRequest, getPaymentForDigitalOrder, getPaymentForOrder } from "../../services/paymentService";
+import { getPaymentById, getPaymentForDeliveryRequest, getPaymentForDigitalOrder, getPaymentForOrder, openPaymentCheckout } from "../../services/paymentService";
 import { supabase } from "../../lib/supabase";
 import { formatFCFA } from "../../utils/format";
 
@@ -9,6 +9,7 @@ type Props = {
   digitalOrderId?: string;
   deliveryRequestId?: string;
   paymentId?: string;
+  paymentUrl?: string;
   amount: number;
   initialStatus?: string | null;
   initialReference?: string | null;
@@ -33,6 +34,7 @@ export default function PaymentStatusAnimation({
   digitalOrderId,
   deliveryRequestId,
   paymentId,
+  paymentUrl,
   amount,
   initialReference,
   onContinue,
@@ -191,6 +193,10 @@ export default function PaymentStatusAnimation({
             : "Statut serveur en cours de lecture";
   const reference = payment?.transaction_reference ?? initialReference ?? undefined;
 
+  async function handleOpenPayment() {
+    if (paymentUrl) await openPaymentCheckout(paymentUrl);
+  }
+
   async function handlePrimaryAction() {
     if (phase !== "pending") {
       onContinue(payment?.status);
@@ -232,6 +238,7 @@ export default function PaymentStatusAnimation({
         {reference && <div><span>Référence</span><strong>{reference.slice(0, 12)}…</strong></div>}
       </div>
       <div className="ac-flex ac-gap-8 ac-justify-center ac-flex-wrap">
+        {phase === "pending" && paymentUrl && <button type="button" className="ac-btn ac-btn--outline" onClick={() => void handleOpenPayment()}>Ouvrir Wave</button>}
         <button type="button" className="ac-btn ac-btn--primary" onClick={() => void handlePrimaryAction()} disabled={checkingNow}>
           {checkingNow ? "Vérification…" : phase === "pending" ? "Vérifier le statut" : continueLabel}
         </button>

@@ -82,6 +82,7 @@ export default function ExternalDelivery() {
   const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | null>(null);
+  const [paymentUrl, setPaymentUrl] = useState<string | undefined>();
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const mapAddressRequestRef = useRef<Record<"pickup" | "destination", number>>({ pickup: 0, destination: 0 });
 
@@ -386,6 +387,7 @@ export default function ExternalDelivery() {
     setQuote(null);
     setPaymentStatus(null);
     setPaymentReference(null);
+    setPaymentUrl(undefined);
     setPaymentId(null);
     setError(null);
     setNotice("Aucun paiement n’a été lancé. Vous pouvez recommencer le parcours.");
@@ -474,6 +476,7 @@ export default function ExternalDelivery() {
     try {
       const result = await createFeexPayDeliveryPayment(requestId, paymentNetwork);
       setPaymentId(result.paymentId ?? null);
+      setPaymentUrl(result.paymentUrl);
       if (result.status) setPaymentStatus(result.status);
       setPaymentReference(result.reference ?? null);
       if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
@@ -654,6 +657,7 @@ export default function ExternalDelivery() {
           {paymentStatus && requestId && <PaymentStatusAnimation
             deliveryRequestId={requestId}
             paymentId={paymentId ?? undefined}
+            paymentUrl={paymentUrl}
             amount={quote.deliveryFee ?? 0}
             initialStatus={paymentStatus}
             initialReference={paymentReference}
@@ -664,7 +668,7 @@ export default function ExternalDelivery() {
               }
               navigateWithParams({ workspace: "customer", tab: "tracking", order_id: requestId });
             }}
-            onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setPaymentId(null); setNotice(null); window.setTimeout(() => void pay(), 0); }}
+            onRetry={() => { setPaymentStatus(null); setPaymentReference(null); setPaymentUrl(undefined); setPaymentId(null); setNotice(null); window.setTimeout(() => void pay(), 0); }}
             continueLabel="Continuer"
           />}
         </div>}

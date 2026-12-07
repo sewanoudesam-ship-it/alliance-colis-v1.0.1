@@ -42,6 +42,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [paymentLocked, setPaymentLocked] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | undefined>();
+  const [paymentUrl, setPaymentUrl] = useState<string | undefined>();
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const busyRef = useRef(false);
   const mapAddressRequestRef = useRef(0);
@@ -280,6 +281,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
     try {
       const payment = await createFeexPayPayment(createdOrder.id, paymentNetwork);
       setPaymentId(payment.paymentId ?? null);
+      setPaymentUrl(payment.paymentUrl);
       if (payment.status) setPaymentStatus(payment.status);
       if (!payment.success) {
         if (["failed", "cancelled"].includes(payment.status ?? "")) setPaymentLocked(true);
@@ -353,11 +355,12 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         <PaymentStatusAnimation
           orderId={createdOrder.id}
           paymentId={paymentId ?? undefined}
+          paymentUrl={paymentUrl}
           amount={createdOrder.total_amount}
           initialStatus={paymentStatus}
           initialReference={paymentReference}
           onContinue={() => onSuccess(createdOrder.id)}
-          onRetry={() => { setPaymentLocked(false); setPaymentStatus(null); setPaymentReference(undefined); setPaymentId(null); }}
+          onRetry={() => { setPaymentLocked(false); setPaymentStatus(null); setPaymentReference(undefined); setPaymentUrl(undefined); setPaymentId(null); }}
           continueLabel="Voir le suivi de ma commande"
         />
       </div>
