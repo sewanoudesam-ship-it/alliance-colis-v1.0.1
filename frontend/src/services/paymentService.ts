@@ -43,6 +43,8 @@ const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   paid_delivery_fulfillment_pending: "Paiement confirmé, mais la création de la course est en reprise technique. Ne payez pas à nouveau.",
 };
 
+const PAYMENT_STATUS_COLUMNS = "id,order_id,delivery_request_id,digital_order_id,user_id,provider,transaction_reference,amount,status,paid_at,created_at,updated_at";
+
 function errorMessage(code: unknown, fallback: string): string | undefined {
   if (typeof code !== "string" || !code) return undefined;
   return PAYMENT_ERROR_MESSAGES[code] ?? fallback;
@@ -96,43 +98,43 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
 
 export async function getPaymentForOrder(orderId: string): Promise<Payment | null> {
   const { data, error } = await supabase.from("payments")
-    .select("*")
+    .select(PAYMENT_STATUS_COLUMNS)
     .eq("order_id", orderId)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (error) { console.error("getPaymentForOrder:", error.message); return null; }
+  if (error) { console.error("getPaymentForOrder:", error.message); throw error; }
   return data as Payment | null;
 }
 
 export async function getPaymentById(paymentId: string): Promise<Payment | null> {
   const { data, error } = await supabase.from("payments")
-    .select("*")
+    .select(PAYMENT_STATUS_COLUMNS)
     .eq("id", paymentId)
     .maybeSingle();
-  if (error) { console.error("getPaymentById:", error.message); return null; }
+  if (error) { console.error("getPaymentById:", error.message); throw error; }
   return data as Payment | null;
 }
 
 export async function getPaymentForDeliveryRequest(deliveryRequestId: string): Promise<Payment | null> {
   const { data, error } = await supabase.from("payments")
-    .select("*")
+    .select(PAYMENT_STATUS_COLUMNS)
     .eq("delivery_request_id", deliveryRequestId)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (error) { console.error("getPaymentForDeliveryRequest:", error.message); return null; }
+  if (error) { console.error("getPaymentForDeliveryRequest:", error.message); throw error; }
   return data as Payment | null;
 }
 
 export async function getPaymentForDigitalOrder(digitalOrderId: string): Promise<Payment | null> {
   const { data, error } = await supabase.from("payments")
-    .select("*")
+    .select(PAYMENT_STATUS_COLUMNS)
     .eq("digital_order_id", digitalOrderId)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (error) { console.error("getPaymentForDigitalOrder:", error.message); return null; }
+  if (error) { console.error("getPaymentForDigitalOrder:", error.message); throw error; }
   return data as Payment | null;
 }
 

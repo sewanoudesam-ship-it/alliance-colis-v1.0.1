@@ -20,10 +20,7 @@ type Props = {
 const TERMINAL_STATUSES = new Set<PaymentStatus>(["paid", "failed", "cancelled", "refunded"]);
 const FAILURE_STATUSES = new Set<PaymentStatus>(["failed", "cancelled", "refunded"]);
 const MAX_AUTO_POLL_MS = 10 * 60 * 1000;
-
-function isPaymentStatus(value: string | null | undefined): value is PaymentStatus {
-  return value === "pending" || value === "processing" || value === "reconciliation_pending" || TERMINAL_STATUSES.has(value as PaymentStatus);
-}
+type ServerReadState = "loading" | "available" | "not_found" | "unavailable";
 
 function pollingDelay(elapsedMs: number): number {
   if (elapsedMs < 30_000) return 2_000;
@@ -37,7 +34,6 @@ export default function PaymentStatusAnimation({
   deliveryRequestId,
   paymentId,
   amount,
-  initialStatus,
   initialReference,
   onContinue,
   onRetry,
@@ -47,12 +43,14 @@ export default function PaymentStatusAnimation({
   const [attempt, setAttempt] = useState(0);
   const [realtimeConnected, setRealtimeConnected] = useState<boolean | null>(null);
   const [checkingNow, setCheckingNow] = useState(false);
+  const [serverReadState, setServerReadState] = useState<ServerReadState>("loading");
   const readSequence = useRef(0);
   const pollingStartedAt = useRef(0);
 
   const loadLatestPayment = useCallback(async (countAttempt = false): Promise<PaymentStatus | undefined> => {
     const sequence = ++readSequence.current;
     let current: Payment | null = null;
+    let readFailed = false;
     try {
       current = paymentId
         ? await getPaymentById(paymentId)
@@ -64,13 +62,15 @@ export default function PaymentStatusAnimation({
             ? await getPaymentForDeliveryRequest(deliveryRequestId)
             : null;
     } catch (error) {
+      readFailed = true;
       console.warn("Payment status read failed; automatic retry remains active.", error);
     }
     if (sequence !== readSequence.current) return undefined;
 
+    setServerReadState(readFailed ? "unavailable" : current ? "available" : "not_found");
     setPayment((previous) => {
       // A transient read failure must not replace a known payment with stale initial state.
-      if (!current) return previous ?? null;
+      if (readFailed || !current) return previous ?? null;
       // Ignore a stale pending read that completes after the same payment was confirmed.
       if (previous?.id === current.id && previous.status === "paid" && current.status !== "refunded") {
         return previous;
@@ -81,7 +81,7 @@ export default function PaymentStatusAnimation({
     return current?.status;
   }, [deliveryRequestId, digitalOrderId, orderId, paymentId]);
 
-  const status = payment?.status ?? (isPaymentStatus(initialStatus) ? initialStatus : undefined);
+  const status = payment?.status;
   const databaseTerminal = payment != null && TERMINAL_STATUSES.has(payment.status);
 
   useEffect(() => {
@@ -159,7 +159,7 @@ export default function PaymentStatusAnimation({
     };
   }, [databaseTerminal, loadLatestPayment, status]);
 
-  const confirmedFromDatabase = payment?.status === "paid" || (!payment && initialStatus === "paid");
+  const confirmedFromDatabase = payment?.status === "paid";
   const isFailure = FAILURE_STATUSES.has(status as PaymentStatus);
   const phase = confirmedFromDatabase ? "success" : isFailure ? "failure" : "pending";
   const title = phase === "success" ? "Bravo !" : phase === "failure" ? "Paiement refusé" : "Validation en cours";
@@ -172,7 +172,13 @@ export default function PaymentStatusAnimation({
           ? "La transaction a été remboursée."
           : "La transaction n’a pas été validée par le prestataire de paiement."
       : "Nous vérifions la confirmation sécurisée. Ne relancez pas le paiement; le suivi continue automatiquement.";
-  const statusLabel = status === "reconciliation_pending"
+  const statusLabel = !payment
+    ? serverReadState === "unavailable"
+      ? "Lecture du serveur indisponible"
+      : serverReadState === "not_found"
+        ? "Paiement introuvable côté serveur"
+        : "Lecture du statut serveur"
+    : status === "reconciliation_pending"
     ? "Rapprochement sécurisé"
     : status === "pending" || status === "processing"
       ? "En attente du webhook"
@@ -194,7 +200,9 @@ export default function PaymentStatusAnimation({
     setCheckingNow(true);
     try {
       const latestStatus = await loadLatestPayment(true);
-      onContinue(latestStatus);
+      // A refresh is not a payment decision. Stay on this screen until the
+      // server has returned a terminal status for the persisted payment row.
+      if (latestStatus && TERMINAL_STATUSES.has(latestStatus)) onContinue(latestStatus);
     } finally {
       setCheckingNow(false);
     }
