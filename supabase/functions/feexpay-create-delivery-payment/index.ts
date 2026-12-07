@@ -290,7 +290,7 @@ Deno.serve(async (request) => {
         provider_response: {
           provider: "feexpay", network, reference: check.reference, status: check.status,
           amount: check.amount, callback_info: check.callbackInfo,
-          provider_status_verified: true, payment_url: providerCheck.paymentUrl ?? existingPaymentUrl, reconciled_by: "feexpay_status_api",
+          provider_status_verified: true, payment_url: check.paymentUrl ?? existingPaymentUrl, reconciled_by: "feexpay_status_api",
         },
       });
       if (error) return json({ error: "payment_terminal_status_save_failed", payment_id: claim.payment_id }, 500);
