@@ -204,7 +204,11 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
       return;
     }
     setLocationConfirmed(true);
-    setLocationSource("manual_confirmation");
+    // La RPC de devis enregistre la source de la résolution serveur. Après une
+    // confirmation exacte, elle reste donc gps ou geocoded_address. Elle ne
+    // devient manual_confirmation que si un nouveau repère manuel a réellement
+    // été créé pour ce point.
+    setLocationSource(requiresManualPin ? "manual_confirmation" : locationSource);
     setNotice("Point GPS confirmé par le serveur.");
   }
 
