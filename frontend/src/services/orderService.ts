@@ -286,12 +286,32 @@ export async function quoteDeliveryRoute(deliveryResolutionId: string): Promise<
   });
   if (error) {
     console.error("quoteDeliveryRoute:", error.message);
-    return { success: false, error: error.message };
+    return {
+      success: false,
+      error: await edgeFunctionErrorMessage(
+        error,
+        "Le devis de livraison n’a pas pu être calculé. Aucun paiement n’a été lancé; réessayez.",
+      ),
+    };
   }
   if (!data?.success) {
     return { success: false, error: data?.error ?? "Le devis de livraison est indisponible." };
   }
-  return { success: true, quoteId: data.quote_id, distanceKm: Number(data.distance_km), durationSeconds: Number(data.duration_seconds), deliveryFee: Number(data.delivery_fee) };
+  const quoteId = typeof data.quote_id === "string" ? data.quote_id : "";
+  const distanceKm = Number(data.distance_km);
+  const durationSeconds = Number(data.duration_seconds);
+  const deliveryFee = Number(data.delivery_fee);
+  if (
+    !quoteId || !Number.isFinite(distanceKm) || distanceKm < 0 ||
+    !Number.isSafeInteger(durationSeconds) || durationSeconds < 0 ||
+    !Number.isSafeInteger(deliveryFee) || deliveryFee < 0
+  ) {
+    return {
+      success: false,
+      error: "Le devis reçu du serveur est incomplet ou invalide. Aucun paiement n’a été lancé; recommencez le devis.",
+    };
+  }
+  return { success: true, quoteId, distanceKm, durationSeconds, deliveryFee };
 }
 
 export type CancelOrderResult = {

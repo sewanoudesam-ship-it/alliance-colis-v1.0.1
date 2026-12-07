@@ -62,16 +62,24 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") {
     return json({ error: "method_not_allowed" }, 405);
   }
-  const service = createClient(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
-  );
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey) {
+    return json({ error: "backend_not_configured" }, 503);
+  }
+  const service = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${serviceRoleKey}` } },
+  });
+  const authClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
   const token = request.headers.get("Authorization")?.replace(
     /^Bearer\s+/i,
     "",
   );
   if (!token) return json({ error: "unauthorized" }, 401);
-  const { data: auth } = await service.auth.getUser(token);
+  const { data: auth } = await authClient.auth.getUser(token);
   if (!auth.user) return json({ error: "unauthorized" }, 401);
   const mapboxToken = Deno.env.get("MAPBOX_ACCESS_TOKEN")?.trim();
   if (!mapboxToken) return json({ error: "routing_not_configured" }, 503);
@@ -146,6 +154,10 @@ Deno.serve(async (request) => {
     return json({ error: "active_warehouse_coordinates_missing" }, 503);
   }
   if (rateError || !rate || rate.length !== 1) {
+    console.error(
+      "delivery_rate_lookup_failed",
+      rateError?.code ?? "active_rate_count_invalid",
+    );
     return json({ error: "delivery_rate_configuration_invalid" }, 503);
   }
   const pricing = rate[0];
@@ -193,7 +205,7 @@ Deno.serve(async (request) => {
   const extraPerKm = Number(pricing.extra_price_per_km);
   if (
     ![baseDistance, basePrice, extraPerKm].every(Number.isFinite) ||
-    baseDistance !== 5 || basePrice !== 1000 || extraPerKm !== 100
+    baseDistance < 0 || basePrice < 0 || extraPerKm < 0
   ) return json({ error: "delivery_rate_configuration_invalid" }, 503);
   const { data: calculatedFee, error: feeError } = await service.rpc(
     "calculate_delivery_fee",
