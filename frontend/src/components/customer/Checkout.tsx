@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { cancelUnpaidOrder, checkoutCart, confirmLocation, quoteDeliveryRoute, resolveLocation, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { GeolocationAcquisitionError, GPS_MAX_AUTO_ACCURACY_M, getPreciseCurrentPosition, geolocationAcquisitionMessage, type BrowserLocationFix } from "../../services/geolocationService";
 import { clearCart } from "../../services/cartService";
-import { createFeexPayPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayPayment, FEEXPAY_NETWORKS, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
@@ -302,6 +302,12 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         setNotice(payment.error ?? "FeexPay n’a pas encore confirmé le résultat. Ne relancez pas le paiement et consultez le suivi de commande.");
       } else {
         setNotice("Votre paiement est en cours. Validez la demande sur votre téléphone, puis consultez le suivi de votre commande.");
+      }
+      if (payment.paymentUrl) {
+        const opened = await openPaymentCheckout(payment.paymentUrl);
+        setNotice(opened
+          ? "La page de paiement s’ouvre dans le navigateur sécurisé. Revenez dans Alliance Colis après validation dans Wave."
+          : "La page Wave n’a pas pu être ouverte automatiquement. Consultez le suivi pour vérifier le statut du paiement.");
       }
     } finally {
       setProcessing(false);

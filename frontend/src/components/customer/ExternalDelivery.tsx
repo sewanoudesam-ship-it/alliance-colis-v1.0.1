@@ -5,7 +5,7 @@ import { createDeliveryRequestDraft, quoteDeliveryRequest, setDeliveryRequestPay
 import { listDeliveryOriginShops } from "../../services/shopService";
 import { formatFCFA } from "../../utils/format";
 import type { Shop } from "../../types";
-import { createFeexPayDeliveryPayment, FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayDeliveryPayment, FEEXPAY_NETWORKS, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
@@ -485,6 +485,12 @@ export default function ExternalDelivery() {
         : result.status === "reconciliation_pending"
           ? result.error ?? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement et consultez le suivi."
           : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
+      if (result.paymentUrl) {
+        const opened = await openPaymentCheckout(result.paymentUrl);
+        setNotice(opened
+          ? "La page de paiement s’ouvre dans le navigateur sécurisé. Revenez dans Alliance Colis après validation dans Wave."
+          : "La page Wave n’a pas pu être ouverte automatiquement. Consultez le suivi pour vérifier le statut du paiement.");
+      }
     } catch {
       setError("La demande de paiement n’a pas abouti. Vérifiez son statut avant toute nouvelle tentative.");
     } finally {

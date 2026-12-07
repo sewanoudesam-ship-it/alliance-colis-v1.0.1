@@ -1,11 +1,14 @@
 import { supabase } from "../lib/supabase";
 import type { Payment } from "../types";
+import { Browser } from "@capacitor/browser";
+import { Capacitor } from "@capacitor/core";
 
 export type FeexPayPaymentResult = {
   success: boolean;
   paymentId?: string;
   reference?: string;
   status?: string;
+  paymentUrl?: string;
   error?: string;
   providerStatus?: number;
 };
@@ -18,7 +21,7 @@ export const FEEXPAY_NETWORKS = [
 ] as const;
 export type FeexPayNetwork = typeof FEEXPAY_NETWORKS[number]["value"];
 
-type ErrorDetails = { error?: unknown; payment_id?: unknown; reference?: unknown; status?: unknown; provider_status?: unknown; fulfillment_status?: unknown };
+type ErrorDetails = { error?: unknown; payment_id?: unknown; reference?: unknown; status?: unknown; payment_url?: unknown; provider_status?: unknown; fulfillment_status?: unknown };
 
 const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: "Votre session a expiré. Reconnectez-vous avant de reprendre le paiement.",
@@ -69,6 +72,33 @@ function numberField(value: unknown): number | undefined {
   return typeof value === "number" ? value : undefined;
 }
 
+function paymentUrlField(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function openPaymentCheckout(paymentUrl: string): Promise<boolean> {
+  const safeUrl = paymentUrlField(paymentUrl);
+  if (!safeUrl) return false;
+  try {
+    if (Capacitor.isNativePlatform()) {
+      // Wave demande une ouverture par le navigateur système, pas dans la WebView.
+      await Browser.open({ url: safeUrl });
+    } else {
+      window.location.assign(safeUrl);
+    }
+    return true;
+  } catch (error) {
+    console.error("openPaymentCheckout:", error);
+    return false;
+  }
+}
+
 export async function createFeexPayPayment(orderId: string, network: FeexPayNetwork): Promise<FeexPayPaymentResult> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-payment", { body: { order_id: orderId, network } });
   if (error) {
@@ -81,6 +111,7 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
       paymentId: stringField(details.payment_id),
       reference: stringField(details.reference),
       status: stringField(details.status) ?? (uncertain.has(code ?? "") ? "reconciliation_pending" : undefined),
+      paymentUrl: paymentUrlField(details.payment_url),
       error: errorMessage(code, "La réponse du paiement est incertaine. Vérifiez le suivi avant toute nouvelle action."),
       providerStatus: numberField(details.provider_status),
     };
@@ -91,6 +122,7 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
     paymentId: stringField(data?.payment_id),
     reference: stringField(data?.reference),
     status: stringField(data?.status),
+    paymentUrl: paymentUrlField(data?.payment_url),
     error: errorMessage(code, "Le paiement n’a pas abouti."),
     providerStatus: numberField(data?.provider_status),
   };
@@ -150,6 +182,7 @@ export async function createFeexPayDeliveryPayment(deliveryRequestId: string, ne
       paymentId: stringField(details.payment_id),
       reference: stringField(details.reference),
       status: stringField(details.status) ?? (uncertain.has(code ?? "") ? "reconciliation_pending" : undefined),
+      paymentUrl: paymentUrlField(details.payment_url),
       error: errorMessage(code, "Le paiement de la course est incertain. Vérifiez le suivi avant toute nouvelle action."),
       providerStatus: numberField(details.provider_status),
     };
@@ -160,6 +193,7 @@ export async function createFeexPayDeliveryPayment(deliveryRequestId: string, ne
     paymentId: stringField(data?.payment_id),
     reference: stringField(data?.reference),
     status: stringField(data?.status),
+    paymentUrl: paymentUrlField(data?.payment_url),
     deliveryId: stringField(data?.delivery_id),
     fulfillmentPending: stringField(data?.fulfillment_status) === "pending",
     error: errorMessage(code, "Le paiement de la course n’a pas abouti."),

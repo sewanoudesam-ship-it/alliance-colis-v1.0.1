@@ -248,20 +248,23 @@ Deno.serve(async (request) => {
   } catch { providerBody = {}; }
   const reference = typeof providerBody.reference === "string" && providerBody.reference.trim() ? providerBody.reference.trim() : null;
   const status = normalizeProviderStatus(providerBody.status);
+  const paymentUrl = typeof providerBody.payment_url === "string" && /^https:\/\//i.test(providerBody.payment_url)
+    ? providerBody.payment_url
+    : undefined;
   if (!reference) {
     await updatePayment(service, claim.payment_id, {
       status: "reconciliation_pending",
-      provider_response: { provider: "feexpay", network, callback_info: deliveryRequestId, status, http_status: providerResponse.status, state: "reconciliation_pending", reason: "provider_reference_missing" },
+      provider_response: { provider: "feexpay", network, callback_info: deliveryRequestId, status, payment_url: paymentUrl, http_status: providerResponse.status, state: "reconciliation_pending", reason: "provider_reference_missing" },
     });
-    return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, provider_status: providerResponse.status });
+    return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, payment_url: paymentUrl, provider_status: providerResponse.status });
   }
 
   const referenceError = await updatePayment(service, claim.payment_id, {
     transaction_reference: reference,
     status: "reconciliation_pending",
-    provider_response: { provider: "feexpay", network, reference, callback_info: deliveryRequestId, status, http_status: providerResponse.status, state: "provider_response_received" },
+    provider_response: { provider: "feexpay", network, reference, callback_info: deliveryRequestId, status, payment_url: paymentUrl, http_status: providerResponse.status, state: "provider_response_received" },
   });
-  if (referenceError) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, error: "payment_reference_persistence_unconfirmed" });
+  if (referenceError) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, payment_url: paymentUrl, error: "payment_reference_persistence_unconfirmed" });
 
   if (isProviderSuccess(status) || isProviderFailure(status) || isProviderCancellation(status)) {
     const check = await fetchVerifiedProviderStatus(apiKey, baseUrl, reference, amount, deliveryRequestId);
@@ -291,8 +294,8 @@ Deno.serve(async (request) => {
       status: "pending",
       provider_response: { provider: "feexpay", network, reference, callback_info: deliveryRequestId, status, http_status: providerResponse.status },
     });
-    if (pendingError) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, error: "payment_update_unconfirmed" });
-    return json({ success: true, status: "pending", payment_id: claim.payment_id, reference });
+    if (pendingError) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, payment_url: paymentUrl, error: "payment_update_unconfirmed" });
+    return json({ success: true, status: "pending", payment_id: claim.payment_id, reference, payment_url: paymentUrl });
   }
-  return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, provider_status: providerResponse.status });
+  return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, payment_url: paymentUrl, provider_status: providerResponse.status });
 });
