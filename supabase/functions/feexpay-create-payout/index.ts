@@ -350,6 +350,14 @@ Deno.serve(async (request) => {
     callback_info: attempt.attempt_id,
   };
 
+  const { data: providerCallMarked, error: providerCallMarkError } =
+    await service.rpc("mark_feexpay_provider_call_started", {
+      p_attempt_id: attempt.attempt_id,
+    });
+  if (providerCallMarkError || providerCallMarked !== true) {
+    return json({ error: "payout_provider_call_guard_failed" }, 503);
+  }
+
   let providerResponse: Response;
   try {
     providerResponse = await fetch(`${baseUrl}${payoutPath}`, {
