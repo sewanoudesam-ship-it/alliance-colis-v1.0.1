@@ -34,7 +34,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orderId, setOrderId] = useState("");
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchingOrder, setSearchingOrder] = useState(false);
-  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("wave_ci");
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);

@@ -271,10 +271,11 @@ export function providerBaseUrl(): string {
 }
 
 export const FEEXPAY_NETWORKS = [
-  "mtn_ci",
-  "moov_ci",
-  "orange_ci",
   "wave_ci",
+  "orange_ci",
+  "mtn_ci",
+  "djamo_ci",
+  "moov_ci",
 ] as const;
 
 export function configuredFeexPayNetworks(

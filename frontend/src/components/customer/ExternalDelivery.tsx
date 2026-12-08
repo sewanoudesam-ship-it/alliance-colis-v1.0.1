@@ -79,7 +79,7 @@ export default function ExternalDelivery() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("wave_ci");
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | null>(null);
   const [paymentUrl, setPaymentUrl] = useState<string | undefined>();

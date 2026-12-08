@@ -243,18 +243,18 @@ Deno.test("isole les bases d’API Sandbox et Production FeexPay", () => {
   }
 });
 
-Deno.test("exige les quatre réseaux explicites sans repli implicite", () => {
+Deno.test("exige les cinq réseaux explicites sans repli implicite", () => {
   const networks = configuredFeexPayNetworks(
-    "mtn_ci,moov_ci,orange_ci,wave_ci",
+    "wave_ci,orange_ci,mtn_ci,djamo_ci,moov_ci",
   );
-  assert(networks.size === 4, "all four networks must be enabled");
+  assert(networks.size === 5, "all five networks must be enabled");
 
   for (
     const value of [
       undefined,
       "mtn_ci",
-      "mtn_ci,moov_ci,orange_ci,wave_ci,wave_ci",
-      "mtn_ci,moov_ci,orange_ci,unknown",
+      "wave_ci,orange_ci,mtn_ci,djamo_ci,moov_ci,moov_ci",
+      "wave_ci,orange_ci,mtn_ci,moov_ci,unknown",
     ]
   ) {
     let rejected = false;

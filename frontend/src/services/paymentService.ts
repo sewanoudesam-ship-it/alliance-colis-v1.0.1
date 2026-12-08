@@ -21,10 +21,11 @@ export type FeexPayStatusCheckResult = {
 };
 
 export const FEEXPAY_NETWORKS = [
-  { value: "mtn_ci", label: "MTN Mobile Money", hint: "Numéro MTN Côte d’Ivoire" },
-  { value: "moov_ci", label: "Moov Money", hint: "Numéro Moov Côte d’Ivoire" },
-  { value: "orange_ci", label: "Orange Money", hint: "Numéro Orange Côte d’Ivoire" },
   { value: "wave_ci", label: "Wave", hint: "Numéro Wave Côte d’Ivoire" },
+  { value: "orange_ci", label: "Orange Money", hint: "Numéro Orange Côte d’Ivoire" },
+  { value: "mtn_ci", label: "MTN Mobile Money", hint: "Numéro MTN Côte d’Ivoire" },
+  { value: "djamo_ci", label: "Djamo", hint: "Compte Djamo Côte d’Ivoire" },
+  { value: "moov_ci", label: "Moov Money", hint: "Numéro Moov Côte d’Ivoire" },
 ] as const;
 export type FeexPayNetwork = typeof FEEXPAY_NETWORKS[number]["value"];
 

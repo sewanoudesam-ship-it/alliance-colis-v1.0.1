@@ -142,7 +142,9 @@ jobs:
           # HERE est la source de vérité de la recherche d’adresses; Mapbox reste réservé aux cartes et au routage.
           supabase functions deploy geocode-delivery-address --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy reverse-geocode-delivery-location --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy feexpay-create-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy feexpay-create-delivery-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
+          supabase functions deploy feexpay-create-digital-payment --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy admin-digital-products --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy digital-download --project-ref "$SUPABASE_PROJECT_REF" --yes
           supabase functions deploy digital-preview-url --project-ref "$SUPABASE_PROJECT_REF" --yes

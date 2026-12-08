@@ -9,6 +9,7 @@ import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import logo from "../../assets/logo.webp";
 
 type Props = {
   userId: string;
@@ -34,7 +35,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [resolutionId, setResolutionId] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
-  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("wave_ci");
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -439,12 +440,39 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 
               {!isCancelled && (
                 <>
+                  <div className="ac-feexpay-selector" aria-label="Sélection du pays et du moyen de paiement">
+                    <div className="ac-feexpay-merchant">
+                      <img src={logo} alt="" className="ac-feexpay-merchant__logo" />
+                      <strong>Alliance Colis</strong>
+                      <span className="ac-feexpay-chevron" aria-hidden="true">⌄</span>
+                    </div>
+                    <div className="ac-feexpay-country-label">Pays</div>
+                    <div className="ac-feexpay-country">
+                      <span className="ac-feexpay-flag" aria-hidden="true">🇨🇮</span>
+                      <span>Côte d’Ivoire</span>
+                      <span className="ac-feexpay-chevron" aria-hidden="true">⌄</span>
+                    </div>
+                  </div>
                   <div className="ac-field ac-mb-8">
-                    <label className="ac-label" htmlFor="payment-network">Opérateur Mobile Money</label>
-                    <select id="payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={processing}>
-                      {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
-                    </select>
-                    <span className="ac-help-text">{FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à cet opérateur.</span>
+                    <span className="ac-label" id="payment-network-label">Choisissez un moyen de paiement</span>
+                    <div className="ac-payment-method-list" role="radiogroup" aria-labelledby="payment-network-label">
+                      {FEEXPAY_NETWORKS.map((network) => (
+                        <button
+                          key={network.value}
+                          type="button"
+                          className={`ac-payment-method${paymentNetwork === network.value ? " ac-payment-method--selected" : ""}`}
+                          role="radio"
+                          aria-checked={paymentNetwork === network.value}
+                          onClick={() => setPaymentNetwork(network.value)}
+                          disabled={processing}
+                        >
+                          <span className={`ac-payment-method__logo ac-payment-method__logo--${network.value}`} aria-hidden="true">{network.label === "MTN Mobile Money" ? "MTN" : network.label === "Orange Money" ? "OM" : network.label === "Moov Money" ? "Moov" : network.label}</span>
+                          <span className="ac-payment-method__name">{network.label}</span>
+                          <span className="ac-payment-method__arrow" aria-hidden="true">›</span>
+                        </button>
+                      ))}
+                    </div>
+                    <span className="ac-help-text">{FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à ce moyen de paiement.</span>
                   </div>
                   <PaymentProtectionNotice />
                   <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>

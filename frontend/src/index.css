@@ -2337,3 +2337,144 @@ html.ac-surface-pro {
 .ac-partners-landing__footer { max-width: 1240px; margin: 0 auto; padding: 25px 32px; display: flex; justify-content: space-between; gap: 15px; color: #7f8798; font-size: 11px; }.ac-partners-landing__footer button { border: 0; color: var(--partners-orange); background: transparent; font-size: 11px; font-weight: 800; }
 @media (max-width: 850px) { .ac-partners-landing__hero { grid-template-columns: 1fr; padding-top: 48px; }.ac-partners-landing__hero-visual { min-height: 350px; }.ac-partners-landing__hero-panel { height: 320px; }.ac-partners-landing__activity-grid, .ac-partners-landing__benefits { grid-template-columns: 1fr; }.ac-partners-landing__benefits { gap: 40px; }.ac-partners-landing__bottom-cta { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 560px) { .ac-partners-landing__header, .ac-partners-landing__hero, .ac-partners-landing__activities, .ac-partners-landing__benefits, .ac-partners-landing__footer { padding-left: 20px; padding-right: 20px; }.ac-partners-landing h1 { font-size: 45px; }.ac-partners-landing__hero-copy > p { font-size: 15px; }.ac-partners-landing__hero-visual { min-height: 300px; }.ac-partners-landing__hero-panel { width: 250px; height: 290px; }.ac-partners-landing__signal { right: 3px; bottom: 16px; min-width: 160px; }.ac-partners-landing__activity-grid { margin-top: 28px; }.ac-partners-activity-card { grid-template-columns: 1fr; }.ac-partners-activity-card__visual { min-height: 190px; }.ac-partners-activity-card__body { padding: 24px 22px; }.ac-partners-benefit-grid { grid-template-columns: 1fr; }.ac-partners-landing__footer { flex-wrap: wrap; } }
+
+
+/* Checkout FeexPay — cartes tactiles optimisées Android */
+.ac-payment-method-list {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.ac-payment-method {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 24px;
+  align-items: center;
+  width: 100%;
+  min-height: 72px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.ac-payment-method:hover:not(:disabled),
+.ac-payment-method:focus-visible {
+  border-color: var(--brand);
+  box-shadow: var(--shadow-md);
+  outline: none;
+}
+
+.ac-payment-method:active:not(:disabled) { transform: scale(0.99); }
+
+.ac-payment-method--selected {
+  border: 2px solid var(--brand);
+  padding: 13px 15px;
+  box-shadow: 0 0 0 3px var(--brand-tint);
+}
+
+.ac-payment-method__logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 38px;
+  border-radius: 8px;
+  background: var(--accent-tint);
+  color: var(--accent-dark);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  overflow: hidden;
+}
+
+.ac-payment-method__logo--wave_ci { background: #D9F5FA; color: #087D91; }
+.ac-payment-method__logo--orange_ci { background: #FFF0D9; color: #D96B00; }
+.ac-payment-method__logo--mtn_ci { background: #FFF5B8; color: #5B4B00; }
+.ac-payment-method__logo--djamo_ci { background: #E8E2FF; color: #4931A3; }
+.ac-payment-method__logo--moov_ci { background: #DCEBFF; color: #0756A4; }
+
+.ac-payment-method__name {
+  min-width: 0;
+  padding: 0 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.ac-payment-method__arrow {
+  color: var(--ink-soft);
+  font-size: 28px;
+  line-height: 1;
+  text-align: right;
+}
+
+@media (max-width: 380px) {
+  .ac-payment-method { grid-template-columns: 60px minmax(0, 1fr) 20px; padding-inline: 12px; }
+  .ac-payment-method--selected { padding-inline: 11px; }
+  .ac-payment-method__logo { width: 44px; }
+}
+
+
+.ac-feexpay-selector {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.ac-feexpay-merchant,
+.ac-feexpay-country {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 24px;
+  align-items: center;
+  min-height: 70px;
+  padding: 10px 16px;
+  border-radius: 18px;
+  background: #F4F4F6;
+  color: var(--ink);
+}
+
+.ac-feexpay-merchant__logo {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ac-feexpay-merchant strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+}
+
+.ac-feexpay-country-label {
+  margin-top: 4px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.ac-feexpay-country {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 18px;
+}
+
+.ac-feexpay-flag {
+  font-size: 30px;
+  line-height: 1;
+}
+
+.ac-feexpay-chevron {
+  color: var(--ink-soft);
+  font-size: 26px;
+  line-height: 1;
+  text-align: right;
+}
+
+@media (max-width: 380px) {
+  .ac-feexpay-merchant,
+  .ac-feexpay-country { padding-inline: 12px; }
+}

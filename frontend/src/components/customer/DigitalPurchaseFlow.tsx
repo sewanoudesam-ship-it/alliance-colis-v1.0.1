@@ -12,7 +12,7 @@ type Step = "details" | "payment" | "result";
 export default function DigitalPurchaseFlow({ product, onClose }: Props) {
   const [step, setStep] = useState<Step>("details");
   const [phone, setPhone] = useState("");
-  const [network, setNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [network, setNetwork] = useState<FeexPayNetwork>("wave_ci");
   const [order, setOrder] = useState<DigitalOrder | null>(null);
   const [paymentId, setPaymentId] = useState<string>();
   const [reference, setReference] = useState<string>();
