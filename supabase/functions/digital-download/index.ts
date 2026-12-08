@@ -1,6 +1,7 @@
 // Supabase Edge Runtime resolves this pinned HTTPS import at deploy time.
 // deno-lint-ignore-file no-import-prefix
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { addBuyerPdfWatermark } from "./watermark.ts";
 
 const headers = {
   "Content-Type": "application/json",
@@ -9,7 +10,7 @@ const headers = {
     "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Expose-Headers":
-    "Content-Disposition, X-Downloads-Used, X-Downloads-Limit, X-Downloads-Remaining",
+    "Content-Disposition, X-Downloads-Used, X-Downloads-Limit, X-Downloads-Remaining, X-PDF-Watermarked",
 };
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers });
@@ -174,6 +175,34 @@ Deno.serve(async (request) => {
     return reply({ error: "digital_file_unavailable" }, 503);
   }
 
+  let fileBody: ReadableStream<Uint8Array> | Uint8Array = download.stream();
+  let fileSize = download.size;
+  let pdfWatermarked = false;
+  if (file.mime_type.toLowerCase() === "application/pdf") {
+    try {
+      const buyerIdentifier = auth.user.email?.trim() ||
+        auth.user.phone?.trim() ||
+        `Compte ${auth.user.id.slice(0, 8)}`;
+      const originalBytes = new Uint8Array(await download.arrayBuffer());
+      fileBody = await addBuyerPdfWatermark(originalBytes, buyerIdentifier);
+      fileSize = fileBody.byteLength;
+      pdfWatermarked = true;
+    } catch (cause) {
+      console.error("digital_pdf_watermark_failed", cause);
+      const { error: releaseError } = await service.rpc(
+        "release_digital_download",
+        { p_request_id: requestId, p_customer_id: auth.user.id },
+      );
+      if (releaseError) {
+        console.error(
+          "digital-download:watermark-release:",
+          releaseError.message,
+        );
+      }
+      return reply({ error: "pdf_personalization_failed" }, 503);
+    }
+  }
+
   const safeAsciiName =
     file.original_file_name.replace(/[^a-zA-Z0-9._ -]/g, "_").replace(
       /["\\]/g,
@@ -183,12 +212,12 @@ Deno.serve(async (request) => {
     `attachment; filename="${safeAsciiName}"; filename*=UTF-8''${
       encodeURIComponent(file.original_file_name)
     }`;
-  return new Response(download.stream(), {
+  return new Response(fileBody as BodyInit, {
     status: 200,
     headers: {
       "Content-Type": file.mime_type || "application/octet-stream",
       "Content-Disposition": contentDisposition,
-      "Content-Length": String(download.size),
+      "Content-Length": String(fileSize),
       "Cache-Control": "private, no-store",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Headers": headers["Access-Control-Allow-Headers"],
@@ -197,6 +226,7 @@ Deno.serve(async (request) => {
       "X-Downloads-Used": String(quota.downloads_used),
       "X-Downloads-Limit": String(quota.download_limit),
       "X-Downloads-Remaining": String(quota.remaining_downloads),
+      "X-PDF-Watermarked": String(pdfWatermarked),
     },
   });
 });

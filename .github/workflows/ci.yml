@@ -88,12 +88,13 @@ jobs:
           deno lint supabase/functions/send-web-push/index.ts
           deno check --node-modules-dir=auto supabase/functions/send-web-push/index.ts
 
-      - name: Validate digital download quota Edge Function
+      - name: Validate digital download quota and personalized PDF Edge Function
         working-directory: .
         run: |
-          deno fmt --check supabase/functions/digital-download/index.ts
-          deno lint supabase/functions/digital-download/index.ts
-          deno check --node-modules-dir=auto supabase/functions/digital-download/index.ts
+          deno fmt --check supabase/functions/digital-download/index.ts supabase/functions/digital-download/watermark.ts supabase/functions/digital-download/watermark_test.ts
+          deno lint supabase/functions/digital-download/index.ts supabase/functions/digital-download/watermark.ts supabase/functions/digital-download/watermark_test.ts
+          deno check --node-modules-dir=auto supabase/functions/digital-download/index.ts supabase/functions/digital-download/watermark_test.ts
+          deno test supabase/functions/digital-download/watermark_test.ts
 
   deploy_l2_l3_delivery_functions:
     name: Deploy L2/L3 delivery Edge Functions
