@@ -76,12 +76,18 @@ function hexToBytes(value: string): Uint8Array | null {
   return bytes;
 }
 
-async function verifyFeexPayHmac(request: Request, rawBody: string): Promise<boolean> {
+async function verifyFeexPayHmac(
+  request: Request,
+  rawBody: string,
+): Promise<boolean> {
   const timestamp = request.headers.get("x-feexpay-timestamp")?.trim() ?? "";
   const deliveryId = request.headers.get("x-feexpay-delivery-id")?.trim() ?? "";
-  const signatureHeader = request.headers.get("x-feexpay-signature")?.trim() ?? "";
+  const signatureHeader = request.headers.get("x-feexpay-signature")?.trim() ??
+    "";
   const secret = Deno.env.get("FEEXPAY_PAYOUT_WEBHOOK_SECRET")?.trim() ?? "";
-  if (!/^\d+$/.test(timestamp) || !deliveryId || !signatureHeader || !secret) return false;
+  if (!/^\d+$/.test(timestamp) || !deliveryId || !signatureHeader || !secret) {
+    return false;
+  }
   const age = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));
   if (!Number.isSafeInteger(age) || age > 300) return false;
   const key = await crypto.subtle.importKey(
@@ -91,15 +97,18 @@ async function verifyFeexPayHmac(request: Request, rawBody: string): Promise<boo
     false,
     ["sign"],
   );
-  const digest = new Uint8Array(await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${timestamp}.${deliveryId}.${rawBody}`),
-  ));
+  const digest = new Uint8Array(
+    await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode(`${timestamp}.${deliveryId}.${rawBody}`),
+    ),
+  );
   return signatureHeader.split(",").some((part) => {
     const [version, value] = part.trim().split("=", 2);
     const candidate = value ? hexToBytes(value) : null;
-    return version === "v1" && candidate !== null && constantTimeEqual(digest, candidate);
+    return version === "v1" && candidate !== null &&
+      constantTimeEqual(digest, candidate);
   });
 }
 
@@ -123,7 +132,9 @@ Deno.serve(async (request) => {
   }
 
   const rawBody = await request.text();
-  if (!await verifyFeexPayHmac(request, rawBody)) return json({ error: "unauthorized" }, 401);
+  if (!await verifyFeexPayHmac(request, rawBody)) {
+    return json({ error: "unauthorized" }, 401);
+  }
   let payload: ProviderPayload;
   try {
     const parsed: unknown = JSON.parse(rawBody);
