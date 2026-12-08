@@ -289,7 +289,14 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         if (payment.status === "reconciliation_pending") {
           setPaymentReference(payment.reference);
           setPaymentLocked(true);
-          setNotice(payment.error ?? "Le résultat FeexPay est incertain. Ne relancez pas le paiement et consultez le suivi de commande.");
+          if (payment.paymentUrl) {
+            const opened = await openPaymentCheckout(payment.paymentUrl);
+            setNotice(opened
+              ? "La page de paiement sécurisée s’ouvre dans le navigateur système. Revenez dans Alliance Colis après validation."
+              : "La page de paiement n’a pas pu être ouverte automatiquement. Utilisez le bouton de reprise dans le suivi.");
+          } else {
+            setNotice(payment.error ?? "Le résultat FeexPay est incertain. Ne relancez pas le paiement et consultez le suivi de commande.");
+          }
           return;
         }
         setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Actualisez le suivi avant de réessayer.");
@@ -309,8 +316,8 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
       if (payment.paymentUrl) {
         const opened = await openPaymentCheckout(payment.paymentUrl);
         setNotice(opened
-          ? "La page de paiement s’ouvre dans le navigateur sécurisé. Revenez dans Alliance Colis après validation dans Wave."
-          : "La page Wave n’a pas pu être ouverte automatiquement. Consultez le suivi pour vérifier le statut du paiement.");
+          ? "La page de paiement sécurisée s’ouvre dans le navigateur système. Revenez dans Alliance Colis après validation."
+          : "La page de paiement n’a pas pu être ouverte automatiquement. Consultez le suivi pour vérifier le statut.");
       }
     } finally {
       setProcessing(false);
