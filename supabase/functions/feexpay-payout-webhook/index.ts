@@ -3,6 +3,7 @@ import {
   fetchVerifiedPayoutStatus,
   isProviderFailure,
   isProviderSuccess,
+  normalizeProviderStatus,
   providerBaseUrl,
   validateFeexPayApiKey,
 } from "./_shared/feexpay.ts";
@@ -57,32 +58,49 @@ function safeWebhookPayload(payload: ProviderPayload): ProviderPayload {
   return safe;
 }
 
-function constantTimeEqual(expected: string, actual: string): boolean {
-  const expectedBytes = new TextEncoder().encode(expected);
-  const actualBytes = new TextEncoder().encode(actual);
-  if (expectedBytes.length !== actualBytes.length) return false;
+function constantTimeEqual(expected: Uint8Array, actual: Uint8Array): boolean {
+  if (expected.length !== actual.length) return false;
   let difference = 0;
-  for (let index = 0; index < expectedBytes.length; index += 1) {
-    difference |= expectedBytes[index] ^ actualBytes[index];
+  for (let index = 0; index < expected.length; index += 1) {
+    difference |= expected[index] ^ actual[index];
   }
   return difference === 0;
 }
 
-function authorizationCandidates(configured: string): string[] {
-  const value = configured.trim();
-  if (!value) return [];
-  if (/^Bearer\s+/i.test(value)) {
-    const token = value.replace(/^Bearer\s+/i, "").trim();
-    return token ? [value, `Bearer ${token}`] : [value];
+function hexToBytes(value: string): Uint8Array | null {
+  if (!/^[0-9a-f]{64}$/i.test(value)) return null;
+  const bytes = new Uint8Array(32);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16);
   }
-  return [value, `Bearer ${value}`];
+  return bytes;
 }
 
-function authorizationMatches(configured: string, supplied: string): boolean {
-  const actual = supplied.trim();
-  return authorizationCandidates(configured).some((candidate) =>
-    constantTimeEqual(candidate, actual)
+async function verifyFeexPayHmac(request: Request, rawBody: string): Promise<boolean> {
+  const timestamp = request.headers.get("x-feexpay-timestamp")?.trim() ?? "";
+  const deliveryId = request.headers.get("x-feexpay-delivery-id")?.trim() ?? "";
+  const signatureHeader = request.headers.get("x-feexpay-signature")?.trim() ?? "";
+  const secret = Deno.env.get("FEEXPAY_PAYOUT_WEBHOOK_SECRET")?.trim() ?? "";
+  if (!/^\d+$/.test(timestamp) || !deliveryId || !signatureHeader || !secret) return false;
+  const age = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));
+  if (!Number.isSafeInteger(age) || age > 300) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
   );
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${timestamp}.${deliveryId}.${rawBody}`),
+  ));
+  return signatureHeader.split(",").some((part) => {
+    const [version, value] = part.trim().split("=", 2);
+    const candidate = value ? hexToBytes(value) : null;
+    return version === "v1" && candidate !== null && constantTimeEqual(digest, candidate);
+  });
 }
 
 async function findAttemptById(
@@ -104,22 +122,11 @@ Deno.serve(async (request) => {
     return json({ error: "method_not_allowed" }, 405);
   }
 
-  // Configure the exact Authorization header FeexPay is set to send, for example
-  // "Bearer <random secret>" or "Basic <configured credential>". Never commit it.
-  const expectedAuthorization = Deno.env.get(
-    "FEEXPAY_PAYOUT_WEBHOOK_AUTHORIZATION",
-  )?.trim();
-  if (!expectedAuthorization) {
-    return json({ error: "webhook_auth_not_configured" }, 503);
-  }
-  const suppliedAuthorization = request.headers.get("Authorization") ?? "";
-  if (!authorizationMatches(expectedAuthorization, suppliedAuthorization)) {
-    return json({ error: "unauthorized" }, 401);
-  }
-
+  const rawBody = await request.text();
+  if (!await verifyFeexPayHmac(request, rawBody)) return json({ error: "unauthorized" }, 401);
   let payload: ProviderPayload;
   try {
-    const parsed: unknown = await request.json();
+    const parsed: unknown = JSON.parse(rawBody);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return json({ error: "invalid_payload" }, 400);
     }
@@ -136,6 +143,11 @@ Deno.serve(async (request) => {
   if (!eventEnvironment) return json({ error: "environment_required" }, 400);
   if (!configuredEnvironment || eventEnvironment !== configuredEnvironment) {
     return json({ error: "environment_mismatch" }, 409);
+  }
+
+  const webhookStatus = normalizeProviderStatus(payload.status);
+  if (!isProviderSuccess(webhookStatus) && !isProviderFailure(webhookStatus)) {
+    return json({ error: "unsupported_webhook_event" }, 422);
   }
 
   const reference = typeof payload.reference === "string"
