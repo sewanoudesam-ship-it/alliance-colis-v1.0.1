@@ -7,6 +7,7 @@ import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/f
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequest } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
+import { supabase } from "../../lib/supabase";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
@@ -114,6 +115,43 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     setDelivery(currentDelivery);
     return refreshed;
   }
+
+  useEffect(() => {
+    const currentDeliveryId = delivery?.id;
+    const currentOrderId = selected?.id;
+    const currentRequestId = selectedRequest?.id;
+    if (!currentDeliveryId || (!currentOrderId && !currentRequestId)) return undefined;
+
+    let stopped = false;
+    const refreshDelivery = async () => {
+      const nextDelivery = currentOrderId
+        ? await getDeliveryByOrder(currentOrderId)
+        : currentRequestId
+          ? await getDeliveryByRequest(currentRequestId)
+          : null;
+      if (!stopped && nextDelivery) setDelivery(nextDelivery);
+    };
+
+    const channel = supabase.channel(`customer-delivery-status-${currentDeliveryId}`)
+      .on("postgres_changes", {
+        event: "UPDATE",
+        schema: "public",
+        table: "deliveries",
+        filter: `id=eq.${currentDeliveryId}`,
+      }, (payload) => {
+        if (stopped) return;
+        setDelivery((current) => current ? { ...current, ...(payload.new as Delivery) } : current);
+        void refreshDelivery();
+      })
+      .subscribe();
+
+    const fallback = window.setInterval(() => void refreshDelivery(), 3_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(fallback);
+      void supabase.removeChannel(channel);
+    };
+  }, [delivery?.id, selected?.id, selectedRequest?.id]);
 
   async function resumePayment() {
     if (actionBusyRef.current || !selected) return;

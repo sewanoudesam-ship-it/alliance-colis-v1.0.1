@@ -31,6 +31,14 @@ function pollingDelay(elapsedMs: number): number {
   return 300_000;
 }
 
+function isPaymentStatus(value: string | null | undefined): value is PaymentStatus {
+  return value === "pending" || value === "processing" || value === "reconciliation_pending" || TERMINAL_STATUSES.has(value as PaymentStatus);
+}
+
+function isTerminalStatus(status: string | null | undefined): status is PaymentStatus {
+  return TERMINAL_STATUSES.has(status as PaymentStatus);
+}
+
 export default function PaymentStatusAnimation({
   orderId,
   digitalOrderId,
@@ -80,10 +88,10 @@ export default function PaymentStatusAnimation({
     setServerReadState(readFailed ? "unavailable" : current ? "available" : "not_found");
     const previous = paymentRecordRef.current;
     // A transient read failure must not replace a known payment with stale initial state.
-    // Ignore a stale pending read that completes after the same payment was confirmed.
+    // Ignore a stale non-terminal read that completes after any terminal status.
     const next = readFailed || !current
       ? previous
-      : previous?.id === current.id && previous.status === "paid" && current.status !== "refunded"
+      : previous?.id === current.id && isTerminalStatus(previous.status) && !isTerminalStatus(current.status)
         ? previous
         : current;
     paymentRecordRef.current = next;
@@ -172,8 +180,20 @@ export default function PaymentStatusAnimation({
         schema: "public",
         table: "payments",
         filter,
-      }, () => {
-        if (active) void loadLatestPayment();
+      }, (payload) => {
+        if (!active) return;
+        // Apply the database event before the follow-up SELECT. This avoids a
+        // replica/read race where the SELECT still returns the previous status.
+        const nextPayment = payload.new as Payment;
+        if (nextPayment?.id && isPaymentStatus(nextPayment.status)) {
+          setPayment((previous) => {
+            if (previous?.id === nextPayment.id && isTerminalStatus(previous.status) && !isTerminalStatus(nextPayment.status)) {
+              return previous;
+            }
+            return nextPayment;
+          });
+        }
+        void loadLatestPayment();
       })
       .subscribe((channelStatus) => {
         if (!active) return;
