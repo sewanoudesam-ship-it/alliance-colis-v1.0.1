@@ -329,7 +329,7 @@ export default function PaymentStatusAnimation({
         {reference && <div><span>Référence</span><strong>{reference.slice(0, 12)}…</strong></div>}
       </div>
       <div className="ac-flex ac-gap-8 ac-justify-center ac-flex-wrap">
-        {phase === "pending" && paymentUrl && <button type="button" className="ac-btn ac-btn--outline" onClick={() => void handleOpenPayment()}>Ouvrir Wave</button>}
+        {phase === "pending" && paymentUrl && <button type="button" className="ac-btn ac-btn--outline" onClick={() => void handleOpenPayment()}>Ouvrir le paiement</button>}
         <button type="button" className="ac-btn ac-btn--primary" onClick={() => void handlePrimaryAction()} disabled={checkingNow}>
           {checkingNow ? "Vérification…" : phase === "pending" ? "Vérifier le statut" : continueLabel}
         </button>

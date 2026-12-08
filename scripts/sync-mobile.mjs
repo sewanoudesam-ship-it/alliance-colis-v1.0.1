@@ -13,7 +13,11 @@ for (const variant of ["client", "pro"]) {
     cwd: frontend,
     stdio: "inherit",
   });
-  await execFileAsync(npx, ["cap", "sync", "android"], {
+  // The selected Capacitor config points to the canonical variant directory
+  // (android-client or android-pro). Passing an explicit "android" target
+  // makes Capacitor 8 look for a directory literally named "android" and
+  // fails before it can use the configured path.
+  await execFileAsync(npx, ["cap", "sync"], {
     cwd: frontend,
     stdio: "inherit",
   });
