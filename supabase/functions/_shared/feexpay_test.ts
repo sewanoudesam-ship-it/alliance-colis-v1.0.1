@@ -9,6 +9,7 @@ import {
   normalizeProviderStatus,
   resolveProviderBaseUrl,
   toFeexPayCIPayoutPhone,
+  toFeexPayPayoutPhone,
   validateFeexPayApiKey,
 } from "./feexpay.ts";
 
