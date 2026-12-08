@@ -1,5 +1,5 @@
 import { supabase } from "../lib/supabase";
-import type { Payment } from "../types";
+import type { Payment, PaymentStatus } from "../types";
 import { Browser } from "@capacitor/browser";
 import { Capacitor } from "@capacitor/core";
 
@@ -13,6 +13,13 @@ export type FeexPayPaymentResult = {
   providerStatus?: number;
 };
 
+export type FeexPayStatusCheckResult = {
+  verified: boolean;
+  status?: PaymentStatus;
+  providerStatus?: string;
+  error?: string;
+};
+
 export const FEEXPAY_NETWORKS = [
   { value: "mtn_ci", label: "MTN Mobile Money", hint: "Numéro MTN Côte d’Ivoire" },
   { value: "moov_ci", label: "Moov Money", hint: "Numéro Moov Côte d’Ivoire" },
@@ -21,7 +28,7 @@ export const FEEXPAY_NETWORKS = [
 ] as const;
 export type FeexPayNetwork = typeof FEEXPAY_NETWORKS[number]["value"];
 
-type ErrorDetails = { error?: unknown; payment_id?: unknown; reference?: unknown; status?: unknown; payment_url?: unknown; provider_status?: unknown; fulfillment_status?: unknown };
+type ErrorDetails = { error?: unknown; payment_id?: unknown; reference?: unknown; status?: unknown; payment_url?: unknown; provider_status?: unknown; fulfillment_status?: unknown; verified?: unknown };
 
 const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   unauthorized: "Votre session a expiré. Reconnectez-vous avant de reprendre le paiement.",
@@ -39,6 +46,13 @@ const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   payment_confirmation_unconfirmed: "FeexPay n’a pas encore pu être rapproché. Ne lancez pas un autre paiement.",
   payment_terminal_status_save_failed: "Le résultat fournisseur n’a pas pu être enregistré. Ne relancez pas le paiement.",
   payment_reference_persistence_unconfirmed: "La demande FeexPay est en cours de rapprochement. Ne relancez pas le paiement.",
+  payment_reference_missing: "La référence du paiement n’est pas encore disponible. Aucun nouveau paiement n’a été lancé; contactez le support si le problème persiste.",
+  payment_status_check_unavailable: "La vérification FeexPay est temporairement indisponible. Aucun nouveau paiement n’a été lancé.",
+  provider_status_unavailable: "FeexPay ne permet pas encore de confirmer le statut. Aucun nouveau paiement n’a été lancé.",
+  provider_status_invalid: "La réponse de FeexPay n’a pas pu être vérifiée. Aucun nouveau paiement n’a été lancé.",
+  provider_reference_mismatch: "La référence retournée par FeexPay ne correspond pas. Le paiement reste en rapprochement sécurisé.",
+  provider_amount_mismatch: "Le montant retourné par FeexPay ne correspond pas. Le paiement reste en rapprochement sécurisé.",
+  provider_callback_mismatch: "La commande retournée par FeexPay ne correspond pas. Le paiement reste en rapprochement sécurisé.",
   payment_duplicate_conflict: "Un autre paiement de cette commande ou course est déjà confirmé. N’effectuez aucun nouveau paiement et contactez le support.",
   payment_update_unconfirmed: "Le statut de votre paiement reste à vérifier. Ne lancez pas un autre paiement.",
   feexpay_payment_not_completed: "FeexPay a confirmé que cette tentative n’a pas abouti. Vous pouvez réessayer depuis cette même commande ou course.",
@@ -125,6 +139,30 @@ export async function createFeexPayPayment(orderId: string, network: FeexPayNetw
     paymentUrl: paymentUrlField(data?.payment_url),
     error: errorMessage(code, "Le paiement n’a pas abouti."),
     providerStatus: numberField(data?.provider_status),
+  };
+}
+
+export async function checkFeexPayPaymentStatus(paymentId: string): Promise<FeexPayStatusCheckResult> {
+  const { data, error } = await supabase.functions.invoke("feexpay-check-payment-status", {
+    body: { payment_id: paymentId },
+  });
+  if (error) {
+    console.error("checkFeexPayPaymentStatus:", error.message);
+    const details = await readInvocationError(error);
+    const code = stringField(details.error);
+    return {
+      verified: details.verified === true,
+      status: stringField(details.status) as PaymentStatus | undefined,
+      providerStatus: stringField(details.provider_status),
+      error: errorMessage(code, "La vérification du statut n’a pas abouti. Aucun nouveau paiement n’a été lancé."),
+    };
+  }
+  const code = stringField(data?.error);
+  return {
+    verified: data?.verified === true,
+    status: stringField(data?.status) as PaymentStatus | undefined,
+    providerStatus: stringField(data?.provider_status),
+    error: errorMessage(code, "La vérification du statut n’a pas abouti. Aucun nouveau paiement n’a été lancé."),
   };
 }
 
