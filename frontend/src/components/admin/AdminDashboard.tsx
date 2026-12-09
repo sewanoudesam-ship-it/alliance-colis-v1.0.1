@@ -3,7 +3,7 @@ import { getKycSignedUrl, listKycCases, reviewAdminKyc, reviewKycDocument, revie
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listAdminUsers, listProfiles } from "../../services/profileService";
-import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
+import { listAllOrders } from "../../services/orderService";
 import { assignDeliveryCourier, autoDispatchDelivery, getAdminDispatchOfferSeconds, listAdminCourierAssignmentOptions, listAdminDispatchProposals, listAllActiveDeliveries, listLogisticsQueue, setAdminDispatchOfferSeconds, type AdminCourierAssignmentOption, type AdminDispatchProposal } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
@@ -119,7 +119,12 @@ export default function AdminDashboard({ tab }: Props) {
           setDispatchSecondsInput(String(offerSeconds));
         }
         if (tab === "external_deliveries") setExternalDeliveries(await listAdminDeliveryRequests());
-        if (tab === "orders") setOrders(await listAllOrders());
+        if (tab === "orders") {
+          const [adminOrders, adminShops, adminProfiles] = await Promise.all([listAllOrders(), listShops(), listProfiles()]);
+          setOrders(adminOrders);
+          setShops(adminShops);
+          setProfiles(adminProfiles);
+        }
         if (tab === "incidents") setIncidents(await listDeliveryIncidents("open"));
         if (tab === "referrals") return;
           })();
@@ -325,18 +330,6 @@ export default function AdminDashboard({ tab }: Props) {
     } finally {
       setBusyId(null);
     }
-  }
-
-  async function handleValidateOrderForDelivery(order: Order) {
-    setBusyId(order.id);
-    const result = await validateOrderForDelivery(order.id);
-    setBusyId(null);
-    if (!result.success) {
-      flashError(result.error?.includes("all_order_items_must_be_served") ? "Impossible de regrouper : tous les articles doivent être servis par les vendeurs." : "Impossible de valider cette commande pour la livraison.");
-      return;
-    }
-    flashSuccess("Commande validée, colis regroupé et livraison lancée.");
-    refresh();
   }
 
   async function handleResolveIncident(incident: DeliveryIncident, status: "resolved" | "ignored_with_reason") {
@@ -562,6 +555,14 @@ export default function AdminDashboard({ tab }: Props) {
           {orders.map((order) => {
             const expanded = selectedOrderId === order.id;
             const fulfillments = order.order_item_fulfillment ?? [];
+            const preparations = order.shop_preparations ?? [];
+            const shopGroups = new Map<string, { shop: Shop | undefined; items: typeof order.order_items; preparation: (typeof preparations)[number] | undefined }>();
+            for (const item of order.order_items ?? []) {
+              const key = item.shop_id ?? `unassigned-${item.id}`;
+              const group = shopGroups.get(key) ?? { shop: shops.find((candidate) => candidate.id === item.shop_id), items: [], preparation: item.shop_id ? preparations.find((candidate) => candidate.shop_id === item.shop_id) : undefined };
+              group.items = [...(group.items ?? []), item];
+              shopGroups.set(key, group);
+            }
             return <div key={order.id} className="ac-card ac-card--pad">
               <button className="ac-flex ac-justify-between ac-items-center" style={{ width: "100%", border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => navigateWithParams({ tab: "orders", order_id: expanded ? undefined : order.id })}>
                 <span className="ac-row__title">Commande {formatOrderReference(order)}</span>
@@ -569,14 +570,36 @@ export default function AdminDashboard({ tab }: Props) {
               </button>
               <p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p>
               {expanded && <div className="ac-list ac-mt-8">
-                {(order.order_items ?? []).map((item) => {
-                  const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
-                  return <div key={item.id} className="ac-row">
-                    <div className="ac-row__main"><span className="ac-row__title">{item.product_name} × {item.quantity}</span><span className="ac-row__meta">{formatFCFA(item.subtotal)} · {fulfillment?.status === "served" ? "Servi" : fulfillment?.status === "unavailable" ? `Indisponible : ${fulfillment.unavailable_reason}` : fulfillment?.status === "cancelled" ? "Annulé" : fulfillment ? "En préparation" : "Suivi non initialisé"}</span></div>
-                    <span className={`ac-badge ${fulfillment?.status === "served" ? "ac-badge--success" : "ac-badge--warning"}`}>{fulfillment?.status ?? "absent"}</span>
-                  </div>;
+                <div className="ac-alert ac-alert--info">Vue opérationnelle en lecture seule : contactez les boutiques qui n’ont pas encore servi les produits demandés.</div>
+                {[...shopGroups.entries()].map(([shopKey, group]) => {
+                  const owner = group.shop ? profiles.find((profile) => profile.id === group.shop?.owner_id) : undefined;
+                  const served = group.items?.reduce((sum, item) => sum + (fulfillments.find((candidate) => candidate.order_item_id === item.id)?.quantity_served ?? 0), 0) ?? 0;
+                  const ordered = group.items?.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+                  const ready = group.preparation?.status === "ready";
+                  return <section key={shopKey} className="ac-card ac-card--pad">
+                    <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+                      <div className="ac-row__main"><span className="ac-row__title">{group.shop?.name ?? "Boutique non renseignée"}</span><span className="ac-row__meta">{served}/{ordered} quantité(s) servie(s) · dernière préparation : {group.preparation?.updated_at ? formatDateShort(group.preparation.updated_at) : "non renseignée"}</span></div>
+                      <span className={`ac-badge ${ready ? "ac-badge--success" : "ac-badge--warning"}`}>{ready ? "Produits servis" : group.preparation?.status === "cancelled" ? "Préparation annulée" : "À relancer"}</span>
+                    </div>
+                    <div className="ac-detail-grid ac-mt-8">
+                      <div><span className="ac-detail-label">Gérant</span><strong>{owner?.full_name || "Non renseigné"}</strong></div>
+                      <div><span className="ac-detail-label">Téléphone boutique</span><strong>{group.shop?.phone || owner?.phone || "Non renseigné"}</strong></div>
+                      <div><span className="ac-detail-label">Adresse de la boutique</span><strong>{group.shop?.address || "Non renseignée"}</strong></div>
+                      <div><span className="ac-detail-label">État de préparation</span><strong>{group.preparation?.status ?? "Non initialisé"}</strong></div>
+                    </div>
+                    <div className="ac-list ac-mt-8">
+                      {group.items?.map((item) => {
+                        const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
+                        const itemServed = fulfillment?.quantity_served ?? 0;
+                        return <div key={item.id} className="ac-row">
+                          <div className="ac-row__main"><span className="ac-row__title">{item.product_name}</span><span className="ac-row__meta">{itemServed}/{item.quantity} servi(s) · {formatFCFA(item.unit_price)} × {item.quantity} · sous-total {formatFCFA(item.subtotal)}</span></div>
+                          <span className={`ac-badge ${itemServed === item.quantity ? "ac-badge--success" : "ac-badge--warning"}`}>{fulfillment?.status === "unavailable" ? `Indisponible : ${fulfillment.unavailable_reason}` : fulfillment?.status === "cancelled" ? "Annulé" : itemServed === item.quantity ? "Servi" : "En attente"}</span>
+                        </div>;
+                      })}
+                    </div>
+                    {!ready && (group.shop?.phone || owner?.phone) && <a className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" href={`tel:${group.shop?.phone || owner?.phone}`}>Appeler la boutique</a>}
+                  </section>;
                 })}
-                {order.status === "preparing" && <button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === order.id} onClick={() => void handleValidateOrderForDelivery(order)}>Valider le regroupement et lancer la livraison</button>}
               </div>}
             </div>;
           })}

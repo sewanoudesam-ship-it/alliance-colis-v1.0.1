@@ -231,6 +231,7 @@ export type Order = {
   updated_at: string;
   order_items?: OrderItem[];
   order_item_fulfillment?: OrderItemFulfillment[];
+  shop_preparations?: ShopPreparation[];
   deliveries?: Delivery[];
 };
 
