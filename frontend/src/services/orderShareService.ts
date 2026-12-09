@@ -3,7 +3,7 @@ import { supabase } from "../lib/supabase";
 export type OrderShareLink = {
   share_link_id: string;
   order_id: string;
-  recipient_email: string;
+  recipient_email: string | null;
   recipient_user_id: string | null;
   email_verified: boolean;
   created_at: string;
@@ -42,7 +42,7 @@ export type AdminOrderShare = {
   order_reference: string;
   owner_id: string;
   owner_name: string | null;
-  recipient_email: string;
+  recipient_email: string | null;
   recipient_user_id: string | null;
   recipient_email_verified: boolean;
   created_at: string;
@@ -63,10 +63,10 @@ async function invoke<T>(name: string, args: Record<string, unknown>): Promise<R
   return data as RpcResult<T>;
 }
 
-export async function createOrderShare(orderId: string, recipientEmail: string) {
+export async function createOrderShare(orderId: string) {
   return invoke<{ share_link_id?: string; token?: string; expires_at?: string }>("create_order_share_link", {
     p_order_id: orderId,
-    p_recipient_email: recipientEmail,
+    p_recipient_email: null,
   });
 }
 
