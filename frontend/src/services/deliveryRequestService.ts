@@ -33,7 +33,11 @@ export async function createDeliveryRequestDraft(input: DeliveryRequestDraftInpu
     p_origin_shop_id: input.originShopId ?? null,
     p_order_id: null,
   });
-  if (error) return { success: false, error: error.message };
+  if (error) {
+    if (error.message.includes("pickup_contact_phone_required_or_invalid")) return { success: false, error: "Le numéro du lieu de collecte est obligatoire et doit être un numéro ivoirien valide." };
+    if (error.message.includes("recipient_phone_required_or_invalid")) return { success: false, error: "Le numéro du lieu de livraison est obligatoire et doit être un numéro ivoirien valide." };
+    return { success: false, error: error.message };
+  }
   return typeof data === "string" ? { success: true, requestId: data } : { success: false, error: "La demande n’a pas pu être créée." };
 }
 

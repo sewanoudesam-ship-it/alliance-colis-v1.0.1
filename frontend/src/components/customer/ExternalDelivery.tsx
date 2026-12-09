@@ -401,8 +401,13 @@ export default function ExternalDelivery() {
       setStep(pointError(pickup, "de collecte") ? "pickup" : "destination");
       return;
     }
-    if (mode === "L2" && !pickupContactPhone.trim()) {
+    if (!pickupContactPhone.trim()) {
       setError("Saisissez le numéro de la personne à appeler au point de collecte.");
+      setStep("details");
+      return;
+    }
+    if (!recipientPhone.trim()) {
+      setError("Saisissez le numéro de la personne à appeler au point de livraison.");
       setStep("details");
       return;
     }
@@ -425,7 +430,7 @@ export default function ExternalDelivery() {
           deliveryAddress: destination.address,
           deliveryLatitude: Number(destination.latitude),
           deliveryLongitude: Number(destination.longitude),
-          pickupContactPhone: mode === "L2" ? pickupContactPhone : undefined,
+          pickupContactPhone,
           recipientPhone,
           instructions,
           originShopId: mode === "L3" ? originShopId : undefined,
@@ -598,14 +603,14 @@ export default function ExternalDelivery() {
           <div><span>Livraison</span><strong>{destination.address}</strong></div>
         </div>
         <div className="ac-form-grid ac-mt-8">
-          {mode === "L2" && <label className="ac-field">
+          <label className="ac-field">
             <span className="ac-label">Téléphone au point de collecte</span>
             <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy} />
-            <small className="ac-help">Le coursier appellera cette personne pour vous identifier au point A.</small>
-          </label>}
+            <small className="ac-help">Le coursier appellera ce contact pour vous identifier au point de collecte.</small>
+          </label>
           <label className="ac-field">
             <span className="ac-label">Téléphone du destinataire</span>
-            <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" disabled={busy} />
+            <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy} />
             <small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small>
           </label>
           <label className="ac-field">

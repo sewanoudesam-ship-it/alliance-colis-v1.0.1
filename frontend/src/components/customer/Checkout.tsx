@@ -26,6 +26,8 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [step, setStep] = useState<Step>("address");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
+  const [pickupContactPhone, setPickupContactPhone] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
@@ -260,7 +262,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         return;
       }
       setNotice(`Trajet routier calculé : ${routeQuote.distanceKm?.toFixed(2)} km. Frais : ${formatFCFA(routeQuote.deliveryFee ?? 0)}.`);
-      const result = await checkoutCart(address, phone, notes, Number(latitude), Number(longitude), accuracyM ?? undefined, locationSource, routeQuote.quoteId);
+      const result = await checkoutCart(address, phone, notes, Number(latitude), Number(longitude), accuracyM ?? undefined, locationSource, routeQuote.quoteId, pickupContactPhone, recipientPhone);
       if (!result.success || !result.order) {
         setError(result.error ?? "Impossible de créer la commande.");
         return;
@@ -395,9 +397,19 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             proximity={addressProximity}
           />
           <div className="ac-field">
-            <label className="ac-label" htmlFor="checkout-phone">Numéro à débiter</label>
+            <label className="ac-label" htmlFor="checkout-pickup-phone">Téléphone du lieu de collecte</label>
+            <input id="checkout-pickup-phone" className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={pickupContactPhone} onChange={(e) => setPickupContactPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} required />
+            <span className="ac-help-text">Contact de l’entrepôt ou du point de collecte. Ce numéro ne sera pas débité.</span>
+          </div>
+          <div className="ac-field">
+            <label className="ac-label" htmlFor="checkout-recipient-phone">Téléphone du lieu de livraison</label>
+            <input id="checkout-recipient-phone" className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} required />
+            <span className="ac-help-text">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</span>
+          </div>
+          <div className="ac-field">
+            <label className="ac-label" htmlFor="checkout-phone">Numéro Mobile Money à débiter</label>
             <input id="checkout-phone" className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} />
-            <span className="ac-help-text">Ce numéro Mobile Money sera utilisé pour le débit de la commande selon l’opérateur choisi.</span>
+            <span className="ac-help-text">Ce numéro Mobile Money sera utilisé uniquement pour le débit selon l’opérateur choisi.</span>
           </div>
           <div className="ac-field">
             <label className="ac-label" htmlFor="checkout-notes">Note pour la livraison (optionnel)</label>
