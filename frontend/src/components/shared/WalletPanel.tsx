@@ -25,7 +25,7 @@ const NETWORK_HINTS: Record<Network, string> = { moov: "Le numéro doit commence
 function transactionLabel(transaction: WalletTransaction) {
   if (transaction.transaction_type === "debit") return "Retrait réservé";
   if (transaction.transaction_type === "credit") return "Gain crédité";
-  return transaction.reason || "Mouvement financier";
+  return (transaction.reason || "Mouvement financier").replace(/Rémunération coursier\s*-\s*81%/i, "Rémunération coursier - 80%");
 }
 
 const NETWORK_SHORT_LABELS: Record<string, string> = {
