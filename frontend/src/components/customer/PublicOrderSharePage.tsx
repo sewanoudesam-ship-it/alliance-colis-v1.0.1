@@ -53,7 +53,7 @@ export default function PublicOrderSharePage({ token, userId }: { token: string;
   const gpsFresh = Boolean(tracking?.courier_last_seen_at && clock - Date.parse(tracking.courier_last_seen_at) <= FRESH_MS && clock - Date.parse(tracking.courier_last_seen_at) >= -5000);
   const hasGps = typeof tracking?.courier_lat === "number" && typeof tracking?.courier_lng === "number" && Number.isFinite(tracking.courier_lat) && Number.isFinite(tracking.courier_lng);
 
-  return <main className="ac-main" style={{ maxWidth: 820, margin: "0 auto", width: "100%" }}>
+  return <main className="ac-main" style={{ maxWidth: 1180, margin: "0 auto", width: "100%" }}>
     <header className="ac-card ac-card--pad ac-mb-8"><span className="ac-eyebrow">Alliance Colis · Lien sécurisé</span><h1 className="ac-page-title">Suivi de course partagé</h1><p className="ac-text-sm">Ce lien donne uniquement accès au suivi en lecture seule. Aucun paiement, modification, annulation ou confirmation de réception n’est possible depuis cette page.</p></header>
     {loading ? <div className="ac-card ac-card--pad" role="status">Chargement du suivi…</div>
       : error ? <section className="ac-card ac-card--pad"><p className="ac-alert ac-alert--danger" role="alert">{error}</p><button type="button" className="ac-btn ac-btn--outline" onClick={() => void refresh()}>Réessayer</button></section>
@@ -68,7 +68,7 @@ export default function PublicOrderSharePage({ token, userId }: { token: string;
           </div>}
           {!tracking.delivery_status && <p className="ac-alert ac-alert--info ac-mt-8">La commande est enregistrée. Le suivi de livraison apparaîtra dès qu’une livraison sera créée.</p>}
         </section>
-        {hasGps && <section className="ac-card ac-card--pad ac-mb-8"><p className="ac-text-sm" role="status">{gpsFresh ? `Position GPS actualisée à ${new Date(tracking.courier_last_seen_at!).toLocaleTimeString("fr-FR")}.` : "Dernière position GPS ancienne — elle n’est pas présentée comme actuelle."}</p><MapboxRouteMap courier={{ latitude: tracking.courier_lat!, longitude: tracking.courier_lng!, label: gpsFresh ? "Position actualisée du coursier" : "Dernière position connue — ancienne", color: gpsFresh ? "#1f6feb" : "#d97706" }} height={320} /></section>}
+        {hasGps && <section className="ac-card ac-card--pad ac-mb-8"><p className="ac-text-sm" role="status">{gpsFresh ? `Position GPS actualisée à ${new Date(tracking.courier_last_seen_at!).toLocaleTimeString("fr-FR")}. Le coursier affecté est visible en direct.` : "Dernière position GPS ancienne — elle n’est pas présentée comme actuelle."}</p><MapboxRouteMap courier={{ latitude: tracking.courier_lat!, longitude: tracking.courier_lng!, label: gpsFresh ? "Position actualisée du coursier" : "Dernière position connue — ancienne", color: gpsFresh ? "#1f6feb" : "#d97706" }} height={520} /></section>}
         {!hasGps && tracking.delivery_status && !["delivered", "cancelled"].includes(tracking.delivery_status) && <p className="ac-alert ac-alert--info">La position GPS du coursier n’est pas actuellement disponible. Le suivi continue automatiquement.</p>}
         {tracking.delivery_status === "delivered" && <p className="ac-alert ac-alert--success">Livraison terminée. La localisation du coursier n’est plus partagée.</p>}
       </>}
