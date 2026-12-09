@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { FEEXPAY_NETWORKS, type FeexPayNetwork } from "../../services/paymentService";
+import { type FeexPayNetwork } from "../../services/paymentService";
 import { createDigitalOrder, createFeexPayDigitalPayment, downloadDigitalPurchaseFile, getDigitalOrderStatus, listDigitalPurchaseFiles, type DigitalDownloadListing, type DigitalOrder, type DigitalPurchaseFile, type PublishedDigitalProduct } from "../../services/digitalProductService";
 import { formatFCFA } from "../../utils/format";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
+import PaymentMethodPicker from "../shared/PaymentMethodPicker";
 
 type Props = { product: PublishedDigitalProduct; onClose: () => void };
 
@@ -105,7 +106,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
         {product.file_kind === "pdf" && <div className="ac-alert ac-alert--info">Pour protéger le contenu, le PDF téléchargé portera sur chaque page un filigrane avec l’adresse e-mail associée à votre compte. Si aucun e-mail n’est associé, votre numéro de téléphone sera utilisé.</div>}
         <div className="ac-digital-purchase__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</div>
         <div className="ac-field"><label className="ac-label" htmlFor="digital-phone">Numéro Mobile Money à débiter</label><input id="digital-phone" className="ac-input" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Ex : 07 00 00 00 00" /><span className="ac-help-text">Le numéro doit correspondre à l’opérateur choisi.</span></div>
-        <div className="ac-field"><label className="ac-label" htmlFor="digital-network">Opérateur Mobile Money</label><select id="digital-network" className="ac-input" value={network} onChange={(event) => setNetwork(event.target.value as FeexPayNetwork)}>{FEEXPAY_NETWORKS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></div>
+        <div className="ac-field"><PaymentMethodPicker id="digital-network" value={network} onChange={setNetwork} /></div>
         <PaymentProtectionNotice />
         <button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" disabled={!phone.trim() || busy} onClick={() => void startPayment()}>{busy ? "Préparation sécurisée…" : product.is_free ? "Obtenir gratuitement" : `Acheter maintenant — ${formatFCFA(product.promotional_price ?? product.price)}`}</button>
       </>}

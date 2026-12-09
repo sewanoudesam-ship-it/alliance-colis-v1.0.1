@@ -2,14 +2,14 @@ import { useRef, useState } from "react";
 import { cancelUnpaidOrder, checkoutCart, confirmLocation, quoteDeliveryRoute, resolveLocation, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { GeolocationAcquisitionError, GPS_MAX_AUTO_ACCURACY_M, getPreciseCurrentPosition, geolocationAcquisitionMessage, type BrowserLocationFix } from "../../services/geolocationService";
 import { clearCart } from "../../services/cartService";
-import { createFeexPayPayment, FEEXPAY_NETWORKS, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayPayment, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
-import logo from "../../assets/logo.webp";
+import PaymentMethodPicker from "../shared/PaymentMethodPicker";
 
 type Props = {
   userId: string;
@@ -459,40 +459,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 
               {!isCancelled && (
                 <>
-                  <div className="ac-feexpay-selector" aria-label="Sélection du pays et du moyen de paiement">
-                    <div className="ac-feexpay-merchant">
-                      <img src={logo} alt="" className="ac-feexpay-merchant__logo" />
-                      <strong>Alliance Colis</strong>
-                      <span className="ac-feexpay-chevron" aria-hidden="true">⌄</span>
-                    </div>
-                    <div className="ac-feexpay-country-label">Pays</div>
-                    <div className="ac-feexpay-country">
-                      <span className="ac-feexpay-flag" aria-hidden="true">🇨🇮</span>
-                      <span>Côte d’Ivoire</span>
-                      <span className="ac-feexpay-chevron" aria-hidden="true">⌄</span>
-                    </div>
-                  </div>
-                  <div className="ac-field ac-mb-8">
-                    <span className="ac-label" id="payment-network-label">Choisissez un moyen de paiement</span>
-                    <div className="ac-payment-method-list" role="radiogroup" aria-labelledby="payment-network-label">
-                      {FEEXPAY_NETWORKS.map((network) => (
-                        <button
-                          key={network.value}
-                          type="button"
-                          className={`ac-payment-method${paymentNetwork === network.value ? " ac-payment-method--selected" : ""}`}
-                          role="radio"
-                          aria-checked={paymentNetwork === network.value}
-                          onClick={() => setPaymentNetwork(network.value)}
-                          disabled={processing}
-                        >
-                          <span className={`ac-payment-method__logo ac-payment-method__logo--${network.value}`} aria-hidden="true">{network.label === "MTN Mobile Money" ? "MTN" : network.label === "Orange Money" ? "OM" : network.label === "Moov Money" ? "Moov" : network.label}</span>
-                          <span className="ac-payment-method__name">{network.label}</span>
-                          <span className="ac-payment-method__arrow" aria-hidden="true">›</span>
-                        </button>
-                      ))}
-                    </div>
-                    <span className="ac-help-text">{FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à ce moyen de paiement.</span>
-                  </div>
+                  <div className="ac-field ac-mb-8"><PaymentMethodPicker value={paymentNetwork} onChange={setPaymentNetwork} disabled={processing} /></div>
                   <PaymentProtectionNotice />
                   <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>
                   {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}

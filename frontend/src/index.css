@@ -2478,3 +2478,20 @@ html.ac-surface-pro {
   .ac-feexpay-merchant,
   .ac-feexpay-country { padding-inline: 12px; }
 }
+/* Sélecteur Mobile Money partagé par tous les parcours de paiement. */
+.ac-payment-methods { border: 0; margin: 0; min-width: 0; padding: 0; }
+.ac-payment-methods__title { color: var(--ink-soft); font-size: .92rem; font-weight: 800; letter-spacing: .08em; margin: 0 0 .85rem; padding: 0; }
+.ac-payment-methods__list { display: grid; gap: .75rem; }
+.ac-payment-method { align-items: center; background: #fff; border: 1px solid rgba(35,45,60,.18); border-radius: 1.35rem; cursor: pointer; display: grid; gap: .9rem; grid-template-columns: 4.2rem 1fr auto; min-height: 4.65rem; padding: .75rem 1rem; transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease; }
+.ac-payment-method:hover { transform: translateY(-1px); }
+.ac-payment-method.is-selected { border: 2px solid var(--brand); box-shadow: 0 0 0 2px rgba(228,89,15,.08); }
+.ac-payment-method input { position: absolute; opacity: 0; pointer-events: none; }
+.ac-payment-method__badge { align-items: center; border-radius: .75rem; display: inline-flex; font-weight: 800; justify-content: center; min-height: 2.6rem; padding: 0 .45rem; }
+.ac-payment-method__badge--wave_ci { background: #d9f6f7; color: #087d88; }
+.ac-payment-method__badge--orange_ci { background: #fff0d6; color: #c87700; }
+.ac-payment-method__badge--mtn_ci { background: #fff5a6; color: #665600; }
+.ac-payment-method__badge--djamo_ci { background: #e8e2ff; color: #4931a3; }
+.ac-payment-method__badge--moov_ci { background: #dcecff; color: #155b9f; }
+.ac-payment-method__label { color: var(--ink); font-size: 1.05rem; font-weight: 750; }
+.ac-payment-method__arrow { color: var(--ink-soft); font-size: 2rem; line-height: 1; }
+.ac-payment-methods--compact .ac-payment-method { min-height: 4rem; }

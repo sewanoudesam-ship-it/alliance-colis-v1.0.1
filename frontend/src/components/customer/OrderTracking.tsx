@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder, findCustomerOrderByReference } from "../../services/orderService";
-import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayPayment, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
@@ -11,6 +11,7 @@ import { supabase } from "../../lib/supabase";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import PaymentMethodPicker from "../shared/PaymentMethodPicker";
 import OrderShareManager from "./OrderShareManager";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
@@ -280,7 +281,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             <p className="ac-text-sm ac-mb-8">Votre commande est enregistrée. Les actions disponibles s’adaptent à son état.</p>
             {canShowPayment && (
               <>
-                <div className="ac-field ac-mb-8"><label className="ac-label" htmlFor="tracking-payment-network">Opérateur Mobile Money</label><select id="tracking-payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={actionBusy}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></div>
+                <div className="ac-field ac-mb-8"><PaymentMethodPicker id="tracking-payment-network" value={paymentNetwork} onChange={setPaymentNetwork} disabled={actionBusy} compact /></div>
                 <PaymentProtectionNotice />
                 <button className="ac-btn ac-btn--primary" disabled={actionBusy} onClick={() => void resumePayment()}>{actionBusy ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(selected.total_amount)}`}</button>
               </>
