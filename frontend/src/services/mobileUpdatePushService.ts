@@ -87,8 +87,8 @@ async function handleNotificationAction(data: Record<string, unknown> | undefine
     }
   }
   if (APP_ID === "com.alliancecolis.pro") {
-    if (referenceType === "dispatch_offer" && referenceId) {
-      navigateWithParams({ workspace: "professional", section: "active", dispatch_offer_id: referenceId, tab: undefined });
+    if ((referenceType === "dispatch_offer" || referenceType === "delivery_transfer") && referenceId) {
+      navigateWithParams({ workspace: "professional", section: "active", dispatch_offer_id: referenceType === "dispatch_offer" ? referenceId : undefined, delivery_transfer_id: referenceType === "delivery_transfer" ? referenceId : undefined, tab: undefined });
       return;
     }
     if (notificationType === "order" && referenceType === "order" && referenceId) {
@@ -102,7 +102,7 @@ async function handleNotificationAction(data: Record<string, unknown> | undefine
     }
     const section = notificationType === "wallet" || referenceType === "scheduled_wallet_payout"
       ? "wallet"
-      : referenceType === "delivery" || notificationType === "delivery"
+        : referenceType === "delivery" || referenceType === "delivery_transfer" || notificationType === "delivery"
         ? "active"
         : referenceType === "order" || notificationType === "order"
           ? "orders"
@@ -151,7 +151,7 @@ async function setupListeners(): Promise<void> {
         const explicitKind = data.alertKind === "courier_offer" || data.alertKind === "shop_order"
           ? data.alertKind
           : undefined;
-        const alertKind = explicitKind ?? (APP_ID === "com.alliancecolis.pro" && referenceType === "dispatch_offer"
+        const alertKind = explicitKind ?? (APP_ID === "com.alliancecolis.pro" && (referenceType === "dispatch_offer" || referenceType === "delivery_transfer")
           ? "courier_offer"
           : APP_ID === "com.alliancecolis.pro" && notification.data?.notificationType === "order" && referenceType === "order"
             ? "shop_order"

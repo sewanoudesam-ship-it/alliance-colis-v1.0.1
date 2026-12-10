@@ -426,7 +426,7 @@ export type DeliveryTransferReason =
 
 export type DeliveryTransferStatus =
   | "pending_review" | "refused" | "approved_searching" | "awaiting_acceptance"
-  | "designated_waiting_handoff" | "confirmed" | "cancelled" | "completed";
+  | "designated_waiting_handoff" | "confirmed" | "cancelled" | "expired" | "completed";
 
 export type DeliveryTransfer = {
   id: string;
@@ -441,8 +441,31 @@ export type DeliveryTransfer = {
   created_at: string;
   decided_at?: string | null;
   confirmed_at?: string | null;
+  completed_at?: string | null;
+  acceptance_expires_at?: string | null;
   current_courier_name?: string | null;
+  current_courier_phone?: string | null;
   replacement_courier_name?: string | null;
+  delivery_mode?: string | null;
+  delivery_status?: string | null;
+  pickup_address?: string | null;
+  delivery_address?: string | null;
+  pickup_latitude?: number | null;
+  pickup_longitude?: number | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
+  route_distance_km?: number | null;
+  route_duration_seconds?: number | null;
+  delivery_fee?: number | null;
+  courier_amount?: number | null;
+  pickup_contact_phone?: string | null;
+  recipient_phone?: string | null;
+  instructions?: string | null;
+  requested_latitude?: number | null;
+  requested_longitude?: number | null;
+  handoff_location?: string | null;
+  distance_to_outgoing_km?: number | null;
+  distance_to_client_km?: number | null;
 };
 
 export type DeliveryTransferQr = {

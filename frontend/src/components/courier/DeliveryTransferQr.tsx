@@ -15,6 +15,7 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [financeNotice, setFinanceNotice] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
@@ -83,6 +84,7 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
     const qr = await getCourierTransferQr(transferId);
     setPayload(qr.payload);
     if (qr.error || !qr.payload) setError("Le QR de remise n’a pas pu être généré.");
+    else setFinanceNotice(true);
     setBusy(false);
     await onChanged?.();
   }
@@ -91,6 +93,7 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
     <strong>Remise physique du colis</strong>
     <p className="ac-text-sm ac-mt-8">Confirmez d’abord que vous remettez physiquement le colis, puis présentez ce QR au coursier remplaçant.</p>
     {error && <div className="ac-alert ac-alert--danger ac-mt-8">{error}</div>}
+    {financeNotice && <div className="ac-alert ac-alert--info ac-mt-8" role="status"><strong>Information financière</strong><p className="ac-text-sm ac-mt-8">Après la confirmation de cette course transférée, 100 % des revenus de livraison seront crédités au compte du coursier entrant. Aucun crédit ne sera versé sur votre compte pour cette course.</p></div>}
     {!payload && <button type="button" className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void confirmOutgoingHandover()}>{busy ? "Confirmation…" : "Confirmer la remise physique"}</button>}
     {payload && <div className="ac-card ac-mt-8" style={{ background: "#fff", padding: 16, textAlign: "center" }}><QRCodeSVG value={JSON.stringify({ transferId: payload.transfer_id, token: payload.token })} size={220} includeMargin aria-label="QR de remise du colis" /><p className="ac-text-sm ac-mt-8">QR à usage unique · livraison #{payload.delivery_id.slice(0, 8).toUpperCase()}</p></div>}
   </div>;

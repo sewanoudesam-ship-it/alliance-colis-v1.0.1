@@ -386,8 +386,8 @@ Deno.serve(async (request) => {
     : notification.message;
 
   const isCourierOffer = targetSurface === "professional" &&
-    notification.type === "delivery" &&
-    notification.reference_type === "dispatch_offer" &&
+    ((notification.type === "delivery" && notification.reference_type === "dispatch_offer") ||
+      (notification.type === "system" && notification.reference_type === "delivery_transfer")) &&
     Boolean(notification.reference_id);
   const isSellerOrder = targetSurface === "professional" &&
     sellerShopIds.length > 0 &&
@@ -414,7 +414,7 @@ Deno.serve(async (request) => {
         failed: 0,
       });
     }
-    if (isCourierOffer) {
+    if (isCourierOffer && notification.reference_type === "dispatch_offer") {
       const { data: offer } = await supabase.from("delivery_dispatch_offers")
         .select("id,delivery_id,courier_id,status,expires_at")
         .eq("id", notification.reference_id)
@@ -442,6 +442,17 @@ Deno.serve(async (request) => {
         });
       }
       alertUntilMs = Math.min(alertUntilMs, Date.parse(offer.expires_at));
+    } else if (isCourierOffer && notification.reference_type === "delivery_transfer") {
+      const { data: transfer } = await supabase.from("delivery_transfer_requests")
+        .select("id,status,replacement_courier_id,acceptance_expires_at")
+        .eq("id", notification.reference_id)
+        .eq("replacement_courier_id", notification.user_id)
+        .eq("status", "awaiting_acceptance")
+        .maybeSingle();
+      if (!transfer || !transfer.acceptance_expires_at || Date.parse(transfer.acceptance_expires_at) <= nowMs) {
+        return json({ notification_id: notification.id, stale: true, sent: 0, failed: 0 });
+      }
+      alertUntilMs = Math.min(alertUntilMs, Date.parse(transfer.acceptance_expires_at));
     } else {
       const { data: order } = await supabase.from("orders").select("status")
         .eq("id", notification.reference_id).maybeSingle();

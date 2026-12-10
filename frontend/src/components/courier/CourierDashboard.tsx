@@ -6,6 +6,8 @@ import {
   acceptAssignedDelivery,
   getCourierDeliveryConfirmationQr,
   listCourierDeliveryTransfers,
+  acceptDeliveryTransfer,
+  declineDeliveryTransfer,
   requestDeliveryTransfer,
   respondToDispatchOffer,
   reportSuspiciousDispatchOffer,
@@ -220,6 +222,26 @@ export default function CourierDashboard({ userId }: Props) {
     setTransferDescription("");
     setMissionMessage("Demande envoyée à l’administration. Votre responsabilité reste inchangée jusqu’à décision.");
     void refresh();
+  }
+
+  async function decideIncomingTransfer(transfer: DeliveryTransfer, accepted: boolean) {
+    if (transferBusy) return;
+    const reason = accepted ? "" : (window.prompt("Indiquez le motif obligatoire du refus") ?? "").trim();
+    if (!accepted && !reason) {
+      setMissionMessage("Le motif du refus est obligatoire.");
+      return;
+    }
+    setTransferBusy(true);
+    const result = accepted
+      ? await acceptDeliveryTransfer(transfer.id)
+      : await declineDeliveryTransfer(transfer.id, reason);
+    setTransferBusy(false);
+    if (!result.success) {
+      setMissionMessage(accepted ? "L’acceptation n’a pas été enregistrée." : "Le refus n’a pas été enregistré.");
+      return;
+    }
+    setMissionMessage(accepted ? "Course acceptée. Les étapes suivantes sont maintenant disponibles." : "Course refusée. L’administration peut désigner un autre coursier.");
+    await refresh();
   }
 
   useEffect(() => {
@@ -543,8 +565,24 @@ export default function CourierDashboard({ userId }: Props) {
 
       {!loading && tab === "active" && (
         <div className="ac-list">
-          {transfers.filter((transfer) => transfer.replacement_courier_id === userId && transfer.status === "designated_waiting_handoff").map((transfer) => (
-            <DeliveryTransferQr key={transfer.id} transferId={transfer.id} mode="incoming" onChanged={refresh} />
+          {transfers.filter((transfer) => transfer.replacement_courier_id === userId && ["awaiting_acceptance", "designated_waiting_handoff"].includes(transfer.status)).map((transfer) => (
+            <div key={transfer.id} className="ac-card ac-card--pad ac-mb-8" style={{ borderColor: "rgba(30,158,99,0.35)" }}>
+              <strong>Transfert de course à votre nom</strong>
+              <p className="ac-text-sm ac-mt-8">Statut : {transfer.status === "awaiting_acceptance" ? "acceptation requise" : "remise QR requise"} · Course {transfer.delivery_mode ?? "externe"}</p>
+              <div className="ac-card ac-card--soft ac-mt-8" style={{ padding: 12 }}>
+                <p className="ac-text-sm"><strong>Collecte :</strong> {transfer.pickup_address ?? "Non renseignée"}</p>
+                <p className="ac-text-sm ac-mt-8"><strong>Livraison :</strong> {transfer.delivery_address ?? "Non renseignée"}</p>
+                <p className="ac-text-sm ac-mt-8"><strong>Vers le sortant :</strong> {transfer.distance_to_outgoing_km != null ? `${transfer.distance_to_outgoing_km} km` : "GPS indisponible"} · <strong>Vers le client :</strong> {transfer.distance_to_client_km != null ? `${transfer.distance_to_client_km} km` : (transfer.route_distance_km != null ? `${transfer.route_distance_km} km` : "Non calculée")} · <strong>Frais :</strong> {formatFCFA(Number(transfer.delivery_fee ?? 0))}</p>
+                {transfer.instructions && <p className="ac-text-sm ac-mt-8"><strong>Consignes :</strong> {transfer.instructions}</p>}
+              </div>
+              <div className="ac-card ac-card--soft ac-mt-8" style={{ padding: 12 }}>
+                <strong>Coursier sortant</strong>
+                <p className="ac-text-sm ac-mt-8">{transfer.current_courier_name ?? "Identité non disponible"}{transfer.current_courier_phone ? ` · ${transfer.current_courier_phone}` : ""}</p>
+                {transfer.current_courier_phone && <a className="ac-btn ac-btn--outline ac-mt-8" href={`tel:${transfer.current_courier_phone}`}>☎ Appeler le coursier sortant</a>}
+              </div>
+              {transfer.status === "awaiting_acceptance" && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--primary" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, true)}>Accepter la course</button><button type="button" className="ac-btn ac-btn--outline" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, false)}>Refuser</button></div>}
+              {transfer.status === "designated_waiting_handoff" && <DeliveryTransferQr transferId={transfer.id} mode="incoming" onChanged={refresh} />}
+            </div>
           ))}
           {active.length === 0 && (
             <div className="ac-empty">

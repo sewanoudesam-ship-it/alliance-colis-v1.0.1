@@ -326,17 +326,21 @@ export async function requestDeliveryTransfer(input: {
 }
 
 export async function listCourierDeliveryTransfers(): Promise<DeliveryTransfer[]> {
-  const { data: userData } = await supabase.auth.getUser();
-  const userId = userData.user?.id;
-  if (!userId) return [];
-  const { data, error } = await supabase
-    .from("delivery_transfer_requests")
-    .select("id,delivery_id,status,reason_code,description,package_picked_up,requested_by,current_courier_id,replacement_courier_id,created_at,decided_at,confirmed_at")
-    .or(`requested_by.eq.${userId},current_courier_id.eq.${userId},replacement_courier_id.eq.${userId}`)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (error) return [];
+  const { data, error } = await supabase.rpc("courier_list_delivery_transfers");
+  if (error) throw error;
   return (data ?? []) as DeliveryTransfer[];
+}
+
+export async function acceptDeliveryTransfer(transferId: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("courier_accept_delivery_transfer", { p_transfer_id: transferId });
+  if (error) return { success: false, error: error.message };
+  return { success: data === true };
+}
+
+export async function declineDeliveryTransfer(transferId: string, reason: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("courier_decline_delivery_transfer", { p_transfer_id: transferId, p_reason: reason.trim() });
+  if (error) return { success: false, error: error.message };
+  return { success: data === true };
 }
 
 export async function confirmTransferHandover(transferId: string, location?: { latitude?: number | null; longitude?: number | null; accuracyM?: number | null }): Promise<{ success: boolean; error?: string }> {
