@@ -31,3 +31,9 @@ export async function transitionAdminDigitalProduct(payload: { product_id: strin
   if (error || !data?.success) throw new Error(data?.error ?? error?.message ?? "La décision Digital n’a pas été confirmée.");
   return { status: data.status as DigitalProductStatus, notification: data.notification as string };
 }
+
+export async function restoreAdminDigitalProduct(payload: { product_id: string; reason: string }): Promise<{ status: DigitalProductStatus; notification: string }> {
+  const { data, error } = await supabase.functions.invoke("admin-digital-products", { body: { action: "restore", ...payload } });
+  if (error || !data?.success) throw new Error(data?.error ?? error?.message ?? "La restauration Digital n’a pas été confirmée.");
+  return { status: data.status as DigitalProductStatus, notification: data.notification as string };
+}

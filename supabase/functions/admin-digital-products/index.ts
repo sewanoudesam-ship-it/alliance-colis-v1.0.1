@@ -49,6 +49,9 @@ function transitionAllowed(from: DigitalStatus, to: DigitalStatus): boolean {
   if (to === "archived") return from !== "archived";
   return false;
 }
+function isRestoreAction(value: unknown): boolean {
+  return value === "restore";
+}
 // deno-lint-ignore no-explicit-any -- Supabase client schema is generated at runtime in this Edge Function.
 async function requireAdmin(service: any, request: Request) {
   const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "")
@@ -131,6 +134,55 @@ Deno.serve(async (request) => {
           : "digital_products_read_failed",
       }, 500);
     }
+  }
+  if (isRestoreAction(body.action)) {
+    if (!isUuid(body.product_id)) return reply({ error: "invalid_restore_request" }, 422);
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (reason.length < 5) return reply({ error: "reason_required" }, 422);
+    if (reason.length > 2000) return reply({ error: "reason_too_long" }, 422);
+    const { data: product, error: productError } = await service.from(
+      "digital_products",
+    ).select("id,owner_id,name,status").eq("id", body.product_id).maybeSingle();
+    if (productError) return reply({ error: "product_read_failed" }, 500);
+    if (!product) return reply({ error: "product_not_found" }, 404);
+    if (product.status !== "archived") {
+      return reply({ error: "restore_only_archived_products", current_status: product.status }, 409);
+    }
+    const { count: currentFileCount, error: fileError } = await service.from(
+      "digital_product_files",
+    ).select("id", { count: "exact", head: true }).eq("product_id", product.id)
+      .eq("is_current", true);
+    if (fileError) return reply({ error: "product_files_read_failed" }, 500);
+    const nextStatus: DigitalStatus = (currentFileCount ?? 0) > 0 ? "pending_review" : "draft";
+    const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "")
+      .trim() as string;
+    const { data: auth } = await service.auth.getUser(token);
+    const { data: updated, error: updateError } = await service.from(
+      "digital_products",
+    ).update({ status: nextStatus, updated_at: new Date().toISOString() })
+      .eq("id", product.id).eq("status", "archived").select("id").maybeSingle();
+    if (updateError) return reply({ error: "product_status_update_failed" }, 500);
+    if (!updated) return reply({ error: "product_status_conflict" }, 409);
+    const { error: auditError } = await service.from("digital_product_status_audit").insert({
+      product_id: product.id,
+      actor_id: auth.user!.id,
+      previous_status: "archived",
+      new_status: nextStatus,
+      reason,
+    });
+    if (auditError) return reply({ error: "audit_insert_failed" }, 500);
+    const notificationMessage = nextStatus === "pending_review"
+      ? `Votre produit numérique « ${product.name} » a été restauré et renvoyé en revue administrative.`
+      : `Votre produit numérique « ${product.name} » a été restauré en brouillon. Ajoutez un fichier livrable avant la revue administrative.`;
+    const { error: notificationError } = await service.rpc("create_notification", {
+      target_user: product.owner_id,
+      notif_title: "Produit numérique restauré",
+      notif_message: notificationMessage,
+      notif_type: "system",
+      ref_type: "digital_product",
+      ref_id: product.id,
+    });
+    return reply({ success: true, product_id: product.id, previous_status: "archived", status: nextStatus, notification: notificationError ? "failed" : "sent" });
   }
   if (
     body.action !== "transition" || !isUuid(body.product_id) ||
