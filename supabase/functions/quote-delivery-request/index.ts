@@ -1,3 +1,4 @@
+// deno-lint-ignore no-import-prefix -- Supabase Edge Function uses the pinned client URL.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import { validateL3Origin } from "../_shared/deliveryRequestGuards.ts";
 

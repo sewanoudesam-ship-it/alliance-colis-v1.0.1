@@ -136,7 +136,9 @@ Deno.serve(async (request) => {
     }
   }
   if (isRestoreAction(body.action)) {
-    if (!isUuid(body.product_id)) return reply({ error: "invalid_restore_request" }, 422);
+    if (!isUuid(body.product_id)) {
+      return reply({ error: "invalid_restore_request" }, 422);
+    }
     const reason = typeof body.reason === "string" ? body.reason.trim() : "";
     if (reason.length < 5) return reply({ error: "reason_required" }, 422);
     if (reason.length > 2000) return reply({ error: "reason_too_long" }, 422);
@@ -146,24 +148,36 @@ Deno.serve(async (request) => {
     if (productError) return reply({ error: "product_read_failed" }, 500);
     if (!product) return reply({ error: "product_not_found" }, 404);
     if (product.status !== "archived") {
-      return reply({ error: "restore_only_archived_products", current_status: product.status }, 409);
+      return reply({
+        error: "restore_only_archived_products",
+        current_status: product.status,
+      }, 409);
     }
     const { count: currentFileCount, error: fileError } = await service.from(
       "digital_product_files",
     ).select("id", { count: "exact", head: true }).eq("product_id", product.id)
       .eq("is_current", true);
     if (fileError) return reply({ error: "product_files_read_failed" }, 500);
-    const nextStatus: DigitalStatus = (currentFileCount ?? 0) > 0 ? "pending_review" : "draft";
-    const token = request.headers.get("Authorization")?.replace(/^Bearer\s+/i, "")
+    const nextStatus: DigitalStatus = (currentFileCount ?? 0) > 0
+      ? "pending_review"
+      : "draft";
+    const token = request.headers.get("Authorization")?.replace(
+      /^Bearer\s+/i,
+      "",
+    )
       .trim() as string;
     const { data: auth } = await service.auth.getUser(token);
     const { data: updated, error: updateError } = await service.from(
       "digital_products",
     ).update({ status: nextStatus, updated_at: new Date().toISOString() })
       .eq("id", product.id).eq("status", "archived").select("id").maybeSingle();
-    if (updateError) return reply({ error: "product_status_update_failed" }, 500);
+    if (updateError) {
+      return reply({ error: "product_status_update_failed" }, 500);
+    }
     if (!updated) return reply({ error: "product_status_conflict" }, 409);
-    const { error: auditError } = await service.from("digital_product_status_audit").insert({
+    const { error: auditError } = await service.from(
+      "digital_product_status_audit",
+    ).insert({
       product_id: product.id,
       actor_id: auth.user!.id,
       previous_status: "archived",
@@ -174,15 +188,24 @@ Deno.serve(async (request) => {
     const notificationMessage = nextStatus === "pending_review"
       ? `Votre produit numérique « ${product.name} » a été restauré et renvoyé en revue administrative.`
       : `Votre produit numérique « ${product.name} » a été restauré en brouillon. Ajoutez un fichier livrable avant la revue administrative.`;
-    const { error: notificationError } = await service.rpc("create_notification", {
-      target_user: product.owner_id,
-      notif_title: "Produit numérique restauré",
-      notif_message: notificationMessage,
-      notif_type: "system",
-      ref_type: "digital_product",
-      ref_id: product.id,
+    const { error: notificationError } = await service.rpc(
+      "create_notification",
+      {
+        target_user: product.owner_id,
+        notif_title: "Produit numérique restauré",
+        notif_message: notificationMessage,
+        notif_type: "system",
+        ref_type: "digital_product",
+        ref_id: product.id,
+      },
+    );
+    return reply({
+      success: true,
+      product_id: product.id,
+      previous_status: "archived",
+      status: nextStatus,
+      notification: notificationError ? "failed" : "sent",
     });
-    return reply({ success: true, product_id: product.id, previous_status: "archived", status: nextStatus, notification: notificationError ? "failed" : "sent" });
   }
   if (
     body.action !== "transition" || !isUuid(body.product_id) ||

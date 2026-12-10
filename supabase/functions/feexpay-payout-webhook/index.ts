@@ -1,3 +1,4 @@
+// deno-lint-ignore-file no-import-prefix no-explicit-any -- Supabase Edge runtime uses a pinned client URL and runtime schema.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   fetchVerifiedPayoutStatus,
