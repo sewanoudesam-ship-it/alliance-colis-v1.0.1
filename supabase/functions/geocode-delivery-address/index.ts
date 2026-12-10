@@ -99,14 +99,15 @@ function cleanText(value: unknown) {
 }
 
 async function persistResults(
-  supabase: ReturnType<typeof createClient>,
+  supabase: unknown,
   userId: string,
   purpose: LocationPurpose,
   query: string,
   results: SearchResult[],
 ) {
+  const client = supabase as ReturnType<typeof createClient>;
   if (!results.length) return results;
-  const { data, error } = await supabase.from("location_resolutions").insert(
+  const { data, error } = await client.from("location_resolutions").insert(
     results.map((result) => ({
       user_id: userId,
       purpose,
@@ -132,7 +133,9 @@ async function persistResults(
   if (error || !data) throw new Error("location_resolution_persist_failed");
   const ids = new Map<string, string>();
   for (const row of data) {
-    if (row.provider_result_id) ids.set(row.provider_result_id, row.id);
+    if (
+      typeof row.provider_result_id === "string" && typeof row.id === "string"
+    ) ids.set(row.provider_result_id, row.id);
   }
   for (const result of results) {
     result.resolution_id = result.id ? ids.get(result.id) ?? null : null;
