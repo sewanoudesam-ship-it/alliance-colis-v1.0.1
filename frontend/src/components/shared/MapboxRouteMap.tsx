@@ -3,7 +3,7 @@ import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 
 type Point = { latitude: number; longitude: number; label: string; color: string };
-type Props = { courier: Point; destination?: Point | null; geometry?: GeoJSON.Geometry | null; height?: number | string; className?: string };
+type Props = { courier: Point; destination?: Point | null; geometry?: GeoJSON.Geometry | null; traveledGeometry?: GeoJSON.Geometry | null; height?: number | string; className?: string };
 
 function coordinatesFromGeometry(geometry: GeoJSON.Geometry | null | undefined): [number, number][] {
   if (!geometry) return [];
@@ -23,7 +23,7 @@ function markerElement(color: string) {
   return element;
 }
 
-export default function MapboxRouteMap({ courier, destination, geometry, height = 340, className }: Props) {
+export default function MapboxRouteMap({ courier, destination, geometry, traveledGeometry, height = 340, className }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
@@ -43,11 +43,14 @@ export default function MapboxRouteMap({ courier, destination, geometry, height 
     const resizeObserver = new ResizeObserver(() => map.resize());
     resizeObserver.observe(containerRef.current);
     const routeId = "alliance-live-route";
+    const traveledRouteId = "alliance-traveled-route";
     map.on("load", () => {
       const line = coordinatesFromGeometry(geometry);
-      if (line.length < 2) return;
-      map.addSource(routeId, { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } } });
-      map.addLayer({ id: routeId, type: "line", source: routeId, paint: { "line-color": "#e4590f", "line-width": 5, "line-opacity": 0.9 } });
+      const traveledLine = coordinatesFromGeometry(traveledGeometry);
+      map.addSource(routeId, { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line.length >= 2 ? line : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } } });
+      map.addLayer({ id: routeId, type: "line", source: routeId, paint: { "line-color": "#1f9d55", "line-width": 5, "line-opacity": 0.92 } });
+      map.addSource(traveledRouteId, { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: traveledLine.length >= 2 ? traveledLine : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } } });
+      map.addLayer({ id: traveledRouteId, type: "line", source: traveledRouteId, paint: { "line-color": "#d92d20", "line-width": 5, "line-opacity": 0.92 } });
     });
     return () => {
       resizeObserver.disconnect();
@@ -71,17 +74,18 @@ export default function MapboxRouteMap({ courier, destination, geometry, height 
       .addTo(map));
     const line = coordinatesFromGeometry(geometry);
     const source = map.getSource("alliance-live-route") as mapboxgl.GeoJSONSource | undefined;
-    if (source && line.length >= 2) {
-      source.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } });
-    }
-    const allCoordinates = [...line, ...points.map((point) => [point.longitude, point.latitude] as [number, number])];
+    source?.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line.length >= 2 ? line : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } });
+    const traveledSource = map.getSource("alliance-traveled-route") as mapboxgl.GeoJSONSource | undefined;
+    const traveledLine = coordinatesFromGeometry(traveledGeometry);
+    traveledSource?.setData({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: traveledLine.length >= 2 ? traveledLine : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } });
+    const allCoordinates = [...line, ...traveledLine, ...points.map((point) => [point.longitude, point.latitude] as [number, number])];
     if (allCoordinates.length > 1) {
       const bounds = allCoordinates.reduce((current, point) => current.extend(point as [number, number]), new mapboxgl.LngLatBounds(allCoordinates[0], allCoordinates[0]));
       map.fitBounds(bounds, { padding: 36, maxZoom: 16, duration: 240 });
     } else {
       map.easeTo({ center: [courier.longitude, courier.latitude], duration: 180 });
     }
-  }, [courier, destination, geometry]);
+  }, [courier, destination, geometry, traveledGeometry]);
 
   return (
     <div className={className}>

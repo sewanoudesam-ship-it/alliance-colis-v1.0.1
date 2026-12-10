@@ -29,6 +29,8 @@ export type SharedOrderTracking = {
   route_distance_km: number | null;
   remaining_route_distance_m: number | null;
   remaining_route_duration_seconds: number | null;
+  route_geometry: GeoJSON.Geometry | null;
+  remaining_route_geometry: GeoJSON.Geometry | null;
   courier_lat: number | null;
   courier_lng: number | null;
   courier_accuracy_m: number | null;

@@ -160,6 +160,7 @@ Deno.serve(async (request) => {
     .update({
       route_distance_km: routeDistanceKm,
       route_duration_seconds: durationSeconds,
+      route_geometry: geometry,
       route_provider: "mapbox",
       route_calculated_at: calculatedAt,
       route_status: "calculated",

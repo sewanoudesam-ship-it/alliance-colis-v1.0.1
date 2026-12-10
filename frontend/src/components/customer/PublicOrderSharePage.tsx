@@ -8,6 +8,19 @@ const DELIVERY_LABELS: Record<string, string> = { waiting: "En recherche d’un 
 const PAYMENT_LABELS: Record<string, string> = { paid: "Paiement confirmé", pending: "Paiement en attente", processing: "Paiement en cours", failed: "Tentative échouée", cancelled: "Paiement annulé", refunded: "Remboursé", reconciliation_pending: "Vérification du paiement en cours" };
 const FRESH_MS = 120_000;
 
+function traveledGeometry(fullGeometry: GeoJSON.Geometry | null, latitude: number, longitude: number): GeoJSON.Geometry | null {
+  if (!fullGeometry) return null;
+  const coordinates = fullGeometry.type === "LineString" ? fullGeometry.coordinates : fullGeometry.type === "MultiLineString" ? fullGeometry.coordinates.flat() : [];
+  if (coordinates.length < 2) return null;
+  let nearest = 0;
+  let distance = Number.POSITIVE_INFINITY;
+  coordinates.forEach(([lng, lat], index) => {
+    const nextDistance = (lng - longitude) ** 2 + (lat - latitude) ** 2;
+    if (nextDistance < distance) { nearest = index; distance = nextDistance; }
+  });
+  return { type: "LineString", coordinates: [...coordinates.slice(0, nearest + 1), [longitude, latitude] as [number, number]] };
+}
+
 export default function PublicOrderSharePage({ token, userId }: { token: string; userId?: string }) {
   const [tracking, setTracking] = useState<SharedOrderTracking | null>(null);
   const [shareId, setShareId] = useState<string | null>(null);
@@ -68,7 +81,7 @@ export default function PublicOrderSharePage({ token, userId }: { token: string;
           </div>}
           {!tracking.delivery_status && <p className="ac-alert ac-alert--info ac-mt-8">La commande est enregistrée. Le suivi de livraison apparaîtra dès qu’une livraison sera créée.</p>}
         </section>
-        {hasGps && <section className="ac-card ac-card--pad ac-mb-8"><p className="ac-text-sm" role="status">{gpsFresh ? `Position GPS actualisée à ${new Date(tracking.courier_last_seen_at!).toLocaleTimeString("fr-FR")}. Le coursier affecté est visible en direct.` : "Dernière position GPS ancienne — elle n’est pas présentée comme actuelle."}</p><MapboxRouteMap courier={{ latitude: tracking.courier_lat!, longitude: tracking.courier_lng!, label: gpsFresh ? "Position actualisée du coursier" : "Dernière position connue — ancienne", color: gpsFresh ? "#1f6feb" : "#d97706" }} height={520} /></section>}
+        {hasGps && <section className="ac-card ac-card--pad ac-mb-8"><p className="ac-text-sm" role="status">{gpsFresh ? `Position GPS actualisée à ${new Date(tracking.courier_last_seen_at!).toLocaleTimeString("fr-FR")}. Le coursier affecté est visible en direct.` : "Dernière position GPS ancienne — elle n’est pas présentée comme actuelle."}</p><div className="ac-flex ac-gap-8 ac-mb-8" style={{ flexWrap: "wrap" }}><span className="ac-badge" style={{ background: "#fde2df", color: "#b42318" }}>Rouge : trajet parcouru</span><span className="ac-badge" style={{ background: "#dcfce7", color: "#15803d" }}>Vert : trajet restant</span></div><MapboxRouteMap courier={{ latitude: tracking.courier_lat!, longitude: tracking.courier_lng!, label: gpsFresh ? "Position actualisée du coursier" : "Dernière position connue — ancienne", color: gpsFresh ? "#1f6feb" : "#d97706" }} geometry={gpsFresh ? tracking.remaining_route_geometry : null} traveledGeometry={gpsFresh ? traveledGeometry(tracking.route_geometry, tracking.courier_lat!, tracking.courier_lng!) : null} height={520} /></section>}
         {!hasGps && tracking.delivery_status && !["delivered", "cancelled"].includes(tracking.delivery_status) && <p className="ac-alert ac-alert--info">La position GPS du coursier n’est pas actuellement disponible. Le suivi continue automatiquement.</p>}
         {tracking.delivery_status === "delivered" && <p className="ac-alert ac-alert--success">Livraison terminée. La localisation du coursier n’est plus partagée.</p>}
       </>}

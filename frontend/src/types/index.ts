@@ -329,6 +329,7 @@ export type Delivery = {
   alliance_amount?: number | null;
   route_distance_km?: number | null;
   route_duration_seconds?: number | null;
+  route_geometry?: GeoJSON.Geometry | null;
   route_provider?: string | null;
   route_calculated_at?: string | null;
   route_status?: "not_calculated" | "calculated" | "unavailable" | "stale" | null;
