@@ -39,11 +39,6 @@ export default function OrderShareManager({ orderId, isDeliveryCompleted = false
     } finally { setBusy(false); }
   }
 
-  async function copyLink() {
-    try { await navigator.clipboard.writeText(createdLink); setMessage("Lien copié."); }
-    catch { setError("Copie indisponible sur cet appareil. Sélectionnez puis copiez le lien affiché."); }
-  }
-
   async function sendLink() {
     const shareData = { title: "Suivi de commande Alliance Colis", text: "Consultez le suivi de cette commande après connexion avec votre adresse email vérifiée.", url: createdLink };
     if (navigator.share) {
@@ -69,10 +64,10 @@ export default function OrderShareManager({ orderId, isDeliveryCompleted = false
   if (isDeliveryCompleted) return null;
 
   return <section className="ac-card ac-card--pad ac-mb-8" aria-labelledby="order-share-title">
-    <h2 id="order-share-title" className="ac-section-title">Partager le suivi de cette commande</h2>
+    <h2 id="order-share-title" className="ac-section-title">Point de partage du suivi</h2>
     <p className="ac-text-sm">Générez un lien sécurisé en un clic. Le suivi est en lecture seule, expire après 7 jours et s’arrête automatiquement dès que la réception est confirmée. Le lien ne permet ni de modifier, annuler, payer ni confirmer la réception.</p>
     <button type="button" className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void create()}>{busy ? "Génération…" : "Générer le lien de suivi"}</button>
-    {createdLink && <div className="ac-card ac-card--pad ac-mt-8"><label className="ac-label" htmlFor="order-share-link">Lien — à transmettre uniquement au destinataire</label><input id="order-share-link" className="ac-input" readOnly value={createdLink} onFocus={(event) => event.currentTarget.select()} /><div className="ac-flex ac-gap-8 ac-mt-8 ac-flex-wrap"><button className="ac-btn ac-btn--outline" type="button" onClick={() => void copyLink()}>Copier</button><button className="ac-btn ac-btn--outline" type="button" onClick={() => void sendLink()}>Partager / WhatsApp</button></div></div>}
+    {createdLink && <div className="ac-card ac-card--pad ac-mt-8"><label className="ac-label" htmlFor="order-share-link">Lien de suivi sécurisé — à transmettre uniquement au destinataire</label><input id="order-share-link" className="ac-input" readOnly value={createdLink} onFocus={(event) => event.currentTarget.select()} /><button className="ac-text-link ac-mt-8" type="button" onClick={() => void sendLink()}>Transmettre le lien</button></div>}
     {message && <p className="ac-alert ac-alert--success ac-mt-8" role="status">{message}</p>}
     {error && <p className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</p>}
     <h3 className="ac-mt-16">Accès accordés</h3>

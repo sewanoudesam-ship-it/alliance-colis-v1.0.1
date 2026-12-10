@@ -21,6 +21,7 @@ export type SharedOrderTracking = {
   payment_status: string | null;
   order_created_at: string;
   items: Array<{ name: string; quantity: number }>;
+  delivery_mode?: "L1" | "L2" | "L3" | null;
   delivery_status: string | null;
   delivery_address: string | null;
   courier_name: string | null;

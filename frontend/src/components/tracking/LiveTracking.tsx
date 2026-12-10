@@ -3,8 +3,9 @@ import type { Delivery } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { calculateDeliveryRoute, calculateRemainingDeliveryRoute } from "../../services/deliveryService";
 import MapboxRouteMap from "../shared/MapboxRouteMap";
+import DeliveryProgressTimeline from "./DeliveryProgressTimeline";
 
-type Props = { delivery: Delivery };
+type Props = { delivery: Delivery; orderStatus?: string | null };
 
 type CourierPosition = {
   courier_id: string;
@@ -66,7 +67,7 @@ function traveledGeometry(fullGeometry: GeoJSON.Geometry | null, position: Couri
 }
 
 /** Affiche la position du coursier affecté, avec Realtime protégé par RLS et polling de secours. */
-export default function LiveTracking({ delivery: initial }: Props) {
+export default function LiveTracking({ delivery: initial, orderStatus }: Props) {
   const [delivery, setDelivery] = useState<Delivery>(initial);
   const [position, setPosition] = useState<CourierPosition | null>(null);
   const [route, setRoute] = useState<RouteState | null>(null);
@@ -214,6 +215,7 @@ export default function LiveTracking({ delivery: initial }: Props) {
         traveledGeometry={positionFresh ? traveledGeometry(fullRoute, position) : null}
         height={320}
       />
+      <DeliveryProgressTimeline deliveryMode={delivery.delivery_mode} deliveryStatus={delivery.status} orderStatus={orderStatus} remainingDistance={route ? formatRemainingDistance(route.distanceMeters) : null} remainingDuration={route ? formatRemainingDuration(route.durationSeconds) : null} />
     </div>
   );
 }
