@@ -89,6 +89,20 @@ const NEXT_LABEL: Record<string, string> = {
   picked_up: "Marquer en cours de livraison",
 };
 
+function transferRequestErrorMessage(code?: string) {
+  switch (code) {
+    case "transfer_already_open": return "Une demande de transfert est déjà ouverte pour cette course. Actualisez vos missions pour la consulter.";
+    case "delivery_not_accessible": return "Cette course n’est plus rattachée à votre compte. Actualisez vos missions ou contactez l’assistance.";
+    case "delivery_not_transferable": return "Cette course ne peut plus être transférée dans son état actuel. Actualisez vos missions.";
+    case "invalid_transfer_reason": return "Le motif sélectionné n’est plus reconnu. Choisissez un autre motif puis réessayez.";
+    case "transfer_description_required": return "Ajoutez une description pour le motif « Autre ».";
+    case "authentication_required": return "Votre session a expiré. Reconnectez-vous puis réessayez.";
+    case "transfer_service_unavailable": return "Le service de transfert est temporairement indisponible. Actualisez l’application et réessayez.";
+    case "network_error": return "La connexion a interrompu l’envoi. Vérifiez votre réseau avant de réessayer.";
+    default: return "L’envoi a échoué sans créer de transfert. Réessayez une fois ; si l’erreur persiste, contactez l’assistance.";
+  }
+}
+
 /**
  * Le coursier ne choisit plus ses missions : l'administrateur les lui
  * assigne directement. Les propositions de dispatch restent accessibles
@@ -194,15 +208,31 @@ export default function CourierDashboard({ userId }: Props) {
 
   async function refresh() {
     setLoading(true);
-    setOffers(await listCourierDispatchOffers());
-    if (tab === "active") {
-      const [missions, transferRows] = await Promise.all([listCourierMissions(userId), listCourierDeliveryTransfers()]);
-      setActive(missions);
-      setTransfers(transferRows);
+    try {
+      const offersPromise = listCourierDispatchOffers();
+      if (tab === "active") {
+        const [[missions, transferRows], nextOffers] = await Promise.all([
+          Promise.all([listCourierMissions(userId), listCourierDeliveryTransfers()]),
+          offersPromise,
+        ]);
+        setActive(missions);
+        setTransfers(transferRows);
+        setOffers(nextOffers);
+      } else if (tab === "history") {
+        const [nextHistory, nextOffers] = await Promise.all([listCourierHistory(userId), offersPromise]);
+        setHistory(nextHistory);
+        setOffers(nextOffers);
+      } else {
+        const nextOffers = await offersPromise;
+        setOffers(nextOffers);
+        await refreshWallet();
+      }
+    } catch (cause) {
+      console.error("CourierDashboard refresh failed", cause);
+      setMissionMessage("Certaines informations n’ont pas pu être actualisées. Vérifiez votre connexion puis utilisez Actualiser.");
+    } finally {
+      setLoading(false);
     }
-    if (tab === "history") setHistory(await listCourierHistory(userId));
-    if (tab === "wallet") await refreshWallet();
-    setLoading(false);
   }
 
   async function submitTransferRequest() {
@@ -212,16 +242,20 @@ export default function CourierDashboard({ userId }: Props) {
       return;
     }
     setTransferBusy(true);
-    const result = await requestDeliveryTransfer({ deliveryId: transferFormDeliveryId, reasonCode: transferReason, description: transferDescription });
-    setTransferBusy(false);
-    if (!result.success) {
-      setMissionMessage("La demande de transfert n’a pas pu être envoyée.");
-      return;
+    setMissionMessage(null);
+    try {
+      const result = await requestDeliveryTransfer({ deliveryId: transferFormDeliveryId, reasonCode: transferReason, description: transferDescription });
+      if (!result.success) {
+        setMissionMessage(transferRequestErrorMessage(result.error));
+        return;
+      }
+      setTransferFormDeliveryId(null);
+      setTransferDescription("");
+      setMissionMessage("Demande envoyée à l’administration. Votre responsabilité reste inchangée jusqu’à décision.");
+      void refresh();
+    } finally {
+      setTransferBusy(false);
     }
-    setTransferFormDeliveryId(null);
-    setTransferDescription("");
-    setMissionMessage("Demande envoyée à l’administration. Votre responsabilité reste inchangée jusqu’à décision.");
-    void refresh();
   }
 
   async function decideIncomingTransfer(transfer: DeliveryTransfer, accepted: boolean) {
@@ -252,11 +286,25 @@ export default function CourierDashboard({ userId }: Props) {
 
   useEffect(() => {
     let disposed = false;
+    let refreshInFlight = false;
     async function refreshDispatchState() {
-      const nextOffers = await listCourierDispatchOffers();
-      if (disposed) return;
-      setOffers(nextOffers);
-      if (tab === "active") setActive(await listCourierMissions(userId));
+      if (refreshInFlight || document.visibilityState !== "visible") return;
+      refreshInFlight = true;
+      try {
+        if (tab === "active") {
+          const [nextOffers, nextMissions] = await Promise.all([listCourierDispatchOffers(), listCourierMissions(userId)]);
+          if (disposed) return;
+          setOffers(nextOffers);
+          setActive(nextMissions);
+        } else {
+          const nextOffers = await listCourierDispatchOffers();
+          if (!disposed) setOffers(nextOffers);
+        }
+      } catch (cause) {
+        console.warn("Courier dispatch refresh failed", cause);
+      } finally {
+        refreshInFlight = false;
+      }
     }
     const interval = window.setInterval(() => { void refreshDispatchState(); }, 10000);
     const channel = supabase

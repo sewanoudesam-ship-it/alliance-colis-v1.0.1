@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Delivery } from "../../types";
 import { calculateRemainingDeliveryRoute, getCourierDelivery, getCourierLivePosition } from "../../services/deliveryService";
 import { supabase } from "../../lib/supabase";
-import MapboxRouteMap from "../shared/MapboxRouteMap";
+
+const MapboxRouteMap = lazy(() => import("../shared/MapboxRouteMap"));
 
 type Props = { delivery: Delivery };
 type Destination = {
@@ -267,13 +268,15 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
       {routeError && <p className="ac-alert ac-alert--info ac-mt-8" role="alert">{routeError}</p>}
       <p className="ac-text-sm ac-mt-8">L’ETA est une estimation routière. Gardez le GPS activé et cette page au premier plan pour des mises à jour régulières.</p>
     </div>}
-    {courierPosition && <MapboxRouteMap
-      className={fullscreen ? "ac-courier-route__map" : undefined}
-      courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: positionFresh ? "Position GPS actualisée depuis Supabase" : "Dernière position connue — ancienne", color: positionFresh ? "#1f6feb" : "#d97706" }}
-      destination={destinationPosition ? { ...destinationPosition, label: targetKind === "pickup" ? "Point de collecte enregistré" : "Destination enregistrée", color: "#dc2626" } : null}
-      geometry={positionFresh ? delivery.remaining_route_geometry : null}
-      height={fullscreen ? "100%" : 340}
-    />}
+    {courierPosition && <Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status" style={{ height: fullscreen ? "100%" : 340 }}>Chargement de la carte…</div>}>
+      <MapboxRouteMap
+        className={fullscreen ? "ac-courier-route__map" : undefined}
+        courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: positionFresh ? "Position GPS actualisée depuis Supabase" : "Dernière position connue — ancienne", color: positionFresh ? "#1f6feb" : "#d97706" }}
+        destination={destinationPosition ? { ...destinationPosition, label: targetKind === "pickup" ? "Point de collecte enregistré" : "Destination enregistrée", color: "#dc2626" } : null}
+        geometry={positionFresh ? delivery.remaining_route_geometry : null}
+        height={fullscreen ? "100%" : 340}
+      />
+    </Suspense>}
     {fullscreen && <div className="ac-courier-route__overlay">
       <section className="ac-courier-route__instruction" aria-label="Instruction réelle de conduite" aria-live="polite">
         <div className="ac-courier-route__topline">

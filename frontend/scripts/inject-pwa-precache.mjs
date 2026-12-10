@@ -22,7 +22,10 @@ function visit(key) {
   for (const file of [chunk.file, ...(chunk.css ?? [])]) {
     if ([".js", ".mjs", ".css"].includes(extname(file))) assets.add(`/${file.replace(/^\/+/, "")}`);
   }
-  for (const dependency of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) visit(dependency);
+  // Only cache chunks required to render the current entry. Dynamic imports
+  // (admin, courier maps, reports, etc.) are fetched and cached on demand by
+  // the service worker's versioned-asset handler below.
+  for (const dependency of chunk.imports ?? []) visit(dependency);
 }
 
 visit(entry[0]);
@@ -36,4 +39,4 @@ const compiledWorker = serviceWorker.replace(
 await writeFile(serviceWorkerUrl, compiledWorker, "utf8");
 await rm(manifestUrl);
 await rm(new URL("../dist/.vite/", import.meta.url), { recursive: true, force: true });
-console.log(`PWA precache injected: ${assets.size} versioned JS/CSS assets.`);
+console.log(`PWA precache injected: ${assets.size} static JS/CSS assets; lazy screens load on demand.`);

@@ -313,16 +313,38 @@ export async function requestDeliveryTransfer(input: {
   longitude?: number | null;
   accuracyM?: number | null;
 }): Promise<{ success: boolean; transferId?: string; error?: string }> {
-  const { data, error } = await supabase.rpc("courier_request_delivery_transfer", {
-    p_delivery_id: input.deliveryId,
-    p_reason_code: input.reasonCode,
-    p_description: input.description?.trim() || null,
-    p_latitude: input.latitude ?? null,
-    p_longitude: input.longitude ?? null,
-    p_accuracy_m: input.accuracyM ?? null,
-  });
-  if (error) return { success: false, error: error.message };
-  return { success: true, transferId: typeof data === "string" ? data : undefined };
+  try {
+    const { data, error } = await supabase.rpc("courier_request_delivery_transfer", {
+      p_delivery_id: input.deliveryId,
+      p_reason_code: input.reasonCode,
+      p_description: input.description?.trim() || null,
+      p_latitude: input.latitude ?? null,
+      p_longitude: input.longitude ?? null,
+      p_accuracy_m: input.accuracyM ?? null,
+    });
+    if (error) {
+      console.error("requestDeliveryTransfer RPC failed", { code: error.code, message: error.message });
+      const message = error.message.toLowerCase();
+      if (error.code === "23505" || message.includes("transfer_already_open")) {
+        return { success: false, error: "transfer_already_open" };
+      }
+      if (message.includes("delivery_not_accessible")) return { success: false, error: "delivery_not_accessible" };
+      if (message.includes("delivery_not_transferable")) return { success: false, error: "delivery_not_transferable" };
+      if (message.includes("invalid_transfer_reason")) return { success: false, error: "invalid_transfer_reason" };
+      if (message.includes("transfer_description_required")) return { success: false, error: "transfer_description_required" };
+      if (message.includes("authentication_required") || error.code === "401") return { success: false, error: "authentication_required" };
+      if (error.code === "PGRST202" || error.code === "42883") return { success: false, error: "transfer_service_unavailable" };
+      return { success: false, error: "transfer_request_failed" };
+    }
+    if (typeof data !== "string" || !data) {
+      console.error("requestDeliveryTransfer RPC returned no transfer id");
+      return { success: false, error: "transfer_request_failed" };
+    }
+    return { success: true, transferId: data };
+  } catch (cause) {
+    console.error("requestDeliveryTransfer network failure", cause);
+    return { success: false, error: "network_error" };
+  }
 }
 
 export async function listCourierDeliveryTransfers(): Promise<DeliveryTransfer[]> {

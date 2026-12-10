@@ -1,4 +1,4 @@
-const CACHE_NAME = "alliance-colis-v7-kyc-review";
+const CACHE_NAME = "alliance-colis-v8-static-precache";
 const BUILD_ASSETS = [];
 const CORE_ASSETS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", ...BUILD_ASSETS];
 
