@@ -219,29 +219,35 @@ export default function CourierDashboard({ userId }: Props) {
     setLoading(true);
     setRefreshError(null);
     try {
-      const offersPromise = withCourierDataTimeout(listCourierDispatchOffers());
       if (tab === "active") {
-        const [[missions, transferRows], nextOffers] = await Promise.all([
-          withCourierDataTimeout(Promise.all([listCourierMissions(userId), listCourierDeliveryTransfers()])),
-          offersPromise,
-        ]);
+        // Les missions sont le contenu principal : une panne des offres ou des
+        // transferts ne doit jamais masquer leur affichage.
+        void withCourierDataTimeout(listCourierDispatchOffers())
+          .then(setOffers)
+          .catch((cause) => console.warn("Courier dispatch offers unavailable", cause));
+        void withCourierDataTimeout(listCourierDeliveryTransfers())
+          .then(setTransfers)
+          .catch((cause) => console.warn("Courier transfer details unavailable", cause));
+        const missions = await withCourierDataTimeout(listCourierMissions(userId));
         setActive(missions);
-        setTransfers(transferRows);
-        setOffers(nextOffers);
+        setRefreshError(null);
       } else if (tab === "history") {
-        const [nextHistory, nextOffers] = await Promise.all([withCourierDataTimeout(listCourierHistory(userId)), offersPromise]);
+        void withCourierDataTimeout(listCourierDispatchOffers())
+          .then(setOffers)
+          .catch((cause) => console.warn("Courier dispatch offers unavailable", cause));
+        const nextHistory = await withCourierDataTimeout(listCourierHistory(userId));
         setHistory(nextHistory);
-        setOffers(nextOffers);
       } else {
-        const nextOffers = await offersPromise;
-        setOffers(nextOffers);
+        void withCourierDataTimeout(listCourierDispatchOffers())
+          .then(setOffers)
+          .catch((cause) => console.warn("Courier dispatch offers unavailable", cause));
         await withCourierDataTimeout(refreshWallet());
       }
     } catch (cause) {
       console.error("CourierDashboard refresh failed", cause);
       setRefreshError(cause instanceof Error && cause.message === "courier_data_timeout"
-        ? "Le chargement dépasse 12 secondes. Vos missions ne sont pas considérées comme absentes : vérifiez le réseau puis actualisez."
-        : "Les données des missions n’ont pas pu être chargées. Vérifiez votre connexion puis réessayez.");
+        ? "Le chargement prend plus de temps que prévu. Les missions seront actualisées automatiquement dès que le service répondra."
+        : "La connexion au service est momentanément interrompue. Les missions seront actualisées automatiquement.");
     } finally {
       setLoading(false);
     }
@@ -304,10 +310,22 @@ export default function CourierDashboard({ userId }: Props) {
       refreshInFlight = true;
       try {
         if (tab === "active") {
-          const [nextOffers, nextMissions] = await withCourierDataTimeout(Promise.all([listCourierDispatchOffers(), listCourierMissions(userId)]));
+          const [missionsResult, offersResult, transfersResult] = await Promise.allSettled([
+            withCourierDataTimeout(listCourierMissions(userId)),
+            withCourierDataTimeout(listCourierDispatchOffers()),
+            withCourierDataTimeout(listCourierDeliveryTransfers()),
+          ]);
           if (disposed) return;
-          setOffers(nextOffers);
-          setActive(nextMissions);
+          if (missionsResult.status === "fulfilled") {
+            setActive(missionsResult.value);
+            setRefreshError(null);
+          } else {
+            console.warn("Courier missions refresh failed", missionsResult.reason);
+          }
+          if (offersResult.status === "fulfilled") setOffers(offersResult.value);
+          else console.warn("Courier dispatch offers refresh failed", offersResult.reason);
+          if (transfersResult.status === "fulfilled") setTransfers(transfersResult.value);
+          else console.warn("Courier transfer refresh failed", transfersResult.reason);
         } else {
           const nextOffers = await withCourierDataTimeout(listCourierDispatchOffers());
           if (!disposed) setOffers(nextOffers);
@@ -623,12 +641,7 @@ export default function CourierDashboard({ userId }: Props) {
 
       {loading && <div className="ac-skeleton" style={{ height: 160 }} />}
       {!loading && refreshError && (
-        <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">
-          <p>{refreshError}</p>
-          <button className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" type="button" onClick={() => void refresh()}>
-            Réessayer le chargement
-          </button>
-        </div>
+        <p className="ac-text-sm ac-mt-8" role="status">{refreshError}</p>
       )}
 
       {!loading && tab === "active" && (
