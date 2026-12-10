@@ -32,6 +32,13 @@ import { stopNativeAlert } from "../../services/mobileUpdatePushService";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
+const COURIER_DATA_TIMEOUT_MS = 12000;
+function withCourierDataTimeout<T>(promise: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("courier_data_timeout")), COURIER_DATA_TIMEOUT_MS);
+    promise.then(resolve, reject).finally(() => window.clearTimeout(timer));
+  });
+}
 const COURIER_TABS = new Set<Tab>(["active", "history", "wallet"]);
 function courierOnlineStorageKey(userId: string) { return `alliance:courier-online:${userId}`; }
 function courierAvailabilityStorageKey(userId: string) { return `alliance:courier-available:${userId}`; }
@@ -98,6 +105,7 @@ function transferRequestErrorMessage(code?: string) {
     case "transfer_description_required": return "Ajoutez une description pour le motif « Autre ».";
     case "authentication_required": return "Votre session a expiré. Reconnectez-vous puis réessayez.";
     case "transfer_service_unavailable": return "Le service de transfert est temporairement indisponible. Actualisez l’application et réessayez.";
+    case "transfer_source_location_unavailable": return "La position GPS du coursier n’est pas encore disponible côté serveur. Restez en ligne, attendez la synchronisation puis réessayez ; aucune demande n’a été créée.";
     case "network_error": return "La connexion a interrompu l’envoi. Vérifiez votre réseau avant de réessayer.";
     default: return "L’envoi a échoué sans créer de transfert. Réessayez une fois ; si l’erreur persiste, contactez l’assistance.";
   }
@@ -122,6 +130,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId) || gpsBootstrapOnEntry);
   const [presenceConfirmed, setPresenceConfirmed] = useState(false);
   const [isAvailable, setIsAvailable] = useState(() => readCourierAvailabilityIntent(userId) ?? (readCourierOnlineIntent(userId) || gpsBootstrapOnEntry));
@@ -208,28 +217,31 @@ export default function CourierDashboard({ userId }: Props) {
 
   async function refresh() {
     setLoading(true);
+    setRefreshError(null);
     try {
-      const offersPromise = listCourierDispatchOffers();
+      const offersPromise = withCourierDataTimeout(listCourierDispatchOffers());
       if (tab === "active") {
         const [[missions, transferRows], nextOffers] = await Promise.all([
-          Promise.all([listCourierMissions(userId), listCourierDeliveryTransfers()]),
+          withCourierDataTimeout(Promise.all([listCourierMissions(userId), listCourierDeliveryTransfers()])),
           offersPromise,
         ]);
         setActive(missions);
         setTransfers(transferRows);
         setOffers(nextOffers);
       } else if (tab === "history") {
-        const [nextHistory, nextOffers] = await Promise.all([listCourierHistory(userId), offersPromise]);
+        const [nextHistory, nextOffers] = await Promise.all([withCourierDataTimeout(listCourierHistory(userId)), offersPromise]);
         setHistory(nextHistory);
         setOffers(nextOffers);
       } else {
         const nextOffers = await offersPromise;
         setOffers(nextOffers);
-        await refreshWallet();
+        await withCourierDataTimeout(refreshWallet());
       }
     } catch (cause) {
       console.error("CourierDashboard refresh failed", cause);
-      setMissionMessage("Certaines informations n’ont pas pu être actualisées. Vérifiez votre connexion puis utilisez Actualiser.");
+      setRefreshError(cause instanceof Error && cause.message === "courier_data_timeout"
+        ? "Le chargement dépasse 12 secondes. Vos missions ne sont pas considérées comme absentes : vérifiez le réseau puis actualisez."
+        : "Les données des missions n’ont pas pu être chargées. Vérifiez votre connexion puis réessayez.");
     } finally {
       setLoading(false);
     }
@@ -292,12 +304,12 @@ export default function CourierDashboard({ userId }: Props) {
       refreshInFlight = true;
       try {
         if (tab === "active") {
-          const [nextOffers, nextMissions] = await Promise.all([listCourierDispatchOffers(), listCourierMissions(userId)]);
+          const [nextOffers, nextMissions] = await withCourierDataTimeout(Promise.all([listCourierDispatchOffers(), listCourierMissions(userId)]));
           if (disposed) return;
           setOffers(nextOffers);
           setActive(nextMissions);
         } else {
-          const nextOffers = await listCourierDispatchOffers();
+          const nextOffers = await withCourierDataTimeout(listCourierDispatchOffers());
           if (!disposed) setOffers(nextOffers);
         }
       } catch (cause) {
@@ -610,6 +622,14 @@ export default function CourierDashboard({ userId }: Props) {
       </div>
 
       {loading && <div className="ac-skeleton" style={{ height: 160 }} />}
+      {!loading && refreshError && (
+        <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">
+          <p>{refreshError}</p>
+          <button className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" type="button" onClick={() => void refresh()}>
+            Réessayer le chargement
+          </button>
+        </div>
+      )}
 
       {!loading && tab === "active" && (
         <div className="ac-list">
@@ -632,7 +652,7 @@ export default function CourierDashboard({ userId }: Props) {
               {transfer.status === "designated_waiting_handoff" && <DeliveryTransferQr transferId={transfer.id} mode="incoming" onChanged={refresh} />}
             </div>
           ))}
-          {active.length === 0 && (
+          {active.length === 0 && !refreshError && (
             <div className="ac-empty">
               <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.courierMarketing} alt="Illustration de l’espace coursier Alliance Colis" loading="lazy" decoding="async" />
               <div className="ac-empty__title">Aucune mission pour le moment</div>

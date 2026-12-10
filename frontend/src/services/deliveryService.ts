@@ -55,7 +55,7 @@ export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
   const { data, error } = await supabase.rpc("courier_list_dispatch_offer_details");
   if (error) {
     console.error("listCourierDispatchOffers:", error.message);
-    return [];
+    throw error;
   }
   return ((data ?? []) as Array<Omit<DispatchOffer, "id"> & { offer_id: string }>).map(({ offer_id, ...offer }) => ({
     ...offer,
@@ -171,7 +171,7 @@ export async function listCourierMissions(courierId: string): Promise<Delivery[]
     .order("created_at", { ascending: false });
   if (error) {
     console.error("listCourierMissions:", error.message);
-    return [];
+    throw error;
   }
   const missions = (data ?? []) as Delivery[];
   if (missions.length === 0) return missions;
