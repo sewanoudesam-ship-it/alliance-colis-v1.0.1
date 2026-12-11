@@ -4,10 +4,12 @@ import type { ClaimEligibleOrder, ClaimFinancialCase, Review, ReviewType, Suppor
 const CLAIM_ERROR_MESSAGES: Record<string, string> = {
   authentication_required: "Votre session a expiré. Reconnectez-vous avant de créer une réclamation.",
   physical_order_and_delivery_required: "Sélectionnez une commande Marketplace physique livrée.",
-  order_not_accessible: "Cette commande n’est pas accessible depuis votre compte.",
+  order_not_accessible: "Cette commande ou cette course n’est pas accessible avec votre compte.",
+  delivery_not_accessible: "Cette commande ou cette course n’est pas accessible avec votre compte.",
   physical_marketplace_purchase_required: "Une réclamation est réservée aux achats physiques du Marketplace.",
   delivered_marketplace_order_required: "La commande doit être effectivement livrée et confirmée.",
   claim_window_expired: "Le délai de réclamation de 24 heures après réception est dépassé.",
+  claim_delivery_timestamp_unavailable: "La réclamation ne peut pas être ouverte tant que la remise du colis n’est pas enregistrée par le système.",
 };
 
 function supportErrorMessage(message: string): string {
@@ -19,13 +21,6 @@ export async function listMyClaimEligibleOrders(): Promise<ClaimEligibleOrder[]>
   const { data, error } = await supabase.rpc("list_my_claim_eligible_orders");
   if (error) throw new Error(supportErrorMessage(error.message));
   return (data ?? []) as ClaimEligibleOrder[];
-}
-
-function supportErrorMessage(message: string): string {
-  if (message.includes("claim_window_expired")) return "Cette réclamation est hors délai : elle doit être créée dans les 24 heures suivant la remise du colis.";
-  if (message.includes("claim_delivery_timestamp_unavailable")) return "La réclamation ne peut pas être ouverte tant que la remise du colis n’est pas enregistrée par le système.";
-  if (message.includes("order_not_accessible") || message.includes("delivery_not_accessible")) return "Cette commande ou cette course n’est pas accessible avec votre compte.";
-  return message;
 }
 
 export async function listAdminClaimFinancialCases(status?: ClaimFinancialCase["status"]): Promise<ClaimFinancialCase[]> {
