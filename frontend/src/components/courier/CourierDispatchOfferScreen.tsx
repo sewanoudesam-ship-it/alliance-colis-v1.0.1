@@ -27,6 +27,17 @@ function distanceLabel(km: number | null | undefined): string {
   return km == null || !Number.isFinite(km) ? "Non disponible" : `${km.toFixed(1)} km`;
 }
 
+const transferReasonLabels: Record<string, string> = {
+  motorcycle_breakdown: "Panne de moto", car_breakdown: "Panne de voiture",
+  accident: "Accident", health_issue: "Problème de santé", flat_tire: "Pneu crevé",
+  mechanical_issue: "Problème mécanique", dead_battery: "Batterie déchargée",
+  out_of_fuel: "Manque de carburant", urgent_unavailability: "Indisponibilité urgente",
+  major_delay: "Retard important", courier_unreachable: "Coursier injoignable",
+  inaccessible_area: "Zone inaccessible", security_issue: "Problème de sécurité",
+  unsuitable_vehicle: "Véhicule inadapté", administrative_intervention: "Intervention administrative",
+  other: "Autre motif",
+};
+
 export default function CourierDispatchOfferScreen({
   offer,
   secondsRemaining,
@@ -42,6 +53,7 @@ export default function CourierDispatchOfferScreen({
   const [alertElapsed, setAlertElapsed] = useState(0);
   const isOfferActive = secondsRemaining > 0;
   const isAlertActive = isOfferActive && !muted && alertElapsed < 40;
+  const isTransfer = offer.offer_source === "transfer";
 
   useEffect(() => {
     const startedAt = Date.now();
@@ -124,8 +136,8 @@ export default function CourierDispatchOfferScreen({
       <article className="ac-dispatch-screen__panel">
         <header className="ac-dispatch-screen__header">
           <div>
-            <span className="ac-dispatch-screen__eyebrow">Alliance Colis · {offer.offer_source === "manual" ? "Proposition administrative" : "Dispatch automatique"}</span>
-            <h1 id="ac-dispatch-title">NOUVELLE MISSION</h1>
+            <span className="ac-dispatch-screen__eyebrow">Alliance Colis · {isTransfer ? "Transfert automatique" : offer.offer_source === "manual" ? "Proposition administrative" : "Dispatch automatique"}</span>
+            <h1 id="ac-dispatch-title">{isTransfer ? "NOUVEAU TRANSFERT" : "NOUVELLE MISSION"}</h1>
           </div>
           <div className={`ac-dispatch-screen__timer ${secondsRemaining <= 20 ? "is-urgent" : ""}`} aria-live="polite">
             <span>Répondre avant</span>
@@ -164,9 +176,19 @@ export default function CourierDispatchOfferScreen({
           <section className="ac-dispatch-screen__metrics" aria-label="Détails du trajet">
             <div><span>Trajet estimé</span><strong>{distanceLabel(offer.route_distance_km)}</strong></div>
             <div><span>Durée estimée</span><strong>{durationLabel(offer.route_duration_seconds)}</strong></div>
-            <div><span>Du coursier au départ</span><strong>{distanceLabel(offer.distance_km)}</strong></div>
+            <div><span>{isTransfer ? "Vers le coursier sortant" : "Du coursier au départ"}</span><strong>{distanceLabel(offer.distance_km)}</strong></div>
+            {isTransfer && <div><span>Distance restante estimée vers le client</span><strong>{distanceLabel(offer.transfer_remaining_distance_km)}</strong></div>}
             <div><span>Évaluation client</span><strong>{offer.customer_rating == null ? "Non disponible" : `${offer.customer_rating.toFixed(1)} / 5 (${offer.customer_rating_count})`}</strong></div>
           </section>
+
+          {isTransfer && (
+            <section className="ac-dispatch-screen__detail" aria-label="Motif du transfert">
+              <h2>Pourquoi la course est transférée</h2>
+              <div className="ac-dispatch-screen__detail-row"><span>Motif</span><p>{transferReasonLabels[offer.transfer_reason_code ?? ""] ?? "Motif communiqué par le coursier sortant"}</p></div>
+              {offer.transfer_description?.trim() && <div className="ac-dispatch-screen__detail-row"><span>Précision</span><p>{offer.transfer_description.trim()}</p></div>}
+              <p className="ac-text-sm">La distance restante est une estimation GPS entre votre position et le point de livraison.</p>
+            </section>
+          )}
 
           <section className="ac-dispatch-screen__detail">
             <h2>Colis et précisions</h2>
@@ -203,7 +225,7 @@ export default function CourierDispatchOfferScreen({
 
         {action === "none" && (
           <footer className="ac-dispatch-screen__actions">
-            <button type="button" className="ac-btn ac-btn--danger ac-dispatch-screen__suspect" disabled={busy} onClick={() => setAction("suspect")}>Colis suspect</button>
+            {!isTransfer && <button type="button" className="ac-btn ac-btn--danger ac-dispatch-screen__suspect" disabled={busy} onClick={() => setAction("suspect")}>Colis suspect</button>}
             <button type="button" className="ac-btn ac-btn--outline" disabled={busy} onClick={() => setAction("reject")}>Refuser cette mission</button>
             <button type="button" className="ac-btn ac-btn--primary ac-dispatch-screen__accept" disabled={busy || secondsRemaining <= 0} onClick={onAccept}>
               {busy ? "Traitement…" : "Accepter la mission"}

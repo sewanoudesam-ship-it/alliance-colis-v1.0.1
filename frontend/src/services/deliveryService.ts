@@ -52,7 +52,7 @@ export async function updateCourierPresence(input: {
 }
 
 export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
-  const { data, error } = await supabase.rpc("courier_list_dispatch_offer_details");
+  const { data, error } = await supabase.rpc("courier_list_dispatch_and_transfer_offers");
   if (error) {
     console.error("listCourierDispatchOffers:", error.message);
     throw error;

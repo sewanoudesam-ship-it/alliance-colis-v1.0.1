@@ -489,7 +489,7 @@ export type CourierPresence = {
 export type DispatchOffer = {
   id: string;
   delivery_id: string;
-  offer_source: "automatic" | "manual";
+  offer_source: "automatic" | "manual" | "transfer";
   distance_km?: number | null;
   offered_at: string;
   expires_at: string;
@@ -504,6 +504,11 @@ export type DispatchOffer = {
   customer_instructions?: string | null;
   customer_rating?: number | null;
   customer_rating_count: number;
+  transfer_id?: string | null;
+  transfer_reason_code?: DeliveryTransferReason | null;
+  transfer_description?: string | null;
+  transfer_remaining_distance_km?: number | null;
+  transfer_remaining_duration_seconds?: number | null;
 };
 
 export type LogisticsQueueItem = {

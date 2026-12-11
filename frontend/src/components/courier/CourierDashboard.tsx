@@ -269,7 +269,7 @@ export default function CourierDashboard({ userId }: Props) {
       }
       setTransferFormDeliveryId(null);
       setTransferDescription("");
-      setMissionMessage("Demande envoyée à l’administration. Votre responsabilité reste inchangée jusqu’à décision.");
+      setMissionMessage("Demande enregistrée. Le coursier disponible le plus proche est recherché automatiquement ; chaque offre expire après 180 secondes sans réponse.");
       void refresh();
     } finally {
       setTransferBusy(false);
@@ -292,7 +292,7 @@ export default function CourierDashboard({ userId }: Props) {
       setMissionMessage(accepted ? "L’acceptation n’a pas été enregistrée." : "Le refus n’a pas été enregistré.");
       return;
     }
-    setMissionMessage(accepted ? "Course acceptée. Les étapes suivantes sont maintenant disponibles." : "Course refusée. L’administration peut désigner un autre coursier.");
+    setMissionMessage(accepted ? "Transfert accepté. Les étapes suivantes sont maintenant disponibles." : "Offre refusée. Le système recherche automatiquement le coursier disponible suivant.");
     await refresh();
   }
 
@@ -506,9 +506,14 @@ export default function CourierDashboard({ userId }: Props) {
     if (!offer || busyOfferId) return;
     setBusyOfferId(offer.id);
     setMissionMessage(null);
-    const result = kind === "suspect"
-      ? await reportSuspiciousDispatchOffer(offer.id, reason)
-      : await respondToDispatchOffer(offer.id, kind === "accept", reason);
+    const transferId = offer.transfer_id ?? (offer.offer_source === "transfer" ? offer.id : null);
+    const result = transferId
+      ? kind === "accept"
+        ? await acceptDeliveryTransfer(transferId)
+        : await declineDeliveryTransfer(transferId, reason?.trim() || (kind === "suspect" ? "Colis signalé comme suspect" : "Refus sans motif précisé"))
+      : kind === "suspect"
+        ? await reportSuspiciousDispatchOffer(offer.id, reason)
+        : await respondToDispatchOffer(offer.id, kind === "accept", reason);
     setBusyOfferId(null);
     if (!result.success) {
       setMissionMessage(result.error?.includes("courier_already_has_active_delivery")
@@ -522,10 +527,10 @@ export default function CourierDashboard({ userId }: Props) {
     setOffers((current) => current.filter((candidate) => candidate.id !== offer.id));
     setSelectedOfferId(null);
     setMissionMessage(kind === "accept"
-      ? "Mission acceptée. Les détails sont disponibles dans Mes missions."
+      ? transferId ? "Transfert accepté. Consultez Mes missions ; si le colis est déjà récupéré, confirmez la remise par QR." : "Mission acceptée. Les détails sont disponibles dans Mes missions."
       : kind === "suspect"
         ? "Refus enregistré et incident colis suspect transmis à l’administration."
-        : "Refus enregistré. La commande du client reste active et peut être reproposée.");
+        : transferId ? "Offre de transfert refusée ; le système la propose automatiquement au coursier disponible suivant." : "Refus enregistré. La commande du client reste active et peut être reproposée.");
     await refresh();
   }
 
@@ -661,7 +666,7 @@ export default function CourierDashboard({ userId }: Props) {
                 <p className="ac-text-sm ac-mt-8">{transfer.current_courier_name ?? "Identité non disponible"}{transfer.current_courier_phone ? ` · ${transfer.current_courier_phone}` : ""}</p>
                 {transfer.current_courier_phone && <a className="ac-btn ac-btn--outline ac-mt-8" href={`tel:${transfer.current_courier_phone}`}>☎ Appeler le coursier sortant</a>}
               </div>
-              {transfer.status === "awaiting_acceptance" && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><button type="button" className="ac-btn ac-btn--primary" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, true)}>Accepter la course</button><button type="button" className="ac-btn ac-btn--outline" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, false)}>Refuser</button></div>}
+              {transfer.status === "awaiting_acceptance" && !offers.some((offer) => offer.transfer_id === transfer.id) && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><p className="ac-text-sm">L’offre apparaît normalement dans l’écran de nouvelle mission. Si elle est absente, vous pouvez répondre ici.</p><button type="button" className="ac-btn ac-btn--primary" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, true)}>Accepter le transfert</button><button type="button" className="ac-btn ac-btn--outline" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, false)}>Refuser</button></div>}
               {transfer.status === "designated_waiting_handoff" && <DeliveryTransferQr transferId={transfer.id} mode="incoming" onChanged={refresh} />}
             </div>
           ))}
@@ -715,7 +720,7 @@ export default function CourierDashboard({ userId }: Props) {
                   {transferFormDeliveryId === d.id ? (
                     <div className="ac-card ac-card--soft ac-mt-8" style={{ borderColor: "rgba(220,120,20,0.35)" }}>
                       <strong>Demander un transfert de course</strong>
-                      <p className="ac-text-sm ac-mt-8">La demande sera étudiée par l’administration. Votre coursier responsable ne changera pas automatiquement.</p>
+                      <p className="ac-text-sm ac-mt-8">Le système propose automatiquement la course au coursier disponible le plus proche. En cas de refus ou après 180 secondes sans réponse, l’offre passe au suivant. L’administration supervise et peut reprendre un cas bloqué.</p>
                       <select className="ac-select ac-mt-8" value={transferReason} onChange={(event) => setTransferReason(event.target.value as DeliveryTransferReason)}>
                         <option value="motorcycle_breakdown">Panne de moto</option><option value="car_breakdown">Panne de voiture</option><option value="accident">Accident</option><option value="health_issue">Problème de santé</option><option value="flat_tire">Pneu crevé</option><option value="mechanical_issue">Problème mécanique</option><option value="dead_battery">Batterie déchargée</option><option value="out_of_fuel">Manque de carburant</option><option value="urgent_unavailability">Indisponibilité urgente</option><option value="major_delay">Retard important</option><option value="courier_unreachable">Coursier injoignable</option><option value="inaccessible_area">Zone inaccessible</option><option value="security_issue">Problème de sécurité</option><option value="unsuitable_vehicle">Véhicule inadapté</option><option value="other">Autre motif</option>
                       </select>
