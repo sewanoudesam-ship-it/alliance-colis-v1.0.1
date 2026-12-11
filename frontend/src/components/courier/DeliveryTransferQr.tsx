@@ -3,6 +3,7 @@ import { QRCodeSVG } from "qrcode.react";
 import type { DeliveryTransferQr as TransferQrPayload } from "../../types";
 import { confirmTransferHandover, confirmTransferReceipt, getCourierTransferQr } from "../../services/deliveryService";
 import type { IScannerControls } from "@zxing/browser";
+import allianceColisLogo from "../../assets/logo.png";
 
 type Props = {
   transferId: string;
@@ -96,7 +97,7 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
     {error && <div className="ac-alert ac-alert--danger ac-mt-8">{error}</div>}
     {financeNotice && <div className="ac-alert ac-alert--info ac-mt-8" role="status"><strong>Information financière</strong><p className="ac-text-sm ac-mt-8">Après la confirmation de cette course transférée, 100 % des revenus de livraison seront crédités au compte du coursier entrant. Aucun crédit ne sera versé sur votre compte pour cette course.</p></div>}
     {!payload && <button type="button" className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void confirmOutgoingHandover()}>{busy ? "Confirmation…" : "Confirmer la remise physique"}</button>}
-    {payload && <div className="ac-card ac-mt-8" style={{ background: "#fff", padding: 16, textAlign: "center" }}><QRCodeSVG value={JSON.stringify({ transferId: payload.transfer_id, token: payload.token })} size={220} includeMargin aria-label="QR de remise du colis" /><p className="ac-text-sm ac-mt-8">QR à usage unique · livraison #{payload.delivery_id.slice(0, 8).toUpperCase()}</p></div>}
+    {payload && <div className="ac-card ac-mt-8" style={{ background: "#fff", padding: 16, textAlign: "center" }}><QRCodeSVG value={JSON.stringify({ transferId: payload.transfer_id, token: payload.token })} size={220} includeMargin level="M" imageSettings={{ src: allianceColisLogo, width: 28, height: 28, excavate: true }} aria-label="QR de remise du colis avec logo Alliance Colis" /><p className="ac-text-sm ac-mt-8">QR à usage unique · livraison #{payload.delivery_id.slice(0, 8).toUpperCase()}</p></div>}
   </div>;
 
   return <div className="ac-card ac-card--pad ac-mt-8" style={{ borderColor: "rgba(30,158,99,0.35)" }}>
