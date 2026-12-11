@@ -1,5 +1,25 @@
 import { supabase } from "../lib/supabase";
-import type { ClaimFinancialCase, Review, ReviewType, SupportMessage, SupportTicket, SupportTicketCategory, SupportTicketPriority, SupportTicketStatus } from "../types";
+import type { ClaimEligibleOrder, ClaimFinancialCase, Review, ReviewType, SupportMessage, SupportTicket, SupportTicketCategory, SupportTicketPriority, SupportTicketStatus } from "../types";
+
+const CLAIM_ERROR_MESSAGES: Record<string, string> = {
+  authentication_required: "Votre session a expiré. Reconnectez-vous avant de créer une réclamation.",
+  physical_order_and_delivery_required: "Sélectionnez une commande Marketplace physique livrée.",
+  order_not_accessible: "Cette commande n’est pas accessible depuis votre compte.",
+  physical_marketplace_purchase_required: "Une réclamation est réservée aux achats physiques du Marketplace.",
+  delivered_marketplace_order_required: "La commande doit être effectivement livrée et confirmée.",
+  claim_window_expired: "Le délai de réclamation de 24 heures après réception est dépassé.",
+};
+
+function supportErrorMessage(message: string): string {
+  const code = Object.keys(CLAIM_ERROR_MESSAGES).find((key) => message.toLowerCase().includes(key));
+  return code ? CLAIM_ERROR_MESSAGES[code] : message;
+}
+
+export async function listMyClaimEligibleOrders(): Promise<ClaimEligibleOrder[]> {
+  const { data, error } = await supabase.rpc("list_my_claim_eligible_orders");
+  if (error) throw new Error(supportErrorMessage(error.message));
+  return (data ?? []) as ClaimEligibleOrder[];
+}
 
 export async function listAdminClaimFinancialCases(status?: ClaimFinancialCase["status"]): Promise<ClaimFinancialCase[]> {
   const { data, error } = await supabase.rpc("admin_list_claim_financial_cases", { p_status: status ?? null });
@@ -30,16 +50,16 @@ export async function listSupportMessages(ticketId: string): Promise<SupportMess
   return (data ?? []) as SupportMessage[];
 }
 
-export async function createSupportTicket(input: { category: SupportTicketCategory; priority: SupportTicketPriority; subject: string; description: string; orderId?: string; deliveryId?: string }): Promise<string> {
+export async function createSupportTicket(input: { category: SupportTicketCategory; priority: SupportTicketPriority; subject: string; description: string; orderId: string; deliveryId: string }): Promise<string> {
   const { data, error } = await supabase.rpc("create_support_ticket", {
     p_category: input.category,
     p_priority: input.priority,
     p_subject: input.subject,
     p_description: input.description,
-    p_order_id: input.orderId ?? null,
-    p_delivery_id: input.deliveryId ?? null,
+    p_order_id: input.orderId,
+    p_delivery_id: input.deliveryId,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(supportErrorMessage(error.message));
   return data as string;
 }
 

@@ -523,6 +523,13 @@ export type DeliveryIncident = {
 
 export type SupportTicketCategory = "order_problem" | "delivery_problem" | "payment_problem" | "product_problem" | "refund_request" | "account_problem" | "other";
 export type SupportTicketPriority = "low" | "normal" | "high" | "urgent";
+export type ClaimEligibleOrder = {
+  order_id: string;
+  delivery_id: string;
+  public_reference?: string | null;
+  confirmed_at: string;
+  expires_at: string;
+};
 export type SupportTicketStatus = "open" | "processing" | "resolved" | "closed";
 export type SupportTicket = {
   id: string;
