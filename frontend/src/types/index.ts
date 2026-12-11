@@ -231,6 +231,7 @@ export type Order = {
   updated_at: string;
   order_items?: OrderItem[];
   order_item_fulfillment?: OrderItemFulfillment[];
+  shop_preparations?: ShopPreparation[];
   deliveries?: Delivery[];
 };
 
@@ -328,6 +329,7 @@ export type Delivery = {
   alliance_amount?: number | null;
   route_distance_km?: number | null;
   route_duration_seconds?: number | null;
+  route_geometry?: GeoJSON.Geometry | null;
   route_provider?: string | null;
   route_calculated_at?: string | null;
   route_status?: "not_calculated" | "calculated" | "unavailable" | "stale" | null;
@@ -424,7 +426,7 @@ export type DeliveryTransferReason =
 
 export type DeliveryTransferStatus =
   | "pending_review" | "refused" | "approved_searching" | "awaiting_acceptance"
-  | "designated_waiting_handoff" | "confirmed" | "cancelled" | "completed";
+  | "designated_waiting_handoff" | "confirmed" | "cancelled" | "expired" | "completed";
 
 export type DeliveryTransfer = {
   id: string;
@@ -439,8 +441,31 @@ export type DeliveryTransfer = {
   created_at: string;
   decided_at?: string | null;
   confirmed_at?: string | null;
+  completed_at?: string | null;
+  acceptance_expires_at?: string | null;
   current_courier_name?: string | null;
+  current_courier_phone?: string | null;
   replacement_courier_name?: string | null;
+  delivery_mode?: string | null;
+  delivery_status?: string | null;
+  pickup_address?: string | null;
+  delivery_address?: string | null;
+  pickup_latitude?: number | null;
+  pickup_longitude?: number | null;
+  delivery_latitude?: number | null;
+  delivery_longitude?: number | null;
+  route_distance_km?: number | null;
+  route_duration_seconds?: number | null;
+  delivery_fee?: number | null;
+  courier_amount?: number | null;
+  pickup_contact_phone?: string | null;
+  recipient_phone?: string | null;
+  instructions?: string | null;
+  requested_latitude?: number | null;
+  requested_longitude?: number | null;
+  handoff_location?: string | null;
+  distance_to_outgoing_km?: number | null;
+  distance_to_client_km?: number | null;
 };
 
 export type DeliveryTransferQr = {
@@ -464,7 +489,7 @@ export type CourierPresence = {
 export type DispatchOffer = {
   id: string;
   delivery_id: string;
-  offer_source: "automatic" | "manual";
+  offer_source: "automatic" | "manual" | "transfer";
   distance_km?: number | null;
   offered_at: string;
   expires_at: string;
@@ -479,6 +504,11 @@ export type DispatchOffer = {
   customer_instructions?: string | null;
   customer_rating?: number | null;
   customer_rating_count: number;
+  transfer_id?: string | null;
+  transfer_reason_code?: DeliveryTransferReason | null;
+  transfer_description?: string | null;
+  transfer_remaining_distance_km?: number | null;
+  transfer_remaining_duration_seconds?: number | null;
 };
 
 export type LogisticsQueueItem = {

@@ -326,15 +326,19 @@ export type CancelOrderResult = {
  */
 export async function checkoutCart(
   deliveryAddress: string,
-  customerPhone?: string,
+  payerPhone?: string,
   notes?: string,
   deliveryLatitude?: number,
   deliveryLongitude?: number,
   deliveryAccuracyM?: number,
   deliveryLocationSource: "gps" | "manual_confirmation" | "geocoded_address" = "gps",
   deliveryQuoteId?: string,
+  pickupContactPhone?: string,
+  recipientPhone?: string,
 ): Promise<CheckoutResult> {
   if (!deliveryAddress.trim()) return { success: false, error: "Adresse de livraison requise." };
+  if (!pickupContactPhone?.trim()) return { success: false, error: "Le numéro du lieu de collecte est obligatoire." };
+  if (!recipientPhone?.trim()) return { success: false, error: "Le numéro du lieu de livraison est obligatoire." };
   if (!Number.isFinite(deliveryLatitude) || !Number.isFinite(deliveryLongitude)) {
     return { success: false, error: "Confirmez le point GPS de livraison avant de continuer." };
   }
@@ -346,17 +350,21 @@ export async function checkoutCart(
 
   const { data, error } = await supabase.rpc("checkout_cart_with_quote", {
     p_delivery_address: deliveryAddress.trim(),
-    p_customer_phone: customerPhone?.trim() || null,
+    p_customer_phone: payerPhone?.trim() || null,
     p_notes: notes?.trim() || null,
     p_delivery_latitude: deliveryLatitude,
     p_delivery_longitude: deliveryLongitude,
     p_delivery_accuracy_m: Number.isFinite(deliveryAccuracyM) ? deliveryAccuracyM : null,
     p_delivery_location_source: deliveryLocationSource,
     p_delivery_quote_id: deliveryQuoteId,
+    p_pickup_contact_phone: pickupContactPhone.trim(),
+    p_recipient_phone: recipientPhone.trim(),
   });
 
   if (error) {
     console.error("checkoutCart:", error.message);
+    if (error.message.includes("pickup_contact_phone_required_or_invalid")) return { success: false, error: "Le numéro du lieu de collecte est obligatoire et doit être un numéro ivoirien valide." };
+    if (error.message.includes("recipient_phone_required_or_invalid")) return { success: false, error: "Le numéro du lieu de livraison est obligatoire et doit être un numéro ivoirien valide." };
     return { success: false, error: error.message };
   }
 
@@ -582,7 +590,7 @@ export async function validateOrderForDelivery(orderId: string): Promise<{ succe
 export async function listAllOrders(): Promise<Order[]> {
   const { data, error } = await supabase
     .from("orders")
-    .select("*, order_items(*), order_item_fulfillment(*), deliveries(*)")
+    .select("*, order_items(*), order_item_fulfillment(*), shop_preparations(*), deliveries(*)")
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) {

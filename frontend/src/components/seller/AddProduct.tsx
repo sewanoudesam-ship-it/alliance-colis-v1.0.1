@@ -29,8 +29,20 @@ export default function AddProduct({ shopId, userId, onCreated, onCancel }: Prop
     setError(null);
     const priceNum = Number(price);
     const stockNum = Number(stock);
-    if (!name.trim() || !priceNum || priceNum <= 0) {
-      setError("Nom et prix valides requis.");
+    if (name.trim().length < 2 || name.trim().length > 200) {
+      setError("Le nom du produit doit contenir entre 2 et 200 caractères.");
+      return;
+    }
+    if (description.length > 10000) {
+      setError("La description ne peut pas dépasser 10 000 caractères.");
+      return;
+    }
+    if (!Number.isSafeInteger(priceNum) || priceNum <= 0) {
+      setError("Le prix doit être un montant entier positif en FCFA.");
+      return;
+    }
+    if (!stock.trim() || !Number.isSafeInteger(stockNum) || stockNum < 0) {
+      setError("Le stock doit être un nombre entier positif ou nul.");
       return;
     }
     if (!categoryId) {
@@ -38,30 +50,35 @@ export default function AddProduct({ shopId, userId, onCreated, onCancel }: Prop
       return;
     }
     setSubmitting(true);
-    const result = await createProduct({
-      shop_id: shopId,
-      name,
-      description,
-      price: priceNum,
-      stock_quantity: stockNum || 0,
-      category_id: categoryId,
-      image_url: photoUrl || undefined,
-    });
-    setSubmitting(false);
-    if (!result.success) {
-      setError(result.error ?? "Erreur lors de l'ajout du produit.");
-      return;
+    try {
+      const result = await createProduct({
+        shop_id: shopId,
+        name: name.trim(),
+        description: description.trim(),
+        price: priceNum,
+        stock_quantity: stockNum,
+        category_id: categoryId,
+        image_url: photoUrl || undefined,
+      });
+      if (!result.success) {
+        setError(result.error ?? "Erreur lors de l'ajout du produit.");
+        return;
+      }
+      onCreated();
+    } catch {
+      setError("Le brouillon n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.");
+    } finally {
+      setSubmitting(false);
     }
-    onCreated();
   }
 
   return (
     <div className="ac-card ac-card--pad">
       <h3 className="ac-mb-8">Ajouter un produit</h3>
-      {error && <div className="ac-alert ac-alert--danger">{error}</div>}
+      {error && <div className="ac-alert ac-alert--danger" role="alert">{error}</div>}
       <div className="ac-field">
         <label className="ac-label" htmlFor="add-product-name">Nom du produit</label>
-        <input id="add-product-name" className="ac-input" value={name} onChange={(e) => setName(e.target.value)} />
+        <input id="add-product-name" className="ac-input" value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={200} required />
       </div>
       <div className="ac-field">
         <label className="ac-label" htmlFor="add-product-category">Catégorie</label>
@@ -72,16 +89,16 @@ export default function AddProduct({ shopId, userId, onCreated, onCancel }: Prop
       </div>
       <div className="ac-field">
         <label className="ac-label" htmlFor="add-product-description">Description</label>
-        <textarea id="add-product-description" className="ac-input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <textarea id="add-product-description" className="ac-input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={10000} />
       </div>
       <div className="ac-input-group ac-field">
         <div style={{ flex: 1 }}>
           <label className="ac-label" htmlFor="add-product-price">Prix (FCFA)</label>
-          <input id="add-product-price" className="ac-input" type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} />
+          <input id="add-product-price" className="ac-input" type="number" min="1" step="1" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} required />
         </div>
         <div style={{ flex: 1 }}>
           <label className="ac-label" htmlFor="add-product-stock">Stock</label>
-          <input id="add-product-stock" className="ac-input" type="number" min="0" value={stock} onChange={(e) => setStock(e.target.value)} />
+          <input id="add-product-stock" className="ac-input" type="number" min="0" step="1" inputMode="numeric" value={stock} onChange={(e) => setStock(e.target.value)} required />
         </div>
       </div>
       <FileUploader bucket="products" userId={userId} label="Photo du produit" currentUrl={photoUrl || undefined} onUploaded={setPhotoUrl} />

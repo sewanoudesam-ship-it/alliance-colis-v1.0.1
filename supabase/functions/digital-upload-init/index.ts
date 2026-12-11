@@ -28,23 +28,41 @@ function safeFileName(value: string): string {
   return normalized.replace(/^-+|-+$/g, "").slice(0, 160) || "digital-file";
 }
 
-function allowedMime(value: string): boolean {
-  return new Set([
-    "application/pdf",
-    "application/epub+zip",
-    "application/zip",
+const MIME_BY_KIND: Record<string, string[]> = {
+  pdf: ["application/pdf"],
+  epub: ["application/epub+zip"],
+  zip: ["application/zip"],
+  document: [
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-    "audio/mpeg",
-    "audio/wav",
-    "audio/x-wav",
-    "video/mp4",
-    "text/plain",
-  ]).has(value);
+  ],
+  image: ["image/jpeg", "image/png", "image/webp"],
+  audio: ["audio/mpeg", "audio/wav", "audio/x-wav"],
+  video: ["video/mp4"],
+  text: ["text/plain"],
+  archive: ["application/zip"],
+  other: [],
+};
+const ALL_DIGITAL_MIMES = new Set([
+  "application/pdf",
+  "application/epub+zip",
+  "application/zip",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "video/mp4",
+  "text/plain",
+]);
+function allowedMimeForKind(kind: string, value: string): boolean {
+  if (!ALL_DIGITAL_MIMES.has(value)) return false;
+  return kind === "other" || MIME_BY_KIND[kind]?.includes(value) === true;
 }
 
 Deno.serve(async (request) => {
@@ -93,7 +111,7 @@ Deno.serve(async (request) => {
   if (!fileName || fileName.length > 255) {
     return reply({ error: "invalid_file_name" }, 422);
   }
-  if (!allowedMime(mimeType)) {
+  if (!ALL_DIGITAL_MIMES.has(mimeType)) {
     return reply({ error: "unsupported_file_type" }, 415);
   }
   if (
@@ -107,7 +125,7 @@ Deno.serve(async (request) => {
 
   const { data: product, error: productError } = await service
     .from("digital_products")
-    .select("id,owner_id,file_kind,status")
+    .select("id,shop_id,owner_id,file_kind,status")
     .eq("id", productId)
     .maybeSingle();
   if (productError) return reply({ error: "product_read_failed" }, 500);
@@ -115,11 +133,30 @@ Deno.serve(async (request) => {
   if (product.owner_id !== auth.user.id) {
     return reply({ error: "forbidden" }, 403);
   }
-  if (!(["draft", "pending_review"] as string[]).includes(product.status)) {
+  const [
+    { data: profile, error: profileError },
+    { data: shop, error: shopError },
+  ] = await Promise.all([
+    service.from("profiles").select("is_active,roles").eq("id", auth.user.id)
+      .maybeSingle(),
+    service.from("shops").select("id,owner_id,status").eq("id", product.shop_id)
+      .maybeSingle(),
+  ]);
+  if (profileError || shopError) {
+    return reply({ error: "seller_authorization_check_failed" }, 500);
+  }
+  if (
+    profile?.is_active !== true || !profile.roles?.includes("seller") ||
+    shop?.owner_id !== auth.user.id ||
+    !["pending", "approved"].includes(shop.status)
+  ) {
+    return reply({ error: "seller_not_authorized" }, 403);
+  }
+  if (!(["draft", "rejected"] as string[]).includes(product.status)) {
     return reply({ error: "product_not_uploadable" }, 409);
   }
-  if (product.file_kind === "pdf" && mimeType !== "application/pdf") {
-    return reply({ error: "pdf_product_requires_pdf_file" }, 422);
+  if (!allowedMimeForKind(product.file_kind, mimeType)) {
+    return reply({ error: "file_type_does_not_match_product_kind" }, 422);
   }
 
   const uploadId = crypto.randomUUID();

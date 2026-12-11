@@ -6,6 +6,8 @@ import {
   acceptAssignedDelivery,
   getCourierDeliveryConfirmationQr,
   listCourierDeliveryTransfers,
+  acceptDeliveryTransfer,
+  declineDeliveryTransfer,
   requestDeliveryTransfer,
   respondToDispatchOffer,
   reportSuspiciousDispatchOffer,
@@ -30,6 +32,13 @@ import { stopNativeAlert } from "../../services/mobileUpdatePushService";
 
 type Props = { userId: string };
 type Tab = "active" | "history" | "wallet";
+const COURIER_DATA_TIMEOUT_MS = 12000;
+function withCourierDataTimeout<T>(promise: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("courier_data_timeout")), COURIER_DATA_TIMEOUT_MS);
+    promise.then(resolve, reject).finally(() => window.clearTimeout(timer));
+  });
+}
 const COURIER_TABS = new Set<Tab>(["active", "history", "wallet"]);
 function courierOnlineStorageKey(userId: string) { return `alliance:courier-online:${userId}`; }
 function courierAvailabilityStorageKey(userId: string) { return `alliance:courier-available:${userId}`; }
@@ -87,6 +96,21 @@ const NEXT_LABEL: Record<string, string> = {
   picked_up: "Marquer en cours de livraison",
 };
 
+function transferRequestErrorMessage(code?: string) {
+  switch (code) {
+    case "transfer_already_open": return "Une demande de transfert est déjà ouverte pour cette course. Actualisez vos missions pour la consulter.";
+    case "delivery_not_accessible": return "Cette course n’est plus rattachée à votre compte. Actualisez vos missions ou contactez l’assistance.";
+    case "delivery_not_transferable": return "Cette course ne peut plus être transférée dans son état actuel. Actualisez vos missions.";
+    case "invalid_transfer_reason": return "Le motif sélectionné n’est plus reconnu. Choisissez un autre motif puis réessayez.";
+    case "transfer_description_required": return "Ajoutez une description pour le motif « Autre ».";
+    case "authentication_required": return "Votre session a expiré. Reconnectez-vous puis réessayez.";
+    case "transfer_service_unavailable": return "Le service de transfert est temporairement indisponible. Actualisez l’application et réessayez.";
+    case "transfer_source_location_unavailable": return "La position GPS du coursier n’est pas encore disponible côté serveur. Restez en ligne, attendez la synchronisation puis réessayez ; aucune demande n’a été créée.";
+    case "network_error": return "La connexion a interrompu l’envoi. Vérifiez votre réseau avant de réessayer.";
+    default: return "L’envoi a échoué sans créer de transfert. Réessayez une fois ; si l’erreur persiste, contactez l’assistance.";
+  }
+}
+
 /**
  * Le coursier ne choisit plus ses missions : l'administrateur les lui
  * assigne directement. Les propositions de dispatch restent accessibles
@@ -106,6 +130,7 @@ export default function CourierDashboard({ userId }: Props) {
   const [secondsRemaining, setSecondsRemaining] = useState(0);
   const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState(() => readCourierOnlineIntent(userId) || gpsBootstrapOnEntry);
   const [presenceConfirmed, setPresenceConfirmed] = useState(false);
   const [isAvailable, setIsAvailable] = useState(() => readCourierAvailabilityIntent(userId) ?? (readCourierOnlineIntent(userId) || gpsBootstrapOnEntry));
@@ -192,15 +217,40 @@ export default function CourierDashboard({ userId }: Props) {
 
   async function refresh() {
     setLoading(true);
-    setOffers(await listCourierDispatchOffers());
-    if (tab === "active") {
-      const [missions, transferRows] = await Promise.all([listCourierMissions(userId), listCourierDeliveryTransfers()]);
-      setActive(missions);
-      setTransfers(transferRows);
+    setRefreshError(null);
+    try {
+      if (tab === "active") {
+        // Les missions sont le contenu principal : une panne des offres ou des
+        // transferts ne doit jamais masquer leur affichage.
+        void withCourierDataTimeout(listCourierDispatchOffers())
+          .then(setOffers)
+          .catch((cause) => console.warn("Courier dispatch offers unavailable", cause));
+        void withCourierDataTimeout(listCourierDeliveryTransfers())
+          .then(setTransfers)
+          .catch((cause) => console.warn("Courier transfer details unavailable", cause));
+        const missions = await withCourierDataTimeout(listCourierMissions(userId));
+        setActive(missions);
+        setRefreshError(null);
+      } else if (tab === "history") {
+        void withCourierDataTimeout(listCourierDispatchOffers())
+          .then(setOffers)
+          .catch((cause) => console.warn("Courier dispatch offers unavailable", cause));
+        const nextHistory = await withCourierDataTimeout(listCourierHistory(userId));
+        setHistory(nextHistory);
+      } else {
+        void withCourierDataTimeout(listCourierDispatchOffers())
+          .then(setOffers)
+          .catch((cause) => console.warn("Courier dispatch offers unavailable", cause));
+        await withCourierDataTimeout(refreshWallet());
+      }
+    } catch (cause) {
+      console.error("CourierDashboard refresh failed", cause);
+      setRefreshError(cause instanceof Error && cause.message === "courier_data_timeout"
+        ? "Le chargement prend plus de temps que prévu. Les missions seront actualisées automatiquement dès que le service répondra."
+        : "La connexion au service est momentanément interrompue. Les missions seront actualisées automatiquement.");
+    } finally {
+      setLoading(false);
     }
-    if (tab === "history") setHistory(await listCourierHistory(userId));
-    if (tab === "wallet") await refreshWallet();
-    setLoading(false);
   }
 
   async function submitTransferRequest() {
@@ -210,16 +260,40 @@ export default function CourierDashboard({ userId }: Props) {
       return;
     }
     setTransferBusy(true);
-    const result = await requestDeliveryTransfer({ deliveryId: transferFormDeliveryId, reasonCode: transferReason, description: transferDescription });
-    setTransferBusy(false);
-    if (!result.success) {
-      setMissionMessage("La demande de transfert n’a pas pu être envoyée.");
+    setMissionMessage(null);
+    try {
+      const result = await requestDeliveryTransfer({ deliveryId: transferFormDeliveryId, reasonCode: transferReason, description: transferDescription });
+      if (!result.success) {
+        setMissionMessage(transferRequestErrorMessage(result.error));
+        return;
+      }
+      setTransferFormDeliveryId(null);
+      setTransferDescription("");
+      setMissionMessage("Demande enregistrée. Le coursier disponible le plus proche est recherché automatiquement ; chaque offre expire après 180 secondes sans réponse.");
+      void refresh();
+    } finally {
+      setTransferBusy(false);
+    }
+  }
+
+  async function decideIncomingTransfer(transfer: DeliveryTransfer, accepted: boolean) {
+    if (transferBusy) return;
+    const reason = accepted ? "" : (window.prompt("Indiquez le motif obligatoire du refus") ?? "").trim();
+    if (!accepted && !reason) {
+      setMissionMessage("Le motif du refus est obligatoire.");
       return;
     }
-    setTransferFormDeliveryId(null);
-    setTransferDescription("");
-    setMissionMessage("Demande envoyée à l’administration. Votre responsabilité reste inchangée jusqu’à décision.");
-    void refresh();
+    setTransferBusy(true);
+    const result = accepted
+      ? await acceptDeliveryTransfer(transfer.id)
+      : await declineDeliveryTransfer(transfer.id, reason);
+    setTransferBusy(false);
+    if (!result.success) {
+      setMissionMessage(accepted ? "L’acceptation n’a pas été enregistrée." : "Le refus n’a pas été enregistré.");
+      return;
+    }
+    setMissionMessage(accepted ? "Transfert accepté. Les étapes suivantes sont maintenant disponibles." : "Offre refusée. Le système recherche automatiquement le coursier disponible suivant.");
+    await refresh();
   }
 
   useEffect(() => {
@@ -230,11 +304,37 @@ export default function CourierDashboard({ userId }: Props) {
 
   useEffect(() => {
     let disposed = false;
+    let refreshInFlight = false;
     async function refreshDispatchState() {
-      const nextOffers = await listCourierDispatchOffers();
-      if (disposed) return;
-      setOffers(nextOffers);
-      if (tab === "active") setActive(await listCourierMissions(userId));
+      if (refreshInFlight || document.visibilityState !== "visible") return;
+      refreshInFlight = true;
+      try {
+        if (tab === "active") {
+          const [missionsResult, offersResult, transfersResult] = await Promise.allSettled([
+            withCourierDataTimeout(listCourierMissions(userId)),
+            withCourierDataTimeout(listCourierDispatchOffers()),
+            withCourierDataTimeout(listCourierDeliveryTransfers()),
+          ]);
+          if (disposed) return;
+          if (missionsResult.status === "fulfilled") {
+            setActive(missionsResult.value);
+            setRefreshError(null);
+          } else {
+            console.warn("Courier missions refresh failed", missionsResult.reason);
+          }
+          if (offersResult.status === "fulfilled") setOffers(offersResult.value);
+          else console.warn("Courier dispatch offers refresh failed", offersResult.reason);
+          if (transfersResult.status === "fulfilled") setTransfers(transfersResult.value);
+          else console.warn("Courier transfer refresh failed", transfersResult.reason);
+        } else {
+          const nextOffers = await withCourierDataTimeout(listCourierDispatchOffers());
+          if (!disposed) setOffers(nextOffers);
+        }
+      } catch (cause) {
+        console.warn("Courier dispatch refresh failed", cause);
+      } finally {
+        refreshInFlight = false;
+      }
     }
     const interval = window.setInterval(() => { void refreshDispatchState(); }, 10000);
     const channel = supabase
@@ -406,9 +506,14 @@ export default function CourierDashboard({ userId }: Props) {
     if (!offer || busyOfferId) return;
     setBusyOfferId(offer.id);
     setMissionMessage(null);
-    const result = kind === "suspect"
-      ? await reportSuspiciousDispatchOffer(offer.id, reason)
-      : await respondToDispatchOffer(offer.id, kind === "accept", reason);
+    const transferId = offer.transfer_id ?? (offer.offer_source === "transfer" ? offer.id : null);
+    const result = transferId
+      ? kind === "accept"
+        ? await acceptDeliveryTransfer(transferId)
+        : await declineDeliveryTransfer(transferId, reason?.trim() || (kind === "suspect" ? "Colis signalé comme suspect" : "Refus sans motif précisé"))
+      : kind === "suspect"
+        ? await reportSuspiciousDispatchOffer(offer.id, reason)
+        : await respondToDispatchOffer(offer.id, kind === "accept", reason);
     setBusyOfferId(null);
     if (!result.success) {
       setMissionMessage(result.error?.includes("courier_already_has_active_delivery")
@@ -422,10 +527,10 @@ export default function CourierDashboard({ userId }: Props) {
     setOffers((current) => current.filter((candidate) => candidate.id !== offer.id));
     setSelectedOfferId(null);
     setMissionMessage(kind === "accept"
-      ? "Mission acceptée. Les détails sont disponibles dans Mes missions."
+      ? transferId ? "Transfert accepté. Consultez Mes missions ; si le colis est déjà récupéré, confirmez la remise par QR." : "Mission acceptée. Les détails sont disponibles dans Mes missions."
       : kind === "suspect"
         ? "Refus enregistré et incident colis suspect transmis à l’administration."
-        : "Refus enregistré. La commande du client reste active et peut être reproposée.");
+        : transferId ? "Offre de transfert refusée ; le système la propose automatiquement au coursier disponible suivant." : "Refus enregistré. La commande du client reste active et peut être reproposée.");
     await refresh();
   }
 
@@ -540,13 +645,32 @@ export default function CourierDashboard({ userId }: Props) {
       </div>
 
       {loading && <div className="ac-skeleton" style={{ height: 160 }} />}
+      {!loading && refreshError && (
+        <p className="ac-text-sm ac-mt-8" role="status">{refreshError}</p>
+      )}
 
       {!loading && tab === "active" && (
         <div className="ac-list">
-          {transfers.filter((transfer) => transfer.replacement_courier_id === userId && transfer.status === "designated_waiting_handoff").map((transfer) => (
-            <DeliveryTransferQr key={transfer.id} transferId={transfer.id} mode="incoming" onChanged={refresh} />
+          {transfers.filter((transfer) => transfer.replacement_courier_id === userId && ["awaiting_acceptance", "designated_waiting_handoff"].includes(transfer.status)).map((transfer) => (
+            <div key={transfer.id} className="ac-card ac-card--pad ac-mb-8" style={{ borderColor: "rgba(30,158,99,0.35)" }}>
+              <strong>Transfert de course à votre nom</strong>
+              <p className="ac-text-sm ac-mt-8">Statut : {transfer.status === "awaiting_acceptance" ? "acceptation requise" : "remise QR requise"} · Course {transfer.delivery_mode ?? "externe"}</p>
+              <div className="ac-card ac-card--soft ac-mt-8" style={{ padding: 12 }}>
+                <p className="ac-text-sm"><strong>Collecte :</strong> {transfer.pickup_address ?? "Non renseignée"}</p>
+                <p className="ac-text-sm ac-mt-8"><strong>Livraison :</strong> {transfer.delivery_address ?? "Non renseignée"}</p>
+                <p className="ac-text-sm ac-mt-8"><strong>Vers le sortant :</strong> {transfer.distance_to_outgoing_km != null ? `${transfer.distance_to_outgoing_km} km` : "GPS indisponible"} · <strong>Vers le client :</strong> {transfer.distance_to_client_km != null ? `${transfer.distance_to_client_km} km` : (transfer.route_distance_km != null ? `${transfer.route_distance_km} km` : "Non calculée")} · <strong>Frais :</strong> {formatFCFA(Number(transfer.delivery_fee ?? 0))}</p>
+                {transfer.instructions && <p className="ac-text-sm ac-mt-8"><strong>Consignes :</strong> {transfer.instructions}</p>}
+              </div>
+              <div className="ac-card ac-card--soft ac-mt-8" style={{ padding: 12 }}>
+                <strong>Coursier sortant</strong>
+                <p className="ac-text-sm ac-mt-8">{transfer.current_courier_name ?? "Identité non disponible"}{transfer.current_courier_phone ? ` · ${transfer.current_courier_phone}` : ""}</p>
+                {transfer.current_courier_phone && <a className="ac-btn ac-btn--outline ac-mt-8" href={`tel:${transfer.current_courier_phone}`}>☎ Appeler le coursier sortant</a>}
+              </div>
+              {transfer.status === "awaiting_acceptance" && !offers.some((offer) => offer.transfer_id === transfer.id) && <div className="ac-flex ac-gap-8 ac-flex-wrap ac-mt-8"><p className="ac-text-sm">L’offre apparaît normalement dans l’écran de nouvelle mission. Si elle est absente, vous pouvez répondre ici.</p><button type="button" className="ac-btn ac-btn--primary" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, true)}>Accepter le transfert</button><button type="button" className="ac-btn ac-btn--outline" disabled={transferBusy} onClick={() => void decideIncomingTransfer(transfer, false)}>Refuser</button></div>}
+              {transfer.status === "designated_waiting_handoff" && <DeliveryTransferQr transferId={transfer.id} mode="incoming" onChanged={refresh} />}
+            </div>
           ))}
-          {active.length === 0 && (
+          {active.length === 0 && !refreshError && (
             <div className="ac-empty">
               <img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.courierMarketing} alt="Illustration de l’espace coursier Alliance Colis" loading="lazy" decoding="async" />
               <div className="ac-empty__title">Aucune mission pour le moment</div>
@@ -596,7 +720,7 @@ export default function CourierDashboard({ userId }: Props) {
                   {transferFormDeliveryId === d.id ? (
                     <div className="ac-card ac-card--soft ac-mt-8" style={{ borderColor: "rgba(220,120,20,0.35)" }}>
                       <strong>Demander un transfert de course</strong>
-                      <p className="ac-text-sm ac-mt-8">La demande sera étudiée par l’administration. Votre coursier responsable ne changera pas automatiquement.</p>
+                      <p className="ac-text-sm ac-mt-8">Le système propose automatiquement la course au coursier disponible le plus proche. En cas de refus ou après 180 secondes sans réponse, l’offre passe au suivant. L’administration supervise et peut reprendre un cas bloqué.</p>
                       <select className="ac-select ac-mt-8" value={transferReason} onChange={(event) => setTransferReason(event.target.value as DeliveryTransferReason)}>
                         <option value="motorcycle_breakdown">Panne de moto</option><option value="car_breakdown">Panne de voiture</option><option value="accident">Accident</option><option value="health_issue">Problème de santé</option><option value="flat_tire">Pneu crevé</option><option value="mechanical_issue">Problème mécanique</option><option value="dead_battery">Batterie déchargée</option><option value="out_of_fuel">Manque de carburant</option><option value="urgent_unavailability">Indisponibilité urgente</option><option value="major_delay">Retard important</option><option value="courier_unreachable">Coursier injoignable</option><option value="inaccessible_area">Zone inaccessible</option><option value="security_issue">Problème de sécurité</option><option value="unsuitable_vehicle">Véhicule inadapté</option><option value="other">Autre motif</option>
                       </select>

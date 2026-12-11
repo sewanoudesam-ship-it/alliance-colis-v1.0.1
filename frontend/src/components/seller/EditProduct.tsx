@@ -34,8 +34,16 @@ export default function EditProduct({ product, userId, onSaved, onCancel }: Prop
     }
     setError(null);
     const priceNum = Number(price);
-    if (!name.trim() || !priceNum || priceNum <= 0) {
-      setError("Nom et prix valides requis.");
+    if (name.trim().length < 2 || name.trim().length > 200) {
+      setError("Le nom du produit doit contenir entre 2 et 200 caractères.");
+      return;
+    }
+    if (description.length > 10000) {
+      setError("La description ne peut pas dépasser 10 000 caractères.");
+      return;
+    }
+    if (!Number.isSafeInteger(priceNum) || priceNum <= 0) {
+      setError("Le prix doit être un montant entier positif en FCFA.");
       return;
     }
     if (!categoryId) {
@@ -43,14 +51,20 @@ export default function EditProduct({ product, userId, onSaved, onCancel }: Prop
       return;
     }
     setSubmitting(true);
-    const result = await updateProduct(product.id, {
-      name: name.trim(),
-      description: description.trim(),
-      price: priceNum,
-      category_id: categoryId,
-      image_url: photoUrl || undefined,
-    });
-    setSubmitting(false);
+    let result: Awaited<ReturnType<typeof updateProduct>>;
+    try {
+      result = await updateProduct(product.id, {
+        name: name.trim(),
+        description: description.trim(),
+        price: priceNum,
+        category_id: categoryId,
+        image_url: photoUrl || undefined,
+      });
+    } catch {
+      result = { success: false, error: "La modification n’a pas pu être confirmée. Réessayez." };
+    } finally {
+      setSubmitting(false);
+    }
     if (!result.success) {
       if (pendingPhotoPaths.length > 0) {
         await supabase.storage.from("products").remove(pendingPhotoPaths);
@@ -71,14 +85,18 @@ export default function EditProduct({ product, userId, onSaved, onCancel }: Prop
     onCancel();
   }
 
+  if (product.status === "pending") {
+    return <div className="ac-card ac-card--pad"><h3 className="ac-mb-8">Modification indisponible</h3><div className="ac-alert ac-alert--info">Ce produit est en cours de validation administrative. Attendez la décision avant de le modifier.</div><button type="button" className="ac-btn ac-btn--outline" onClick={onCancel}>Retour au catalogue</button></div>;
+  }
+
   return (
     <div className="ac-card ac-card--pad">
       <h3 className="ac-mb-8">Modifier le produit</h3>
       {product.status === "approved" && <div className="ac-alert ac-alert--info ac-mb-8">Après modification, le produit repassera en validation avant d’être à nouveau visible sur la marketplace.</div>}
-      {error && <div className="ac-alert ac-alert--danger">{error}</div>}
+      {error && <div className="ac-alert ac-alert--danger" role="alert">{error}</div>}
       <div className="ac-field">
         <label className="ac-label" htmlFor="edit-product-name">Nom du produit</label>
-        <input id="edit-product-name" className="ac-input" value={name} onChange={(e) => setName(e.target.value)} />
+        <input id="edit-product-name" className="ac-input" value={name} onChange={(e) => setName(e.target.value)} minLength={2} maxLength={200} required />
       </div>
       <div className="ac-field">
         <label className="ac-label" htmlFor="edit-product-category">Catégorie</label>
@@ -89,11 +107,11 @@ export default function EditProduct({ product, userId, onSaved, onCancel }: Prop
       </div>
       <div className="ac-field">
         <label className="ac-label" htmlFor="edit-product-description">Description</label>
-        <textarea id="edit-product-description" className="ac-input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+        <textarea id="edit-product-description" className="ac-input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={10000} />
       </div>
       <div className="ac-field">
         <label className="ac-label" htmlFor="edit-product-price">Prix (FCFA)</label>
-        <input id="edit-product-price" className="ac-input" type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} />
+        <input id="edit-product-price" className="ac-input" type="number" min="1" step="1" inputMode="numeric" value={price} onChange={(e) => setPrice(e.target.value)} required />
       </div>
       <FileUploader
         bucket="products"

@@ -1,3 +1,4 @@
+// deno-lint-ignore-file no-import-prefix no-explicit-any -- Supabase Edge runtime uses a pinned client URL and runtime schema.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import {
   feexPayPayoutPath,
@@ -349,6 +350,14 @@ Deno.serve(async (request) => {
     motif,
     callback_info: attempt.attempt_id,
   };
+
+  const { data: providerCallMarked, error: providerCallMarkError } =
+    await service.rpc("mark_feexpay_provider_call_started", {
+      p_attempt_id: attempt.attempt_id,
+    });
+  if (providerCallMarkError || providerCallMarked !== true) {
+    return json({ error: "payout_provider_call_guard_failed" }, 503);
+  }
 
   let providerResponse: Response;
   try {

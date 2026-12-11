@@ -225,7 +225,7 @@ export async function listDigitalProducts(shopId: string): Promise<DigitalProduc
     .order("created_at", { ascending: false });
   if (error) {
     console.error("listDigitalProducts:", error.message);
-    return [];
+    throw new Error(error.message);
   }
   return (data ?? []) as unknown as DigitalProduct[];
 }
@@ -253,6 +253,63 @@ export async function createDigitalProduct(payload: {
     return { error: error?.message ?? "Le brouillon numérique n’a pas pu être créé." };
   }
   return { product: data as DigitalProduct };
+}
+
+export type DigitalProductEditableFields = {
+  name: string;
+  description: string | null;
+  price: number;
+  promotional_price: number | null;
+  is_free: boolean;
+  download_limit: number;
+  post_purchase_instructions: string | null;
+  category_id: string | null;
+  cover_image_url?: string | null;
+};
+
+function digitalProductMutationError(message?: string): string {
+  const value = (message ?? "").toLowerCase();
+  if (value.includes("digital_product_status_conflict")) return "La fiche a changé entre-temps. Actualisez-la puis réessayez.";
+  if (value.includes("digital_product_review_in_progress")) return "La fiche est en cours d’examen. Attendez la décision administrative.";
+  if (value.includes("digital_product_not_editable")) return "Cette fiche n’est pas modifiable dans son état actuel.";
+  if (value.includes("digital_product_seller_not_authorized")) return "Vous n’êtes plus autorisé à modifier cette fiche ou cette boutique.";
+  if (value.includes("digital_product_category_inactive")) return "La catégorie n’est plus active. Choisissez une catégorie disponible ou retirez-la.";
+  if (value.includes("digital_product_invalid_price")) return "Le prix ou la promotion n’est pas valide.";
+  if (value.includes("digital_product_invalid_fields")) return "Vérifiez le titre, la description, les instructions et la limite de téléchargements.";
+  if (value.includes("digital_product_not_found")) return "Cette fiche n’existe plus ou a été supprimée.";
+  if (value.includes("digital_product_auth_required")) return "Votre session a expiré. Reconnectez-vous puis réessayez.";
+  return "La modification n’a pas été confirmée. Actualisez la fiche puis réessayez.";
+}
+
+export async function updateDigitalProduct(
+  productId: string,
+  expectedStatus: DigitalProductStatus,
+  fields: DigitalProductEditableFields,
+): Promise<{ product?: DigitalProduct; error?: string }> {
+  const { data, error } = await supabase.rpc("seller_update_digital_product", {
+    p_product_id: productId,
+    p_expected_status: expectedStatus,
+    p_name: fields.name,
+    p_description: fields.description,
+    p_price: fields.price,
+    p_promotional_price: fields.promotional_price,
+    p_is_free: fields.is_free,
+    p_download_limit: fields.download_limit,
+    p_post_purchase_instructions: fields.post_purchase_instructions,
+    p_category_id: fields.category_id,
+    p_cover_image_url: fields.cover_image_url ?? null,
+  });
+  if (error || !data) return { error: digitalProductMutationError(error?.message) };
+  return { product: data as DigitalProduct };
+}
+
+export async function retireDigitalProductFile(productId: string, fileId: string): Promise<string | null> {
+  const { data, error } = await supabase.rpc("seller_retire_digital_product_file", {
+    p_product_id: productId,
+    p_file_id: fileId,
+  });
+  if (error || data !== true) return digitalProductMutationError(error?.message ?? "digital_file_not_current");
+  return null;
 }
 
 export async function requestDigitalUpload(payload: {
@@ -305,31 +362,37 @@ export async function getDigitalPreviewUrl(productId: string): Promise<string | 
 }
 
 export async function updateDigitalCover(productId: string, coverImageUrl: string): Promise<string | null> {
-  const { error } = await supabase
-    .from("digital_products")
-    .update({ cover_image_url: coverImageUrl, updated_at: new Date().toISOString() })
-    .eq("id", productId)
-    .in("status", ["draft", "pending_review", "rejected"]);
-  if (error) {
-    console.error("updateDigitalCover:", error.message);
-    return error.message;
-  }
-  return null;
+  return updateExistingDigitalProduct(productId, { cover_image_url: coverImageUrl });
 }
 
 export async function updateDigitalDownloadLimit(productId: string, downloadLimit: number): Promise<string | null> {
   if (!Number.isInteger(downloadLimit) || downloadLimit < 1 || downloadLimit > 2_147_483_647) return "Saisissez un nombre entier positif de téléchargements.";
+  return updateExistingDigitalProduct(productId, { download_limit: downloadLimit });
+}
+
+async function updateExistingDigitalProduct(
+  productId: string,
+  patch: Partial<DigitalProductEditableFields>,
+): Promise<string | null> {
   const { data, error } = await supabase
     .from("digital_products")
-    .update({ download_limit: downloadLimit, updated_at: new Date().toISOString() })
+    .select("id,name,description,price,promotional_price,is_free,download_limit,post_purchase_instructions,category_id,cover_image_url,status")
     .eq("id", productId)
-    .select("id")
     .maybeSingle();
-  if (error || !data) {
-    console.error("updateDigitalDownloadLimit:", error?.message ?? "Produit non modifiable");
-    return error?.message ?? "Ce produit n’est plus modifiable.";
-  }
-  return null;
+  if (error || !data) return digitalProductMutationError(error?.message ?? "digital_product_not_found");
+  const current = data as Pick<DigitalProduct, "id" | "name" | "description" | "price" | "promotional_price" | "is_free" | "download_limit" | "post_purchase_instructions" | "category_id" | "cover_image_url" | "status">;
+  const result = await updateDigitalProduct(current.id, current.status, {
+    name: patch.name ?? current.name,
+    description: patch.description === undefined ? current.description ?? null : patch.description,
+    price: patch.price ?? current.price,
+    promotional_price: patch.promotional_price === undefined ? current.promotional_price ?? null : patch.promotional_price,
+    is_free: patch.is_free ?? current.is_free,
+    download_limit: patch.download_limit ?? current.download_limit,
+    post_purchase_instructions: patch.post_purchase_instructions === undefined ? current.post_purchase_instructions ?? null : patch.post_purchase_instructions,
+    category_id: patch.category_id === undefined ? current.category_id ?? null : patch.category_id,
+    cover_image_url: patch.cover_image_url === undefined ? current.cover_image_url ?? null : patch.cover_image_url,
+  });
+  return result.error ?? null;
 }
 
 export async function submitDigitalProductForReview(productId: string): Promise<{ ok: boolean; error?: string }> {

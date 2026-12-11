@@ -19,6 +19,51 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { "Content-Type": "application/json" },
 });
 
+const constantTimeEqual = (expected: Uint8Array, actual: Uint8Array): boolean => {
+  if (expected.length !== actual.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    difference |= expected[index] ^ actual[index];
+  }
+  return difference === 0;
+};
+
+const hexToBytes = (value: string): Uint8Array | null => {
+  if (!/^[0-9a-f]{64}$/i.test(value)) return null;
+  const bytes = new Uint8Array(32);
+  for (let index = 0; index < bytes.length; index += 1) {
+    bytes[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16);
+  }
+  return bytes;
+};
+
+async function verifyFeexPayHmac(request: Request, rawBody: string): Promise<boolean> {
+  const timestamp = request.headers.get("x-feexpay-timestamp")?.trim() ?? "";
+  const deliveryId = request.headers.get("x-feexpay-delivery-id")?.trim() ?? "";
+  const signatureHeader = request.headers.get("x-feexpay-signature")?.trim() ?? "";
+  const secret = Deno.env.get("FEEXPAY_PAYIN_WEBHOOK_SECRET")?.trim() ?? "";
+  if (!/^\d+$/.test(timestamp) || !deliveryId || !signatureHeader || !secret) return false;
+  const age = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));
+  if (!Number.isSafeInteger(age) || age > 300) return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = new Uint8Array(await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${timestamp}.${deliveryId}.${rawBody}`),
+  ));
+  return signatureHeader.split(",").some((part) => {
+    const [version, value] = part.trim().split("=", 2);
+    const candidate = value ? hexToBytes(value) : null;
+    return version === "v1" && candidate !== null && constantTimeEqual(digest, candidate);
+  });
+}
+
 type Payment = {
   id: string;
   order_id: string | null;
@@ -122,12 +167,26 @@ async function linkVerifiedProviderReference(
 
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const rawBody = await request.text();
+  if (!await verifyFeexPayHmac(request, rawBody)) return json({ error: "unauthorized" }, 401);
   let payload: Record<string, unknown>;
-  try { payload = await request.json(); } catch { return json({ error: "invalid_json" }, 400); }
+  try {
+    const parsed: unknown = JSON.parse(rawBody);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("invalid_payload");
+    payload = parsed as Record<string, unknown>;
+  } catch { return json({ error: "invalid_json" }, 400); }
+
+  const configuredEnvironment = Deno.env.get("FEEXPAY_ENVIRONMENT")?.trim().toLowerCase();
+  const eventEnvironment = typeof payload.env === "string" ? payload.env.trim().toLowerCase() : "";
+  if (!eventEnvironment) return json({ error: "environment_required" }, 400);
+  if (!configuredEnvironment || eventEnvironment !== configuredEnvironment) return json({ error: "environment_mismatch" }, 409);
 
   const reference = typeof payload.reference === "string" ? payload.reference.trim() : "";
   const amount = Number(payload.amount);
   const rawStatus = normalizeProviderStatus(payload.status);
+  if (!isProviderSuccess(rawStatus) && !isProviderFailure(rawStatus)) {
+    return json({ error: "unsupported_webhook_event" }, 422);
+  }
   const callbackInfo = typeof payload.callback_info === "string"
     ? payload.callback_info
     : typeof payload.order_id === "string" ? payload.order_id : null;
@@ -196,7 +255,7 @@ Deno.serve(async (request) => {
     return json({ outcome: "duplicate_ignored", payment_id: payment.id });
   }
 
-  const supported = eventType === "PENDING" || isProviderSuccess(eventType) || isProviderFailure(eventType) || isProviderCancellation(eventType);
+  const supported = isProviderSuccess(eventType) || isProviderFailure(eventType);
   if (!supported) return json({ error: "unsupported_webhook_status", payment_id: payment.id }, 422);
 
   // Les nouveaux événements restent vérifiés côté serveur auprès de FeexPay.

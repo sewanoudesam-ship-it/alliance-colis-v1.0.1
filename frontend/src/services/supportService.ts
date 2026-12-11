@@ -21,6 +21,13 @@ export async function listMyClaimEligibleOrders(): Promise<ClaimEligibleOrder[]>
   return (data ?? []) as ClaimEligibleOrder[];
 }
 
+function supportErrorMessage(message: string): string {
+  if (message.includes("claim_window_expired")) return "Cette réclamation est hors délai : elle doit être créée dans les 24 heures suivant la remise du colis.";
+  if (message.includes("claim_delivery_timestamp_unavailable")) return "La réclamation ne peut pas être ouverte tant que la remise du colis n’est pas enregistrée par le système.";
+  if (message.includes("order_not_accessible") || message.includes("delivery_not_accessible")) return "Cette commande ou cette course n’est pas accessible avec votre compte.";
+  return message;
+}
+
 export async function listAdminClaimFinancialCases(status?: ClaimFinancialCase["status"]): Promise<ClaimFinancialCase[]> {
   const { data, error } = await supabase.rpc("admin_list_claim_financial_cases", { p_status: status ?? null });
   if (error) throw new Error(error.message);

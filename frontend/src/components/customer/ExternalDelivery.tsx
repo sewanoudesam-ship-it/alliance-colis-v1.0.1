@@ -5,11 +5,12 @@ import { createDeliveryRequestDraft, quoteDeliveryRequest, setDeliveryRequestPay
 import { listDeliveryOriginShops } from "../../services/shopService";
 import { formatFCFA } from "../../utils/format";
 import type { Shop } from "../../types";
-import { createFeexPayDeliveryPayment, FEEXPAY_NETWORKS, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayDeliveryPayment, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import PaymentMethodPicker from "../shared/PaymentMethodPicker";
 import { navigateWithParams } from "../../lib/navigation";
 
 type Point = {
@@ -79,7 +80,7 @@ export default function ExternalDelivery() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("wave_ci");
   const [paymentStatus, setPaymentStatus] = useState<string | null>(null);
   const [paymentReference, setPaymentReference] = useState<string | null>(null);
   const [paymentUrl, setPaymentUrl] = useState<string | undefined>();
@@ -401,8 +402,13 @@ export default function ExternalDelivery() {
       setStep(pointError(pickup, "de collecte") ? "pickup" : "destination");
       return;
     }
-    if (mode === "L2" && !pickupContactPhone.trim()) {
+    if (!pickupContactPhone.trim()) {
       setError("Saisissez le numéro de la personne à appeler au point de collecte.");
+      setStep("details");
+      return;
+    }
+    if (!recipientPhone.trim()) {
+      setError("Saisissez le numéro de la personne à appeler au point de livraison.");
       setStep("details");
       return;
     }
@@ -425,7 +431,7 @@ export default function ExternalDelivery() {
           deliveryAddress: destination.address,
           deliveryLatitude: Number(destination.latitude),
           deliveryLongitude: Number(destination.longitude),
-          pickupContactPhone: mode === "L2" ? pickupContactPhone : undefined,
+          pickupContactPhone,
           recipientPhone,
           instructions,
           originShopId: mode === "L3" ? originShopId : undefined,
@@ -598,14 +604,14 @@ export default function ExternalDelivery() {
           <div><span>Livraison</span><strong>{destination.address}</strong></div>
         </div>
         <div className="ac-form-grid ac-mt-8">
-          {mode === "L2" && <label className="ac-field">
+          <label className="ac-field">
             <span className="ac-label">Téléphone au point de collecte</span>
             <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={pickupContactPhone} onChange={(event) => setPickupContactPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy} />
-            <small className="ac-help">Le coursier appellera cette personne pour vous identifier au point A.</small>
-          </label>}
+            <small className="ac-help">Le coursier appellera ce contact pour vous identifier au point de collecte.</small>
+          </label>
           <label className="ac-field">
             <span className="ac-label">Téléphone du destinataire</span>
-            <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" disabled={busy} />
+            <input className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={recipientPhone} onChange={(event) => setRecipientPhone(event.target.value)} placeholder="07 XX XX XX XX" required disabled={busy} />
             <small className="ac-help">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</small>
           </label>
           <label className="ac-field">
@@ -614,13 +620,7 @@ export default function ExternalDelivery() {
             <small className="ac-help">Numéro du compte qui paie la course, selon l’opérateur choisi.</small>
           </label>
         </div>
-        <label className="ac-field ac-mt-8">
-          <span className="ac-label">Moyen de paiement</span>
-          <select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>
-            {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
-          </select>
-          <small className="ac-help">Choisissez l’opérateur Mobile Money correspondant au numéro qui sera débité.</small>
-        </label>
+        <div className="ac-field ac-mt-8"><PaymentMethodPicker value={paymentNetwork} onChange={setPaymentNetwork} disabled={busy || Boolean(paymentStatus)} /></div>
         <label className="ac-field ac-mt-8">
           <span className="ac-label">Instructions (facultatif)</span>
           <textarea className="ac-input" rows={3} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder="Repère, étage, consigne…" disabled={busy} />
@@ -647,12 +647,7 @@ export default function ExternalDelivery() {
           <p className="ac-text-sm">Distance : {quote.distanceKm?.toFixed(2)} km · Durée estimée : {Math.ceil((quote.durationSeconds ?? 0) / 60)} min</p>
           <p className="ac-stat-card__value">{formatFCFA(quote.deliveryFee ?? 0)}</p>
           <p className="ac-text-sm">Référence : {requestId?.slice(0, 8).toUpperCase()}</p>
-          <label className="ac-field ac-mt-8">
-            <span className="ac-label">Opérateur Mobile Money</span>
-            <select className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={busy || Boolean(paymentStatus)}>
-              {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
-            </select>
-          </label>
+          <div className="ac-field ac-mt-8"><PaymentMethodPicker value={paymentNetwork} onChange={setPaymentNetwork} disabled={busy || Boolean(paymentStatus)} compact /></div>
           {!paymentStatus && <><PaymentProtectionNotice /><button className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => void pay()}>{busy ? "Préparation du paiement…" : `Payer la course — ${formatFCFA(quote.deliveryFee ?? 0)}`}</button></>}
           {paymentStatus && requestId && <PaymentStatusAnimation
             deliveryRequestId={requestId}

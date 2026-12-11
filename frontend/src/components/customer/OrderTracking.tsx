@@ -1,15 +1,17 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder, findCustomerOrderByReference } from "../../services/orderService";
-import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayPayment, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequest } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
+import { supabase } from "../../lib/supabase";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import PaymentMethodPicker from "../shared/PaymentMethodPicker";
 import OrderShareManager from "./OrderShareManager";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
@@ -33,7 +35,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orderId, setOrderId] = useState("");
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchingOrder, setSearchingOrder] = useState(false);
-  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("wave_ci");
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
@@ -114,6 +116,43 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     setDelivery(currentDelivery);
     return refreshed;
   }
+
+  useEffect(() => {
+    const currentDeliveryId = delivery?.id;
+    const currentOrderId = selected?.id;
+    const currentRequestId = selectedRequest?.id;
+    if (!currentDeliveryId || (!currentOrderId && !currentRequestId)) return undefined;
+
+    let stopped = false;
+    const refreshDelivery = async () => {
+      const nextDelivery = currentOrderId
+        ? await getDeliveryByOrder(currentOrderId)
+        : currentRequestId
+          ? await getDeliveryByRequest(currentRequestId)
+          : null;
+      if (!stopped && nextDelivery) setDelivery(nextDelivery);
+    };
+
+    const channel = supabase.channel(`customer-delivery-status-${currentDeliveryId}`)
+      .on("postgres_changes", {
+        event: "UPDATE",
+        schema: "public",
+        table: "deliveries",
+        filter: `id=eq.${currentDeliveryId}`,
+      }, (payload) => {
+        if (stopped) return;
+        setDelivery((current) => current ? { ...current, ...(payload.new as Delivery) } : current);
+        void refreshDelivery();
+      })
+      .subscribe();
+
+    const fallback = window.setInterval(() => void refreshDelivery(), 3_000);
+    return () => {
+      stopped = true;
+      window.clearInterval(fallback);
+      void supabase.removeChannel(channel);
+    };
+  }, [delivery?.id, selected?.id, selectedRequest?.id]);
 
   async function resumePayment() {
     if (actionBusyRef.current || !selected) return;
@@ -242,7 +281,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             <p className="ac-text-sm ac-mb-8">Votre commande est enregistrée. Les actions disponibles s’adaptent à son état.</p>
             {canShowPayment && (
               <>
-                <div className="ac-field ac-mb-8"><label className="ac-label" htmlFor="tracking-payment-network">Opérateur Mobile Money</label><select id="tracking-payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={actionBusy}>{FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}</select></div>
+                <div className="ac-field ac-mb-8"><PaymentMethodPicker id="tracking-payment-network" value={paymentNetwork} onChange={setPaymentNetwork} disabled={actionBusy} compact /></div>
                 <PaymentProtectionNotice />
                 <button className="ac-btn ac-btn--primary" disabled={actionBusy} onClick={() => void resumePayment()}>{actionBusy ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(selected.total_amount)}`}</button>
               </>
@@ -253,11 +292,11 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
         {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">{selectedPayment?.status === "reconciliation_pending" ? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement; le suivi reste bloqué jusqu’au rapprochement." : "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
 
-        <OrderShareManager orderId={selected.id} />
+        <OrderShareManager orderId={selected.id} isDeliveryCompleted={delivery?.status === "delivered"} />
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}
-        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelected} /><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
+        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelected} /><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} orderStatus={selected.status} /></Suspense></>}
       </div>
     );
   }

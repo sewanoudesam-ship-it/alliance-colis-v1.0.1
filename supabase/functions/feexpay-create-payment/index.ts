@@ -20,6 +20,16 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   },
 });
 
+const PUBLIC_APP_ORIGIN = "https://alliancecolis.com";
+
+function paymentReturnUrl(orderId: string, cancelled = false) {
+  const params = new URLSearchParams({
+    [cancelled ? "payment_cancelled" : "payment_return"]: "1",
+    order_id: orderId,
+  });
+  return `${PUBLIC_APP_ORIGIN}/?${params.toString()}`;
+}
+
 type Claim = {
   payment_id: string;
   payment_status: string;
@@ -222,7 +232,14 @@ Deno.serve(async (request) => {
     providerResponse = await fetch(`${baseUrl}/api/transactions/public/requesttopay/${network}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ shop: shopId, amount, phoneNumber, callback_info: orderId }),
+      body: JSON.stringify({
+        shop: shopId,
+        amount,
+        phoneNumber,
+        callback_info: orderId,
+        return_url: paymentReturnUrl(orderId),
+        cancel_url: paymentReturnUrl(orderId, true),
+      }),
       signal: AbortSignal.timeout(20000),
     });
   } catch {

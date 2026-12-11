@@ -9,6 +9,7 @@ import {
   normalizeProviderStatus,
   resolveProviderBaseUrl,
   toFeexPayCIPayoutPhone,
+  toFeexPayPayoutPhone,
   validateFeexPayApiKey,
 } from "./feexpay.ts";
 
@@ -199,6 +200,18 @@ Deno.test("normalise les numéros de bénéficiaire Moov CI au format FeexPay", 
     normalizeCIPayoutPhone("+225 07 00000000") === null,
     "an Orange-prefixed number must never be verified as a Moov beneficiary",
   );
+  assert(
+    toFeexPayPayoutPhone("wave", "0140317901") === "2250140317901",
+    "a Live Wave payout may use the standard 01 Côte d’Ivoire prefix",
+  );
+  assert(
+    toFeexPayPayoutPhone("wave", "+225 01 40317901") === "2250140317901",
+    "Live Wave payout numbers must normalize consistently",
+  );
+  assert(
+    toFeexPayPayoutPhone("wave", "0212345678") === null,
+    "invalid Côte d’Ivoire prefixes must never be sent to FeexPay",
+  );
 });
 
 Deno.test("isole les bases d’API Sandbox et Production FeexPay", () => {
@@ -230,18 +243,18 @@ Deno.test("isole les bases d’API Sandbox et Production FeexPay", () => {
   }
 });
 
-Deno.test("exige les quatre réseaux explicites sans repli implicite", () => {
+Deno.test("exige les cinq réseaux explicites sans repli implicite", () => {
   const networks = configuredFeexPayNetworks(
-    "mtn_ci,moov_ci,orange_ci,wave_ci",
+    "wave_ci,orange_ci,mtn_ci,djamo_ci,moov_ci",
   );
-  assert(networks.size === 4, "all four networks must be enabled");
+  assert(networks.size === 5, "all five networks must be enabled");
 
   for (
     const value of [
       undefined,
       "mtn_ci",
-      "mtn_ci,moov_ci,orange_ci,wave_ci,wave_ci",
-      "mtn_ci,moov_ci,orange_ci,unknown",
+      "wave_ci,orange_ci,mtn_ci,djamo_ci,moov_ci,moov_ci",
+      "wave_ci,orange_ci,mtn_ci,moov_ci,unknown",
     ]
   ) {
     let rejected = false;

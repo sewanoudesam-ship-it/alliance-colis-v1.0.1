@@ -2,6 +2,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 
 const DEFAULT_SEARCH_CENTER = { latitude: 5.36, longitude: -4.0 };
+const MAPBOX_ENDPOINT = "https://api.mapbox.com/geocoding/v5/mapbox.places";
 const HERE_ENDPOINT = "https://discover.search.hereapi.com/v1/discover";
 const cors = {
   "Content-Type": "application/json",
@@ -13,6 +14,43 @@ const cors = {
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: cors });
 
+type LocationPurpose = "customer_delivery" | "pickup" | "dropoff";
+type SearchResult = {
+  id: string | null;
+  provider: "mapbox" | "here" | "alliance_local_poi";
+  provider_title: string;
+  place_name: string;
+  latitude: number;
+  longitude: number;
+  distance_meters: number | null;
+  relevance: number | null;
+  feature_type: string;
+  category: string | null;
+  match_confidence: "high" | "medium" | "low";
+  matched_query: string;
+  resolution_id: string | null;
+};
+type LocalPoi = {
+  id?: string;
+  name?: string;
+  locality?: string;
+  neighborhood?: string | null;
+  category?: string;
+  latitude?: number;
+  longitude?: number;
+  source_id?: string;
+  distance_meters?: number | null;
+  relevance?: number | null;
+};
+type MapboxFeature = {
+  id?: unknown;
+  text?: unknown;
+  place_name?: unknown;
+  center?: unknown;
+  relevance?: unknown;
+  place_type?: unknown;
+  properties?: { category?: unknown } | null;
+};
 type HereItem = {
   id?: unknown;
   title?: unknown;
@@ -24,23 +62,6 @@ type HereItem = {
   categories?: Array<{ id?: unknown; name?: unknown; primary?: unknown }>;
 };
 
-type LocationPurpose = "customer_delivery" | "pickup" | "dropoff";
-type SearchResult = {
-  id: string | null;
-  provider: "here" | "alliance_local_poi";
-  provider_title: string;
-  place_name: string;
-  latitude: number;
-  longitude: number;
-  distance_meters: number | null;
-  relevance: number | null;
-  feature_type: string;
-  category: string | null;
-  match_confidence: "high" | "medium";
-  matched_query: string;
-  resolution_id: string | null;
-};
-
 function validCoordinate(
   value: unknown,
   min: number,
@@ -49,53 +70,209 @@ function validCoordinate(
   return typeof value === "number" && Number.isFinite(value) && value >= min &&
     value <= max;
 }
-
 function distanceMeters(
   aLat: number,
   aLng: number,
   bLat: number,
   bLng: number,
 ) {
-  const radians = (value: number) => (value * Math.PI) / 180;
+  const radians = (value: number) => value * Math.PI / 180;
   const dLat = radians(bLat - aLat);
   const dLng = radians(bLng - aLng);
   const a = Math.sin(dLat / 2) ** 2 +
     Math.cos(radians(aLat)) * Math.cos(radians(bLat)) * Math.sin(dLng / 2) ** 2;
   return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
 }
-
-function confidenceFor(resultType: string) {
-  return resultType === "address" || resultType === "place"
+function confidenceFor(featureType: string) {
+  return ["address", "poi", "street"].includes(featureType)
     ? "high" as const
-    : "medium" as const;
+    : ["neighborhood", "locality", "place"].includes(featureType)
+    ? "medium" as const
+    : "low" as const;
+}
+function mapboxFeatureType(feature: MapboxFeature) {
+  const types = Array.isArray(feature.place_type) ? feature.place_type : [];
+  return typeof types[0] === "string" ? types[0] : "place";
+}
+function cleanText(value: unknown) {
+  return typeof value === "string" ? value.trim() : "";
 }
 
-type LocalPoi = {
-  id: string;
-  name: string;
-  aliases: string[];
-  locality: string;
-  neighborhood: string | null;
-  category: string;
-  latitude: number;
-  longitude: number;
-  source_provider: string;
-  source_id: string;
-  source_url: string | null;
-  distance_meters: number | null;
-  relevance: number | null;
-};
+async function persistResults(
+  supabase: unknown,
+  userId: string,
+  purpose: LocationPurpose,
+  query: string,
+  results: SearchResult[],
+) {
+  const client = supabase as ReturnType<typeof createClient>;
+  if (!results.length) return results;
+  const { data, error } = await client.from("location_resolutions").insert(
+    results.map((result) => ({
+      user_id: userId,
+      purpose,
+      source: "geocoded_address",
+      provider: result.provider,
+      provider_result_id: result.id,
+      query,
+      address_label: result.place_name,
+      latitude: result.latitude,
+      longitude: result.longitude,
+      accuracy_m: null,
+      confidence: result.match_confidence,
+      metadata: {
+        provider_title: result.provider_title,
+        feature_type: result.feature_type,
+        category: result.category,
+        relevance: result.relevance,
+        matched_query: result.matched_query,
+      },
+      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+    })),
+  ).select("id,provider_result_id");
+  if (error || !data) throw new Error("location_resolution_persist_failed");
+  const ids = new Map<string, string>();
+  for (const row of data) {
+    if (
+      typeof row.provider_result_id === "string" && typeof row.id === "string"
+    ) ids.set(row.provider_result_id, row.id);
+  }
+  for (const result of results) {
+    result.resolution_id = result.id ? ids.get(result.id) ?? null : null;
+  }
+  return results;
+}
+
+async function searchMapbox(
+  token: string,
+  query: string,
+  latitude: number,
+  longitude: number,
+) {
+  const params = new URLSearchParams({
+    access_token: token,
+    autocomplete: "true",
+    country: "CI",
+    language: "fr",
+    limit: "8",
+    proximity: `${longitude},${latitude}`,
+    types: "address,poi,street,neighborhood,locality,place",
+  });
+  const response = await fetch(
+    `${MAPBOX_ENDPOINT}/${encodeURIComponent(query)}.json?${params}`,
+    {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    },
+  );
+  if (!response.ok) throw new Error(`mapbox_${response.status}`);
+  const body = await response.json() as { features?: MapboxFeature[] };
+  return (Array.isArray(body.features) ? body.features : []).flatMap(
+    (feature): SearchResult[] => {
+      const center = Array.isArray(feature.center) ? feature.center : [];
+      const lng = center[0];
+      const lat = center[1];
+      const title = cleanText(feature.text) || cleanText(feature.place_name);
+      const placeName = cleanText(feature.place_name) || title;
+      const featureType = mapboxFeatureType(feature);
+      if (
+        !title || !validCoordinate(lat, -90, 90) ||
+        !validCoordinate(lng, -180, 180) || (lat === 0 && lng === 0)
+      ) return [];
+      return [{
+        id: typeof feature.id === "string" ? feature.id : null,
+        provider: "mapbox",
+        provider_title: title,
+        place_name: placeName,
+        latitude: lat,
+        longitude: lng,
+        distance_meters: Math.round(
+          distanceMeters(latitude, longitude, lat, lng),
+        ),
+        relevance: typeof feature.relevance === "number" &&
+            Number.isFinite(feature.relevance)
+          ? feature.relevance
+          : null,
+        feature_type: featureType,
+        category: cleanText(feature.properties?.category) || null,
+        match_confidence: confidenceFor(featureType),
+        matched_query: query,
+        resolution_id: null,
+      }];
+    },
+  );
+}
+
+async function searchHere(
+  token: string,
+  query: string,
+  latitude: number,
+  longitude: number,
+) {
+  const params = new URLSearchParams({
+    q: query,
+    at: `${latitude},${longitude}`,
+    in: "countryCode:CIV",
+    limit: "8",
+    lang: "fr-FR",
+    apiKey: token,
+  });
+  const response = await fetch(`${HERE_ENDPOINT}?${params}`, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`here_${response.status}`);
+  const body = await response.json() as { items?: HereItem[] };
+  return (Array.isArray(body.items) ? body.items : []).flatMap(
+    (item): SearchResult[] => {
+      const title = cleanText(item.title);
+      const lat = item.position?.lat;
+      const lng = item.position?.lng;
+      const featureType = cleanText(item.resultType) || "place";
+      if (
+        !title || !validCoordinate(lat, -90, 90) ||
+        !validCoordinate(lng, -180, 180) || (lat === 0 && lng === 0)
+      ) return [];
+      const category = Array.isArray(item.categories)
+        ? cleanText(
+          item.categories.find((entry) => entry?.primary === true)?.name ??
+            item.categories[0]?.name,
+        )
+        : "";
+      return [{
+        id: typeof item.id === "string" ? item.id : null,
+        provider: "here",
+        provider_title: title,
+        place_name: cleanText(item.address?.label) || title,
+        latitude: lat,
+        longitude: lng,
+        distance_meters: typeof item.distance === "number"
+          ? item.distance
+          : Math.round(distanceMeters(latitude, longitude, lat, lng)),
+        relevance: typeof item.scoring?.queryScore === "number"
+          ? item.scoring.queryScore
+          : null,
+        feature_type: featureType,
+        category: category || null,
+        match_confidence: confidenceFor(featureType),
+        matched_query: query,
+        resolution_id: null,
+      }];
+    },
+  );
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return reply({ ok: true });
   if (req.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
-
   const url = Deno.env.get("SUPABASE_URL");
   const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const mapboxToken = Deno.env.get("MAPBOX_ACCESS_TOKEN")?.trim();
   const hereKey = Deno.env.get("HERE_API_KEY")?.trim();
   if (!url || !service) return reply({ error: "server_not_configured" }, 503);
-  if (!hereKey) return reply({ error: "here_not_configured" }, 503);
-
+  if (!mapboxToken && !hereKey) {
+    return reply({ error: "geocoding_not_configured" }, 503);
+  }
   const bearer = req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
   if (!bearer) return reply({ error: "unauthorized" }, 401);
   const supabase = createClient(url, service);
@@ -103,7 +280,6 @@ Deno.serve(async (req: Request) => {
   if (auth.error || !auth.data.user) {
     return reply({ error: "unauthorized" }, 401);
   }
-
   let body: {
     query?: unknown;
     purpose?: unknown;
@@ -114,7 +290,6 @@ Deno.serve(async (req: Request) => {
   } catch {
     return reply({ error: "invalid_json" }, 400);
   }
-
   const query = typeof body.query === "string"
     ? body.query.trim().replace(/\s+/g, " ")
     : "";
@@ -125,7 +300,6 @@ Deno.serve(async (req: Request) => {
     body.purpose === "pickup" || body.purpose === "dropoff"
       ? body.purpose
       : "customer_delivery";
-
   const latitude = Number(body.proximity?.latitude);
   const longitude = Number(body.proximity?.longitude);
   const hasValidProximity = validCoordinate(latitude, -90, 90) &&
@@ -134,279 +308,93 @@ Deno.serve(async (req: Request) => {
   const searchCenter = hasValidProximity
     ? { latitude, longitude }
     : DEFAULT_SEARCH_CENTER;
-
-  const { data: localPois, error: localPoiError } = await supabase.rpc(
-    "search_local_points_of_interest",
-    {
-      p_query: query,
-      p_latitude: hasValidProximity ? latitude : null,
-      p_longitude: hasValidProximity ? longitude : null,
-      p_limit: 5,
-    },
-  );
-  if (localPoiError) {
-    console.error("local_poi_search_failed", localPoiError.message);
-  }
-  const localResults: SearchResult[] =
-    (Array.isArray(localPois) ? localPois as LocalPoi[] : []).flatMap((poi) => {
-      if (
-        !poi || typeof poi.name !== "string" ||
-        !validCoordinate(poi.latitude, -90, 90) ||
-        !validCoordinate(poi.longitude, -180, 180)
-      ) return [];
-      return [{
-        id: `alliance-local:${poi.source_id}`,
-        provider: "alliance_local_poi" as const,
-        provider_title: poi.name,
-        place_name: [poi.name, poi.neighborhood, poi.locality]
-          .filter((part): part is string =>
-            typeof part === "string" && part.length > 0
-          )
-          .join(", "),
-        latitude: poi.latitude,
-        longitude: poi.longitude,
-        distance_meters: typeof poi.distance_meters === "number"
-          ? Math.round(poi.distance_meters)
-          : null,
-        relevance: typeof poi.relevance === "number" ? poi.relevance : null,
-        feature_type: "poi",
-        category: poi.category,
-        match_confidence: "high" as const,
-        matched_query: query,
-        resolution_id: null,
-      }];
-    });
-
-  if (localResults.length > 0) {
-    const { data: resolutions, error: resolutionError } = await supabase
-      .from("location_resolutions")
-      .insert(localResults.map((result) => ({
-        user_id: auth.data.user.id,
-        purpose,
-        source: "geocoded_address",
-        provider: result.provider,
-        provider_result_id: result.id,
-        query,
-        address_label: result.place_name,
-        latitude: result.latitude,
-        longitude: result.longitude,
-        accuracy_m: null,
-        confidence: result.match_confidence,
-        metadata: {
-          provider_title: result.provider_title,
-          feature_type: result.feature_type,
-          category: result.category,
-          relevance: result.relevance,
-          matched_query: result.matched_query,
-          source: "curated_local_poi",
-        },
-        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-      })))
-      .select("id,provider_result_id,latitude,longitude,address_label");
-    if (resolutionError || !resolutions) {
-      console.error(
-        "local_poi_resolution_persist_failed",
-        resolutionError?.message ?? "empty_response",
-      );
-      return reply({ error: "location_resolution_persist_failed" }, 503);
-    }
-    const resolutionByKey = new Map<string, string>();
-    for (const resolution of resolutions) {
-      if (resolution.provider_result_id) {
-        resolutionByKey.set(resolution.provider_result_id, resolution.id);
-      }
-    }
-    for (const result of localResults) {
-      result.resolution_id = result.id
-        ? resolutionByKey.get(result.id) ?? null
-        : null;
-    }
-    console.log("local_poi_search_completed", {
-      resultCount: localResults.length,
-      proximityProvided: hasValidProximity,
-      purpose,
-    });
-    return reply({
-      success: true,
-      query,
-      interpreted_query: query,
-      intent: "local_point_of_interest",
-      locality: localResults[0]?.place_name.split(", ").at(-1) ?? null,
-      neighborhood: null,
-      landmark: localResults[0]?.provider_title ?? null,
-      results: localResults,
-      search_method: "alliance_local_poi",
-      here_used: false,
-      mapbox_used: false,
-      gemini_interpretation_used: false,
-      google_maps_grounding_used: false,
-      gemini_ranking_used: false,
-      candidates_count: localResults.length,
-      attempted_queries: [query],
-      no_confident_match: false,
-    });
-  }
-
-  const params = new URLSearchParams({
-    q: query,
-    at: `${searchCenter.latitude},${searchCenter.longitude}`,
-    in: "countryCode:CIV",
-    limit: "10",
-    lang: "fr-FR",
-    apiKey: hereKey,
+  const localPois = await supabase.rpc("search_local_points_of_interest", {
+    p_query: query,
+    p_latitude: hasValidProximity ? latitude : null,
+    p_longitude: hasValidProximity ? longitude : null,
+    p_limit: 5,
   });
-
-  const requestStartedAt = Date.now();
-  let response: Response;
-  try {
-    response = await fetch(`${HERE_ENDPOINT}?${params.toString()}`, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch (error) {
-    console.error("here_discover_unavailable", {
-      reason: error instanceof Error ? error.name : "unknown",
-    });
-    return reply({ error: "here_search_unavailable", retryable: true }, 502);
-  }
-
-  if (!response.ok) {
-    let providerError: string | null = null;
-    try {
-      const providerBody = await response.json();
-      providerError = typeof providerBody?.error === "string"
-        ? providerBody.error.slice(0, 80)
-        : null;
-    } catch {
-      // Do not expose the provider response or request URL.
-    }
-    console.error("here_discover_failed", {
-      status: response.status,
-      providerError,
-    });
-    return reply({
-      error: "here_search_unavailable",
-      retryable: true,
-      provider_status: response.status,
-    }, 502);
-  }
-
-  let providerBody: { items?: HereItem[] } = {};
-  try {
-    providerBody = await response.json();
-  } catch {
-    console.error("here_discover_invalid_json");
-    return reply({ error: "here_search_unavailable", retryable: true }, 502);
-  }
-
-  const results: SearchResult[] =
-    (Array.isArray(providerBody.items) ? providerBody.items : []).flatMap(
-      (item) => {
-        const title = typeof item.title === "string" ? item.title.trim() : "";
-        const itemLatitude = item.position?.lat;
-        const itemLongitude = item.position?.lng;
-        const resultType = typeof item.resultType === "string"
-          ? item.resultType
-          : "place";
+  const localResults: SearchResult[] =
+    (Array.isArray(localPois.data) ? localPois.data as LocalPoi[] : []).flatMap(
+      (poi) => {
         if (
-          !title || !validCoordinate(itemLatitude, -90, 90) ||
-          !validCoordinate(itemLongitude, -180, 180) ||
-          (itemLatitude === 0 && itemLongitude === 0)
+          !poi || !cleanText(poi.name) ||
+          !validCoordinate(poi.latitude, -90, 90) ||
+          !validCoordinate(poi.longitude, -180, 180)
         ) return [];
-        const category = Array.isArray(item.categories)
-          ? item.categories.find((entry) => entry?.primary === true)?.name ??
-            item.categories[0]?.name
-          : undefined;
         return [{
-          id: typeof item.id === "string" ? item.id : null,
-          provider: "here" as const,
-          provider_title: title,
-          place_name: typeof item.address?.label === "string"
-            ? item.address.label
-            : title,
-          latitude: itemLatitude,
-          longitude: itemLongitude,
-          distance_meters:
-            typeof item.distance === "number" && Number.isFinite(item.distance)
-              ? item.distance
-              : hasValidProximity
-              ? Math.round(
-                distanceMeters(
-                  latitude,
-                  longitude,
-                  itemLatitude,
-                  itemLongitude,
-                ),
-              )
-              : null,
-          relevance: typeof item.scoring?.queryScore === "number" &&
-              Number.isFinite(item.scoring.queryScore)
-            ? item.scoring.queryScore
+          id: `alliance-local:${cleanText(poi.source_id)}`,
+          provider: "alliance_local_poi",
+          provider_title: cleanText(poi.name),
+          place_name: [
+            cleanText(poi.name),
+            cleanText(poi.neighborhood),
+            cleanText(poi.locality),
+          ].filter(Boolean).join(", "),
+          latitude: poi.latitude!,
+          longitude: poi.longitude!,
+          distance_meters: typeof poi.distance_meters === "number"
+            ? Math.round(poi.distance_meters)
             : null,
-          feature_type: resultType,
-          category: typeof category === "string" ? category : null,
-          match_confidence: confidenceFor(resultType),
+          relevance: typeof poi.relevance === "number" ? poi.relevance : null,
+          feature_type: "poi",
+          category: cleanText(poi.category) || null,
+          match_confidence: "high",
           matched_query: query,
           resolution_id: null,
         }];
       },
     );
-
-  if (results.length > 0) {
-    const { data: resolutions, error: resolutionError } = await supabase
-      .from("location_resolutions")
-      .insert(results.map((result) => ({
-        user_id: auth.data.user.id,
-        purpose,
-        source: "geocoded_address",
-        provider: "here",
-        provider_result_id: result.id,
+  let providerResults: SearchResult[] = [];
+  let providerUsed: "mapbox" | "here" | "none" = "none";
+  if (mapboxToken) {
+    try {
+      providerResults = await searchMapbox(
+        mapboxToken,
         query,
-        address_label: result.place_name,
-        latitude: result.latitude,
-        longitude: result.longitude,
-        accuracy_m: null,
-        confidence: result.match_confidence,
-        metadata: {
-          provider_title: result.provider_title,
-          feature_type: result.feature_type,
-          category: result.category,
-          relevance: result.relevance,
-          matched_query: result.matched_query,
-        },
-        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-      })))
-      .select("id,provider_result_id,latitude,longitude,address_label");
-    if (resolutionError || !resolutions) {
-      console.error(
-        "location_resolution_persist_failed",
-        resolutionError?.message ?? "empty_response",
+        searchCenter.latitude,
+        searchCenter.longitude,
       );
-      return reply({ error: "location_resolution_persist_failed" }, 503);
-    }
-    const resolutionByKey = new Map<string, string>();
-    for (const resolution of resolutions) {
-      const key = resolution.provider_result_id ??
-        `${Number(resolution.latitude).toFixed(6)}:${
-          Number(resolution.longitude).toFixed(6)
-        }:${resolution.address_label}`;
-      resolutionByKey.set(key, resolution.id);
-    }
-    for (const result of results) {
-      const key = result.id ??
-        `${result.latitude.toFixed(6)}:${
-          result.longitude.toFixed(6)
-        }:${result.place_name}`;
-      result.resolution_id = resolutionByKey.get(key) ?? null;
+      providerUsed = "mapbox";
+    } catch (error) {
+      console.error(
+        "mapbox_search_failed",
+        error instanceof Error ? error.message : "unknown",
+      );
     }
   }
-
-  console.log("here_discover_completed", {
-    resultCount: results.length,
-    proximityProvided: hasValidProximity,
-    purpose,
-    durationMs: Date.now() - requestStartedAt,
-  });
+  if (!providerResults.length && hereKey) {
+    try {
+      providerResults = await searchHere(
+        hereKey,
+        query,
+        searchCenter.latitude,
+        searchCenter.longitude,
+      );
+      providerUsed = "here";
+    } catch (error) {
+      console.error(
+        "here_search_failed",
+        error instanceof Error ? error.message : "unknown",
+      );
+    }
+  }
+  const seen = new Set<string>();
+  const results = [...localResults, ...providerResults].filter((result) => {
+    const key = `${result.latitude.toFixed(5)}:${result.longitude.toFixed(5)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 10);
+  try {
+    await persistResults(supabase, auth.data.user.id, purpose, query, results);
+  } catch (error) {
+    console.error(
+      "location_resolution_persist_failed",
+      error instanceof Error ? error.message : "unknown",
+    );
+    return reply({ error: "location_resolution_persist_failed" }, 503);
+  }
   return reply({
     success: true,
     query,
@@ -414,11 +402,17 @@ Deno.serve(async (req: Request) => {
     intent: "address_or_landmark",
     locality: null,
     neighborhood: null,
-    landmark: null,
+    landmark: results[0]?.provider_title ?? null,
     results,
-    search_method: "here_discover",
-    here_used: true,
-    mapbox_used: false,
+    search_method: localResults.length && !providerResults.length
+      ? "alliance_local_poi"
+      : providerUsed === "mapbox"
+      ? "mapbox"
+      : providerUsed === "here"
+      ? "here_discover"
+      : "mapbox_no_match",
+    here_used: providerUsed === "here",
+    mapbox_used: providerUsed === "mapbox",
     gemini_interpretation_used: false,
     google_maps_grounding_used: false,
     gemini_ranking_used: false,

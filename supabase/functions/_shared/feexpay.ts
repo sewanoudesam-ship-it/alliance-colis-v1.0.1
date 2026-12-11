@@ -144,13 +144,9 @@ export function toFeexPayPayoutPhone(
   value: unknown,
 ): string | null {
   if (!["mtn", "moov", "wave"].includes(network)) return null;
-  if (network === "wave") {
-    if (typeof value !== "string" && typeof value !== "number") return null;
-    const digits = String(value).replace(/\D/g, "");
-    if (/^22507[0-9]{8}$/.test(digits)) return digits;
-    if (/^07[0-9]{8}$/.test(digits)) return `225${digits}`;
-    return null;
-  }
+  // FeexPay Live accepts the normal Côte d’Ivoire mobile prefixes for Wave.
+  // Do not apply the former Sandbox-only 07 restriction locally: the provider
+  // remains authoritative for the beneficiary/network validation.
   return normalizeCIPayoutPhone(value);
 }
 
@@ -275,10 +271,11 @@ export function providerBaseUrl(): string {
 }
 
 export const FEEXPAY_NETWORKS = [
-  "mtn_ci",
-  "moov_ci",
-  "orange_ci",
   "wave_ci",
+  "orange_ci",
+  "mtn_ci",
+  "djamo_ci",
+  "moov_ci",
 ] as const;
 
 export function configuredFeexPayNetworks(

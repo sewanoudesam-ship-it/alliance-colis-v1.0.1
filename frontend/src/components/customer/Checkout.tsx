@@ -2,13 +2,14 @@ import { useRef, useState } from "react";
 import { cancelUnpaidOrder, checkoutCart, confirmLocation, quoteDeliveryRoute, resolveLocation, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { GeolocationAcquisitionError, GPS_MAX_AUTO_ACCURACY_M, getPreciseCurrentPosition, geolocationAcquisitionMessage, type BrowserLocationFix } from "../../services/geolocationService";
 import { clearCart } from "../../services/cartService";
-import { createFeexPayPayment, FEEXPAY_NETWORKS, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayPayment, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
 import type { CartItem } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
 import DeliveryLocationMap from "../shared/DeliveryLocationMap";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
+import PaymentMethodPicker from "../shared/PaymentMethodPicker";
 
 type Props = {
   userId: string;
@@ -25,6 +26,8 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [step, setStep] = useState<Step>("address");
   const [address, setAddress] = useState("");
   const [phone, setPhone] = useState("");
+  const [pickupContactPhone, setPickupContactPhone] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
@@ -34,7 +37,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
   const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [resolutionId, setResolutionId] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
-  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("mtn_ci");
+  const [paymentNetwork, setPaymentNetwork] = useState<FeexPayNetwork>("wave_ci");
   const [createdOrder, setCreatedOrder] = useState<CheckoutOrder | null>(null);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -259,7 +262,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         return;
       }
       setNotice(`Trajet routier calculé : ${routeQuote.distanceKm?.toFixed(2)} km. Frais : ${formatFCFA(routeQuote.deliveryFee ?? 0)}.`);
-      const result = await checkoutCart(address, phone, notes, Number(latitude), Number(longitude), accuracyM ?? undefined, locationSource, routeQuote.quoteId);
+      const result = await checkoutCart(address, phone, notes, Number(latitude), Number(longitude), accuracyM ?? undefined, locationSource, routeQuote.quoteId, pickupContactPhone, recipientPhone);
       if (!result.success || !result.order) {
         setError(result.error ?? "Impossible de créer la commande.");
         return;
@@ -288,7 +291,14 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         if (payment.status === "reconciliation_pending") {
           setPaymentReference(payment.reference);
           setPaymentLocked(true);
-          setNotice(payment.error ?? "Le résultat FeexPay est incertain. Ne relancez pas le paiement et consultez le suivi de commande.");
+          if (payment.paymentUrl) {
+            const opened = await openPaymentCheckout(payment.paymentUrl);
+            setNotice(opened
+              ? "La page de paiement sécurisée s’ouvre dans le navigateur système. Revenez dans Alliance Colis après validation."
+              : "La page de paiement n’a pas pu être ouverte automatiquement. Utilisez le bouton de reprise dans le suivi.");
+          } else {
+            setNotice(payment.error ?? "Le résultat FeexPay est incertain. Ne relancez pas le paiement et consultez le suivi de commande.");
+          }
           return;
         }
         setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Actualisez le suivi avant de réessayer.");
@@ -308,8 +318,8 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
       if (payment.paymentUrl) {
         const opened = await openPaymentCheckout(payment.paymentUrl);
         setNotice(opened
-          ? "La page de paiement s’ouvre dans le navigateur sécurisé. Revenez dans Alliance Colis après validation dans Wave."
-          : "La page Wave n’a pas pu être ouverte automatiquement. Consultez le suivi pour vérifier le statut du paiement.");
+          ? "La page de paiement sécurisée s’ouvre dans le navigateur système. Revenez dans Alliance Colis après validation."
+          : "La page de paiement n’a pas pu être ouverte automatiquement. Consultez le suivi pour vérifier le statut.");
       }
     } finally {
       setProcessing(false);
@@ -387,9 +397,19 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
             proximity={addressProximity}
           />
           <div className="ac-field">
-            <label className="ac-label" htmlFor="checkout-phone">Numéro à débiter</label>
+            <label className="ac-label" htmlFor="checkout-pickup-phone">Téléphone du lieu de collecte</label>
+            <input id="checkout-pickup-phone" className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={pickupContactPhone} onChange={(e) => setPickupContactPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} required />
+            <span className="ac-help-text">Contact de l’entrepôt ou du point de collecte. Ce numéro ne sera pas débité.</span>
+          </div>
+          <div className="ac-field">
+            <label className="ac-label" htmlFor="checkout-recipient-phone">Téléphone du lieu de livraison</label>
+            <input id="checkout-recipient-phone" className="ac-input" type="tel" autoComplete="tel" inputMode="tel" value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} required />
+            <span className="ac-help-text">Contact à appeler pour remettre le colis. Ce numéro ne sera pas débité.</span>
+          </div>
+          <div className="ac-field">
+            <label className="ac-label" htmlFor="checkout-phone">Numéro Mobile Money à débiter</label>
             <input id="checkout-phone" className="ac-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Ex : 07 00 00 00 00" disabled={processing} />
-            <span className="ac-help-text">Ce numéro Mobile Money sera utilisé pour le débit de la commande selon l’opérateur choisi.</span>
+            <span className="ac-help-text">Ce numéro Mobile Money sera utilisé uniquement pour le débit selon l’opérateur choisi.</span>
           </div>
           <div className="ac-field">
             <label className="ac-label" htmlFor="checkout-notes">Note pour la livraison (optionnel)</label>
@@ -439,13 +459,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
 
               {!isCancelled && (
                 <>
-                  <div className="ac-field ac-mb-8">
-                    <label className="ac-label" htmlFor="payment-network">Opérateur Mobile Money</label>
-                    <select id="payment-network" className="ac-input" value={paymentNetwork} onChange={(event) => setPaymentNetwork(event.target.value as FeexPayNetwork)} disabled={processing}>
-                      {FEEXPAY_NETWORKS.map((network) => <option key={network.value} value={network.value}>{network.label}</option>)}
-                    </select>
-                    <span className="ac-help-text">{FEEXPAY_NETWORKS.find((network) => network.value === paymentNetwork)?.hint}. Le numéro doit correspondre à cet opérateur.</span>
-                  </div>
+                  <div className="ac-field ac-mb-8"><PaymentMethodPicker value={paymentNetwork} onChange={setPaymentNetwork} disabled={processing} /></div>
                   <PaymentProtectionNotice />
                   <div className="ac-flex ac-gap-8" style={{ flexWrap: "wrap" }}>
                   {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}

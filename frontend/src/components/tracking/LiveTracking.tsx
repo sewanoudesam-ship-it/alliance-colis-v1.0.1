@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Delivery } from "../../types";
 import { supabase } from "../../lib/supabase";
-import { calculateRemainingDeliveryRoute } from "../../services/deliveryService";
+import { calculateDeliveryRoute, calculateRemainingDeliveryRoute } from "../../services/deliveryService";
 import MapboxRouteMap from "../shared/MapboxRouteMap";
+import DeliveryProgressTimeline from "./DeliveryProgressTimeline";
 
-type Props = { delivery: Delivery };
+type Props = { delivery: Delivery; orderStatus?: string | null };
 
 type CourierPosition = {
   courier_id: string;
@@ -49,11 +50,29 @@ function formatRemainingDuration(seconds: number) {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+function traveledGeometry(fullGeometry: GeoJSON.Geometry | null, position: CourierPosition | null): GeoJSON.Geometry | null {
+  if (!fullGeometry || !position) return null;
+  const coordinates = fullGeometry.type === "LineString"
+    ? fullGeometry.coordinates
+    : fullGeometry.type === "MultiLineString" ? fullGeometry.coordinates.flat() : [];
+  if (coordinates.length < 2) return null;
+  let nearest = 0;
+  let nearestDistance = Number.POSITIVE_INFINITY;
+  coordinates.forEach(([longitude, latitude], index) => {
+    const distance = (longitude - position.longitude) ** 2 + (latitude - position.latitude) ** 2;
+    if (distance < nearestDistance) { nearest = index; nearestDistance = distance; }
+  });
+  const traveled = [...coordinates.slice(0, nearest + 1), [position.longitude, position.latitude] as [number, number]];
+  return traveled.length >= 2 ? { type: "LineString", coordinates: traveled } : null;
+}
+
 /** Affiche la position du coursier affecté, avec Realtime protégé par RLS et polling de secours. */
-export default function LiveTracking({ delivery: initial }: Props) {
+export default function LiveTracking({ delivery: initial, orderStatus }: Props) {
   const [delivery, setDelivery] = useState<Delivery>(initial);
   const [position, setPosition] = useState<CourierPosition | null>(null);
   const [route, setRoute] = useState<RouteState | null>(null);
+  const fullRouteRef = useRef<GeoJSON.Geometry | null>(initial.route_geometry ?? null);
+  const [fullRoute, setFullRoute] = useState<GeoJSON.Geometry | null>(initial.route_geometry ?? null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [realtimeState, setRealtimeState] = useState<RealtimeState>("connecting");
@@ -90,6 +109,13 @@ export default function LiveTracking({ delivery: initial }: Props) {
           return;
         }
 
+        if (!fullRouteRef.current) {
+          const full = await calculateDeliveryRoute(initial.id);
+          if (full.success && full.geometry) {
+            fullRouteRef.current = full.geometry;
+            setFullRoute(full.geometry);
+          }
+        }
         setRouteLoading(true);
         const result = await calculateRemainingDeliveryRoute(initial.id);
         if (stopped) return;
@@ -186,8 +212,10 @@ export default function LiveTracking({ delivery: initial }: Props) {
       <MapboxRouteMap
         courier={{ latitude: position.latitude, longitude: position.longitude, label: markerLabel, color: positionFresh ? "#1f6feb" : "#d97706" }}
         geometry={positionFresh ? route?.geometry : null}
+        traveledGeometry={positionFresh ? traveledGeometry(fullRoute, position) : null}
         height={320}
       />
+      <DeliveryProgressTimeline deliveryMode={delivery.delivery_mode} deliveryStatus={delivery.status} orderStatus={orderStatus} remainingDistance={route ? formatRemainingDistance(route.distanceMeters) : null} remainingDuration={route ? formatRemainingDuration(route.durationSeconds) : null} />
     </div>
   );
 }

@@ -25,6 +25,42 @@ function safePath(value: unknown): value is string {
     !value.includes("..") && !value.startsWith("/") &&
     /^[0-9a-f-]+\/[0-9a-f-]+\/[a-zA-Z0-9._-]+$/.test(value);
 }
+const MIME_BY_KIND: Record<string, string[]> = {
+  pdf: ["application/pdf"],
+  epub: ["application/epub+zip"],
+  zip: ["application/zip"],
+  document: [
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ],
+  image: ["image/jpeg", "image/png", "image/webp"],
+  audio: ["audio/mpeg", "audio/wav", "audio/x-wav"],
+  video: ["video/mp4"],
+  text: ["text/plain"],
+  archive: ["application/zip"],
+  other: [],
+};
+const ALL_DIGITAL_MIMES = new Set([
+  "application/pdf",
+  "application/epub+zip",
+  "application/zip",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "video/mp4",
+  "text/plain",
+]);
+function allowedMimeForKind(kind: string, value: string): boolean {
+  if (!ALL_DIGITAL_MIMES.has(value)) return false;
+  return kind === "other" || MIME_BY_KIND[kind]?.includes(value) === true;
+}
 function isPdf(bytes: Uint8Array): boolean {
   return new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
 }
@@ -94,10 +130,13 @@ Deno.serve(async (request) => {
   if (declaredSha && !/^[a-f0-9]{64}$/.test(declaredSha)) {
     return reply({ error: "invalid_sha256" }, 422);
   }
+  if (!ALL_DIGITAL_MIMES.has(mimeType)) {
+    return reply({ error: "unsupported_file_type" }, 415);
+  }
 
   const { data: product, error: productError } = await service
     .from("digital_products")
-    .select("id,owner_id,file_kind,status")
+    .select("id,shop_id,owner_id,file_kind,status")
     .eq("id", productId)
     .maybeSingle();
   if (productError) return reply({ error: "product_read_failed" }, 500);
@@ -105,8 +144,30 @@ Deno.serve(async (request) => {
   if (product.owner_id !== auth.user.id) {
     return reply({ error: "forbidden" }, 403);
   }
-  if (!(["draft", "pending_review"] as string[]).includes(product.status)) {
+  const [
+    { data: profile, error: profileError },
+    { data: shop, error: shopError },
+  ] = await Promise.all([
+    service.from("profiles").select("is_active,roles").eq("id", auth.user.id)
+      .maybeSingle(),
+    service.from("shops").select("id,owner_id,status").eq("id", product.shop_id)
+      .maybeSingle(),
+  ]);
+  if (profileError || shopError) {
+    return reply({ error: "seller_authorization_check_failed" }, 500);
+  }
+  if (
+    profile?.is_active !== true || !profile.roles?.includes("seller") ||
+    shop?.owner_id !== auth.user.id ||
+    !["pending", "approved"].includes(shop?.status ?? "")
+  ) {
+    return reply({ error: "seller_not_authorized" }, 403);
+  }
+  if (!(["draft", "rejected"] as string[]).includes(product.status)) {
     return reply({ error: "product_not_uploadable" }, 409);
+  }
+  if (!allowedMimeForKind(product.file_kind, mimeType)) {
+    return reply({ error: "file_type_does_not_match_product_kind" }, 422);
   }
 
   const { data: existing } = await service.from("digital_product_files")
@@ -161,6 +222,7 @@ Deno.serve(async (request) => {
     )
     .single();
   if (insertError || !inserted) {
+    await service.storage.from(FILE_BUCKET).remove([path]);
     console.error(
       "digital_file_metadata_insert_failed",
       insertError?.message ?? "missing_row",
@@ -182,10 +244,12 @@ Deno.serve(async (request) => {
     sourcePdf = await PDFDocument.load(bytes, { ignoreEncryption: false });
   } catch {
     await service.from("digital_product_files").delete().eq("id", inserted.id);
+    await service.storage.from(FILE_BUCKET).remove([path]);
     return reply({ error: "invalid_pdf" }, 422);
   }
   if (sourcePdf.getPageCount() < 2) {
     await service.from("digital_product_files").delete().eq("id", inserted.id);
+    await service.storage.from(FILE_BUCKET).remove([path]);
     return reply(
       { error: "pdf_requires_at_least_two_pages", minimum_pages: 2 },
       422,
@@ -210,28 +274,23 @@ Deno.serve(async (request) => {
   });
   if (previewUploadError) {
     await service.from("digital_product_files").delete().eq("id", inserted.id);
+    await service.storage.from(FILE_BUCKET).remove([path]);
     console.error("digital_preview_upload_failed", previewUploadError.message);
     return reply({ error: "preview_generation_failed" }, 503);
   }
-  const { data: preview, error: previewInsertError } = await service.from(
-    "digital_previews",
-  )
-    .insert({
-      product_id: productId,
-      source_file_id: inserted.id,
-      storage_bucket: PREVIEW_BUCKET,
-      file_path: previewPath,
-      page_count: previewPageCount,
-      mime_type: "application/pdf",
-      is_current: true,
-    })
-    .select(
-      "id,product_id,source_file_id,file_path,page_count,mime_type,created_at",
-    )
-    .single();
+  const { data: preview, error: previewInsertError } = await service.rpc(
+    "activate_digital_preview",
+    {
+      p_product_id: productId,
+      p_source_file_id: inserted.id,
+      p_file_path: previewPath,
+      p_page_count: previewPageCount,
+    },
+  );
   if (previewInsertError || !preview) {
     await service.storage.from(PREVIEW_BUCKET).remove([previewPath]);
     await service.from("digital_product_files").delete().eq("id", inserted.id);
+    await service.storage.from(FILE_BUCKET).remove([path]);
     console.error(
       "digital_preview_metadata_insert_failed",
       previewInsertError?.message ?? "missing_row",
@@ -241,7 +300,7 @@ Deno.serve(async (request) => {
   return reply({
     success: true,
     file: inserted,
-    preview,
+    preview: preview as Record<string, unknown>,
     preview_status: "generated",
   });
 });

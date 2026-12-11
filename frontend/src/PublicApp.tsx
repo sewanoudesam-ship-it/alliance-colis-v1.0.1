@@ -299,9 +299,6 @@ export default function PublicApp() {
       key={orderShareToken}
       token={orderShareToken}
       userId={user?.id}
-      email={user?.email}
-      emailConfirmedAt={user?.email_confirmed_at}
-      onRequestAuth={() => setShowAuth(true)}
     />;
   }
 

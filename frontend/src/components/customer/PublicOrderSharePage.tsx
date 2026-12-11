@@ -1,21 +1,33 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
-import { claimOrderShare, getOrderShareTracking, type SharedOrderTracking } from "../../services/orderShareService";
+import { getOrderShareTracking, type SharedOrderTracking } from "../../services/orderShareService";
 import MapboxRouteMap from "../shared/MapboxRouteMap";
+import DeliveryProgressTimeline from "../tracking/DeliveryProgressTimeline";
 
 const ORDER_LABELS: Record<string, string> = { payment_pending: "Paiement en attente", pending: "Commande enregistrée", processing: "En préparation", ready: "Prête", delivery_pending: "En attente de livraison", in_delivery: "En cours de livraison", delivered: "Livrée", cancelled: "Annulée" };
 const DELIVERY_LABELS: Record<string, string> = { waiting: "En recherche d’un coursier", assigned: "Coursier affecté", accepted: "Course acceptée", picked_up: "Colis récupéré", in_progress: "En cours de livraison", delivered: "Livraison terminée", cancelled: "Course annulée" };
 const PAYMENT_LABELS: Record<string, string> = { paid: "Paiement confirmé", pending: "Paiement en attente", processing: "Paiement en cours", failed: "Tentative échouée", cancelled: "Paiement annulé", refunded: "Remboursé", reconciliation_pending: "Vérification du paiement en cours" };
 const FRESH_MS = 120_000;
 
-export default function PublicOrderSharePage({ token, userId, email, emailConfirmedAt, onRequestAuth }: { token: string; userId?: string; email?: string; emailConfirmedAt?: string | null; onRequestAuth: () => void }) {
+function traveledGeometry(fullGeometry: GeoJSON.Geometry | null, latitude: number, longitude: number): GeoJSON.Geometry | null {
+  if (!fullGeometry) return null;
+  const coordinates = fullGeometry.type === "LineString" ? fullGeometry.coordinates : fullGeometry.type === "MultiLineString" ? fullGeometry.coordinates.flat() : [];
+  if (coordinates.length < 2) return null;
+  let nearest = 0;
+  let distance = Number.POSITIVE_INFINITY;
+  coordinates.forEach(([lng, lat], index) => {
+    const nextDistance = (lng - longitude) ** 2 + (lat - latitude) ** 2;
+    if (nextDistance < distance) { nearest = index; distance = nextDistance; }
+  });
+  return { type: "LineString", coordinates: [...coordinates.slice(0, nearest + 1), [longitude, latitude] as [number, number]] };
+}
+
+export default function PublicOrderSharePage({ token, userId }: { token: string; userId?: string }) {
   const [tracking, setTracking] = useState<SharedOrderTracking | null>(null);
   const [shareId, setShareId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [clock, setClock] = useState(() => Date.now());
-  const [resending, setResending] = useState(false);
-  const verified = Boolean(emailConfirmedAt);
 
   const refresh = useCallback(async () => {
     const result = await getOrderShareTracking(token);
@@ -29,24 +41,14 @@ export default function PublicOrderSharePage({ token, userId, email, emailConfir
   }, [token]);
 
   useEffect(() => {
-    if (!userId || !verified) return undefined;
     let disposed = false;
     const timer = window.setTimeout(() => { void (async () => {
       setLoading(true); setError(null);
-      const claim = await claimOrderShare(token);
-      if (disposed) return;
-      if (!claim.ok) {
-        const code = typeof claim.code === "string" ? claim.code : "";
-        setError(code === "email_not_verified"
-          ? "Confirmez d’abord votre adresse email, puis rouvrez ce lien dans le même compte."
-          : "Accès refusé. Le lien est réservé à un compte vérifié dont l’adresse correspond au destinataire indiqué.");
-        setLoading(false); return;
-      }
       await refresh();
       if (!disposed) setLoading(false);
     })().catch(() => { if (!disposed) { setError("Le service de suivi est momentanément indisponible."); setLoading(false); } }); }, 0);
     return () => { disposed = true; window.clearTimeout(timer); };
-  }, [userId, verified, token, refresh]);
+  }, [token, refresh]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 5000);
@@ -62,22 +64,12 @@ export default function PublicOrderSharePage({ token, userId, email, emailConfir
     return () => { window.clearInterval(timer); void supabase.removeChannel(channel); };
   }, [shareId, userId, refresh]);
 
-  async function resendVerification() {
-    if (!email) return;
-    setResending(true);
-    const { error: resendError } = await supabase.auth.resend({ type: "signup", email, options: { emailRedirectTo: window.location.href } });
-    setResending(false);
-    setError(resendError ? "Impossible de renvoyer le message de vérification. Réessayez plus tard ou contactez le support." : "Nouveau message de vérification envoyé. Ouvrez-le, puis revenez sur ce lien.");
-  }
-
   const gpsFresh = Boolean(tracking?.courier_last_seen_at && clock - Date.parse(tracking.courier_last_seen_at) <= FRESH_MS && clock - Date.parse(tracking.courier_last_seen_at) >= -5000);
   const hasGps = typeof tracking?.courier_lat === "number" && typeof tracking?.courier_lng === "number" && Number.isFinite(tracking.courier_lat) && Number.isFinite(tracking.courier_lng);
 
-  return <main className="ac-main" style={{ maxWidth: 820, margin: "0 auto", width: "100%" }}>
-    <header className="ac-card ac-card--pad ac-mb-8"><span className="ac-eyebrow">Alliance Colis · Partage privé</span><h1 className="ac-page-title">Suivi de commande partagé</h1><p className="ac-text-sm">L’accès est personnel, limité au compte destinataire vérifié, et en lecture seule. Le propriétaire conserve seul le contrôle de sa commande.</p></header>
-    {!userId ? <section className="ac-card ac-card--pad ac-text-center"><h2>Connectez-vous pour vérifier votre accès</h2><p className="ac-text-sm">Le lien seul ne donne aucun accès. Utilisez le compte dont l’adresse email a été désignée par le propriétaire.</p><button className="ac-btn ac-btn--primary" type="button" onClick={onRequestAuth}>Se connecter ou créer un compte</button></section>
-      : !verified ? <section className="ac-card ac-card--pad"><h2>Vérification email requise</h2><p className="ac-text-sm">Aucune information sur la commande n’est révélée avant confirmation de l’adresse email du compte.</p><button type="button" className="ac-btn ac-btn--outline" disabled={resending || !email} onClick={() => void resendVerification()}>{resending ? "Envoi…" : "Renvoyer le message de vérification"}</button></section>
-      : loading ? <div className="ac-card ac-card--pad" role="status">Vérification de l’autorisation…</div>
+  return <main className="ac-main" style={{ maxWidth: 1180, margin: "0 auto", width: "100%" }}>
+    <header className="ac-card ac-card--pad ac-mb-8"><span className="ac-eyebrow">Alliance Colis · Lien sécurisé</span><h1 className="ac-page-title">Suivi de course partagé</h1><p className="ac-text-sm">Ce lien donne uniquement accès au suivi en lecture seule. Aucun paiement, modification, annulation ou confirmation de réception n’est possible depuis cette page.</p></header>
+    {loading ? <div className="ac-card ac-card--pad" role="status">Chargement du suivi…</div>
       : error ? <section className="ac-card ac-card--pad"><p className="ac-alert ac-alert--danger" role="alert">{error}</p><button type="button" className="ac-btn ac-btn--outline" onClick={() => void refresh()}>Réessayer</button></section>
       : tracking && <>
         <section className="ac-card ac-card--pad ac-mb-8"><div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}><div><span className="ac-eyebrow">Commande</span><h2>{tracking.order_reference}</h2></div><span className="ac-badge ac-badge--brand">{ORDER_LABELS[tracking.order_status] ?? tracking.order_status}</span></div>
@@ -90,7 +82,7 @@ export default function PublicOrderSharePage({ token, userId, email, emailConfir
           </div>}
           {!tracking.delivery_status && <p className="ac-alert ac-alert--info ac-mt-8">La commande est enregistrée. Le suivi de livraison apparaîtra dès qu’une livraison sera créée.</p>}
         </section>
-        {hasGps && <section className="ac-card ac-card--pad ac-mb-8"><p className="ac-text-sm" role="status">{gpsFresh ? `Position GPS actualisée à ${new Date(tracking.courier_last_seen_at!).toLocaleTimeString("fr-FR")}.` : "Dernière position GPS ancienne — elle n’est pas présentée comme actuelle."}</p><MapboxRouteMap courier={{ latitude: tracking.courier_lat!, longitude: tracking.courier_lng!, label: gpsFresh ? "Position actualisée du coursier" : "Dernière position connue — ancienne", color: gpsFresh ? "#1f6feb" : "#d97706" }} height={320} /></section>}
+        {hasGps && <section className="ac-card ac-card--pad ac-mb-8"><p className="ac-text-sm" role="status">{gpsFresh ? `Position GPS actualisée à ${new Date(tracking.courier_last_seen_at!).toLocaleTimeString("fr-FR")}. Le coursier affecté est visible en direct.` : "Dernière position GPS ancienne — elle n’est pas présentée comme actuelle."}</p><div className="ac-flex ac-gap-8 ac-mb-8" style={{ flexWrap: "wrap" }}><span className="ac-badge" style={{ background: "#fde2df", color: "#b42318" }}>Rouge : trajet parcouru</span><span className="ac-badge" style={{ background: "#dcfce7", color: "#15803d" }}>Vert : trajet restant</span></div><MapboxRouteMap courier={{ latitude: tracking.courier_lat!, longitude: tracking.courier_lng!, label: gpsFresh ? "Position actualisée du coursier" : "Dernière position connue — ancienne", color: gpsFresh ? "#1f6feb" : "#d97706" }} geometry={gpsFresh ? tracking.remaining_route_geometry : null} traveledGeometry={gpsFresh ? traveledGeometry(tracking.route_geometry, tracking.courier_lat!, tracking.courier_lng!) : null} height={520} /><DeliveryProgressTimeline deliveryMode={tracking.delivery_mode} deliveryStatus={tracking.delivery_status ?? "waiting"} courierName={tracking.courier_name} courierAvatarUrl={tracking.courier_avatar_url} courierPhone={tracking.courier_phone} remainingDistance={tracking.remaining_route_distance_m == null ? null : tracking.remaining_route_distance_m >= 1000 ? `${(tracking.remaining_route_distance_m / 1000).toFixed(1)} km` : `${tracking.remaining_route_distance_m} m`} remainingDuration={tracking.remaining_route_duration_seconds == null ? null : `${Math.max(1, Math.round(tracking.remaining_route_duration_seconds / 60))} min`} /></section>}
         {!hasGps && tracking.delivery_status && !["delivered", "cancelled"].includes(tracking.delivery_status) && <p className="ac-alert ac-alert--info">La position GPS du coursier n’est pas actuellement disponible. Le suivi continue automatiquement.</p>}
         {tracking.delivery_status === "delivered" && <p className="ac-alert ac-alert--success">Livraison terminée. La localisation du coursier n’est plus partagée.</p>}
       </>}

@@ -119,7 +119,12 @@ export default function AdminDashboard({ tab }: Props) {
           setDispatchSecondsInput(String(offerSeconds));
         }
         if (tab === "external_deliveries") setExternalDeliveries(await listAdminDeliveryRequests());
-        if (tab === "orders") setOrders(await listAllOrders());
+        if (tab === "orders") {
+          const [adminOrders, adminShops, adminProfiles] = await Promise.all([listAllOrders(), listShops(), listProfiles()]);
+          setOrders(adminOrders);
+          setShops(adminShops);
+          setProfiles(adminProfiles);
+        }
         if (tab === "incidents") setIncidents(await listDeliveryIncidents("open"));
         if (tab === "referrals") return;
           })();
@@ -297,6 +302,35 @@ export default function AdminDashboard({ tab }: Props) {
     refresh();
   }
 
+  async function handleValidateOrderForDelivery(order: Order) {
+    const fulfillments = order.order_item_fulfillment ?? [];
+    const orderItems = order.order_items ?? [];
+    const allItemsServed = orderItems.length > 0 && orderItems.every((item) => {
+      const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
+      return fulfillment?.status === "served" && fulfillment.quantity_served === item.quantity;
+    });
+    const delivery = order.deliveries?.[0];
+    if (delivery || !allItemsServed || ["delivered", "completed", "cancelled", "refunded"].includes(order.status)) {
+      flashError("Cette commande n’est pas éligible à une validation de regroupement.");
+      return;
+    }
+    setBusyId(`order-group:${order.id}`);
+    const result = await validateOrderForDelivery(order.id);
+    setBusyId(null);
+    if (!result.success) {
+      const errorMessages: Record<string, string> = {
+        admin_required: "Votre session administrative n’est plus valide.",
+        all_order_items_must_be_served: "Le regroupement reste bloqué : tous les articles doivent être servis.",
+        no_active_warehouse: "Aucun entrepôt actif n’est configuré pour créer la livraison.",
+      };
+      const code = Object.keys(errorMessages).find((key) => result.error?.includes(key));
+      flashError(code ? errorMessages[code] : "Le regroupement n’a pas pu être validé. Vérifiez la file opérationnelle.");
+      return;
+    }
+    flashSuccess(`Commande regroupée. Livraison créée${result.deliveryId ? ` #${result.deliveryId.slice(0, 8).toUpperCase()}` : ""} et transmise au workflow de dispatch.`);
+    await refresh();
+  }
+
   async function handleSaveDispatchSeconds() {
     const seconds = Number(dispatchSecondsInput);
     if (!Number.isInteger(seconds) || seconds < 30 || seconds > 600) {
@@ -325,18 +359,6 @@ export default function AdminDashboard({ tab }: Props) {
     } finally {
       setBusyId(null);
     }
-  }
-
-  async function handleValidateOrderForDelivery(order: Order) {
-    setBusyId(order.id);
-    const result = await validateOrderForDelivery(order.id);
-    setBusyId(null);
-    if (!result.success) {
-      flashError(result.error?.includes("all_order_items_must_be_served") ? "Impossible de regrouper : tous les articles doivent être servis par les vendeurs." : "Impossible de valider cette commande pour la livraison.");
-      return;
-    }
-    flashSuccess("Commande validée, colis regroupé et livraison lancée.");
-    refresh();
   }
 
   async function handleResolveIncident(incident: DeliveryIncident, status: "resolved" | "ignored_with_reason") {
@@ -562,6 +584,21 @@ export default function AdminDashboard({ tab }: Props) {
           {orders.map((order) => {
             const expanded = selectedOrderId === order.id;
             const fulfillments = order.order_item_fulfillment ?? [];
+            const preparations = order.shop_preparations ?? [];
+            const delivery = order.deliveries?.[0];
+            const isClosed = ["delivered", "completed", "cancelled", "refunded"].includes(order.status) || delivery?.status === "delivered";
+            const orderItems = order.order_items ?? [];
+            const allItemsServed = orderItems.length > 0 && orderItems.every((item) => {
+              const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
+              return fulfillment?.status === "served" && fulfillment.quantity_served === item.quantity;
+            });
+            const shopGroups = new Map<string, { shop: Shop | undefined; items: typeof order.order_items; preparation: (typeof preparations)[number] | undefined }>();
+            for (const item of order.order_items ?? []) {
+              const key = item.shop_id ?? `unassigned-${item.id}`;
+              const group = shopGroups.get(key) ?? { shop: shops.find((candidate) => candidate.id === item.shop_id), items: [], preparation: item.shop_id ? preparations.find((candidate) => candidate.shop_id === item.shop_id) : undefined };
+              group.items = [...(group.items ?? []), item];
+              shopGroups.set(key, group);
+            }
             return <div key={order.id} className="ac-card ac-card--pad">
               <button className="ac-flex ac-justify-between ac-items-center" style={{ width: "100%", border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }} onClick={() => navigateWithParams({ tab: "orders", order_id: expanded ? undefined : order.id })}>
                 <span className="ac-row__title">Commande {formatOrderReference(order)}</span>
@@ -569,14 +606,47 @@ export default function AdminDashboard({ tab }: Props) {
               </button>
               <p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p>
               {expanded && <div className="ac-list ac-mt-8">
-                {(order.order_items ?? []).map((item) => {
-                  const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
-                  return <div key={item.id} className="ac-row">
-                    <div className="ac-row__main"><span className="ac-row__title">{item.product_name} × {item.quantity}</span><span className="ac-row__meta">{formatFCFA(item.subtotal)} · {fulfillment?.status === "served" ? "Servi" : fulfillment?.status === "unavailable" ? `Indisponible : ${fulfillment.unavailable_reason}` : fulfillment?.status === "cancelled" ? "Annulé" : fulfillment ? "En préparation" : "Suivi non initialisé"}</span></div>
-                    <span className={`ac-badge ${fulfillment?.status === "served" ? "ac-badge--success" : "ac-badge--warning"}`}>{fulfillment?.status ?? "absent"}</span>
-                  </div>;
+                {isClosed ? (
+                  <div className="ac-alert ac-alert--success">Historique : cette commande est déjà livrée ou clôturée. Aucun regroupement ni relance boutique ne s’applique.</div>
+                ) : (
+                  <div className="ac-alert ac-alert--info">File opérationnelle : cette commande n’est pas encore clôturée. Contactez uniquement les boutiques dont les articles restent à servir.</div>
+                )}
+                {!isClosed && delivery && <div className="ac-alert ac-alert--info">Livraison créée : {DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}. Le regroupement est déjà effectué ; utilisez l’onglet Livraisons pour le dispatch.</div>}
+                {!isClosed && !delivery && allItemsServed && <div className="ac-card ac-card--soft ac-card--pad">
+                  <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+                    <div><strong>Regroupement prêt à valider</strong><p className="ac-help-text">Toutes les quantités sont servies, mais aucune livraison n’a encore été créée.</p></div>
+                    <button type="button" className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === `order-group:${order.id}`} onClick={() => void handleValidateOrderForDelivery(order)}>{busyId === `order-group:${order.id}` ? "Validation…" : "Valider le regroupement"}</button>
+                  </div>
+                </div>}
+                {[...shopGroups.entries()].map(([shopKey, group]) => {
+                  const owner = group.shop ? profiles.find((profile) => profile.id === group.shop?.owner_id) : undefined;
+                  const served = group.items?.reduce((sum, item) => sum + (fulfillments.find((candidate) => candidate.order_item_id === item.id)?.quantity_served ?? 0), 0) ?? 0;
+                  const ordered = group.items?.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+                  const ready = group.preparation?.status === "ready";
+                  return <section key={shopKey} className="ac-card ac-card--pad">
+                    <div className="ac-flex ac-justify-between ac-items-center ac-gap-8" style={{ flexWrap: "wrap" }}>
+                      <div className="ac-row__main"><span className="ac-row__title">{group.shop?.name ?? "Boutique non renseignée"}</span><span className="ac-row__meta">{served}/{ordered} quantité(s) servie(s) · dernière préparation : {group.preparation?.updated_at ? formatDateShort(group.preparation.updated_at) : "non renseignée"}</span></div>
+                      <span className={`ac-badge ${ready ? "ac-badge--success" : "ac-badge--warning"}`}>{ready ? "Produits servis" : group.preparation?.status === "cancelled" ? "Préparation annulée" : "À relancer"}</span>
+                    </div>
+                    <div className="ac-detail-grid ac-mt-8">
+                      <div><span className="ac-detail-label">Gérant</span><strong>{owner?.full_name || "Non renseigné"}</strong></div>
+                      <div><span className="ac-detail-label">Téléphone boutique</span><strong>{group.shop?.phone || owner?.phone || "Non renseigné"}</strong></div>
+                      <div><span className="ac-detail-label">Adresse de la boutique</span><strong>{group.shop?.address || "Non renseignée"}</strong></div>
+                      <div><span className="ac-detail-label">État de préparation</span><strong>{group.preparation?.status ?? "Non initialisé"}</strong></div>
+                    </div>
+                    <div className="ac-list ac-mt-8">
+                      {group.items?.map((item) => {
+                        const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
+                        const itemServed = fulfillment?.quantity_served ?? 0;
+                        return <div key={item.id} className="ac-row">
+                          <div className="ac-row__main"><span className="ac-row__title">{item.product_name}</span><span className="ac-row__meta">{itemServed}/{item.quantity} servi(s) · {formatFCFA(item.unit_price)} × {item.quantity} · sous-total {formatFCFA(item.subtotal)}</span></div>
+                          <span className={`ac-badge ${itemServed === item.quantity ? "ac-badge--success" : "ac-badge--warning"}`}>{fulfillment?.status === "unavailable" ? `Indisponible : ${fulfillment.unavailable_reason}` : fulfillment?.status === "cancelled" ? "Annulé" : itemServed === item.quantity ? "Servi" : "En attente"}</span>
+                        </div>;
+                      })}
+                    </div>
+                    {!ready && (group.shop?.phone || owner?.phone) && <a className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" href={`tel:${group.shop?.phone || owner?.phone}`}>Appeler la boutique</a>}
+                  </section>;
                 })}
-                {order.status === "preparing" && <button className="ac-btn ac-btn--primary ac-btn--sm" disabled={busyId === order.id} onClick={() => void handleValidateOrderForDelivery(order)}>Valider le regroupement et lancer la livraison</button>}
               </div>}
             </div>;
           })}

@@ -52,10 +52,10 @@ export async function updateCourierPresence(input: {
 }
 
 export async function listCourierDispatchOffers(): Promise<DispatchOffer[]> {
-  const { data, error } = await supabase.rpc("courier_list_dispatch_offer_details");
+  const { data, error } = await supabase.rpc("courier_list_dispatch_and_transfer_offers");
   if (error) {
     console.error("listCourierDispatchOffers:", error.message);
-    return [];
+    throw error;
   }
   return ((data ?? []) as Array<Omit<DispatchOffer, "id"> & { offer_id: string }>).map(({ offer_id, ...offer }) => ({
     ...offer,
@@ -171,7 +171,7 @@ export async function listCourierMissions(courierId: string): Promise<Delivery[]
     .order("created_at", { ascending: false });
   if (error) {
     console.error("listCourierMissions:", error.message);
-    return [];
+    throw error;
   }
   const missions = (data ?? []) as Delivery[];
   if (missions.length === 0) return missions;
@@ -313,30 +313,56 @@ export async function requestDeliveryTransfer(input: {
   longitude?: number | null;
   accuracyM?: number | null;
 }): Promise<{ success: boolean; transferId?: string; error?: string }> {
-  const { data, error } = await supabase.rpc("courier_request_delivery_transfer", {
-    p_delivery_id: input.deliveryId,
-    p_reason_code: input.reasonCode,
-    p_description: input.description?.trim() || null,
-    p_latitude: input.latitude ?? null,
-    p_longitude: input.longitude ?? null,
-    p_accuracy_m: input.accuracyM ?? null,
-  });
-  if (error) return { success: false, error: error.message };
-  return { success: true, transferId: typeof data === "string" ? data : undefined };
+  try {
+    const { data, error } = await supabase.rpc("courier_request_delivery_transfer", {
+      p_delivery_id: input.deliveryId,
+      p_reason_code: input.reasonCode,
+      p_description: input.description?.trim() || null,
+      p_latitude: input.latitude ?? null,
+      p_longitude: input.longitude ?? null,
+      p_accuracy_m: input.accuracyM ?? null,
+    });
+    if (error) {
+      console.error("requestDeliveryTransfer RPC failed", { code: error.code, message: error.message });
+      const message = error.message.toLowerCase();
+      if (error.code === "23505" || message.includes("transfer_already_open")) {
+        return { success: false, error: "transfer_already_open" };
+      }
+      if (message.includes("delivery_not_accessible")) return { success: false, error: "delivery_not_accessible" };
+      if (message.includes("delivery_not_transferable")) return { success: false, error: "delivery_not_transferable" };
+      if (message.includes("invalid_transfer_reason")) return { success: false, error: "invalid_transfer_reason" };
+      if (message.includes("transfer_description_required")) return { success: false, error: "transfer_description_required" };
+      if (message.includes("authentication_required") || error.code === "401") return { success: false, error: "authentication_required" };
+      if (error.code === "PGRST202" || error.code === "42883") return { success: false, error: "transfer_service_unavailable" };
+      return { success: false, error: "transfer_request_failed" };
+    }
+    if (typeof data !== "string" || !data) {
+      console.error("requestDeliveryTransfer RPC returned no transfer id");
+      return { success: false, error: "transfer_request_failed" };
+    }
+    return { success: true, transferId: data };
+  } catch (cause) {
+    console.error("requestDeliveryTransfer network failure", cause);
+    return { success: false, error: "network_error" };
+  }
 }
 
 export async function listCourierDeliveryTransfers(): Promise<DeliveryTransfer[]> {
-  const { data: userData } = await supabase.auth.getUser();
-  const userId = userData.user?.id;
-  if (!userId) return [];
-  const { data, error } = await supabase
-    .from("delivery_transfer_requests")
-    .select("id,delivery_id,status,reason_code,description,package_picked_up,requested_by,current_courier_id,replacement_courier_id,created_at,decided_at,confirmed_at")
-    .or(`requested_by.eq.${userId},current_courier_id.eq.${userId},replacement_courier_id.eq.${userId}`)
-    .order("created_at", { ascending: false })
-    .limit(50);
-  if (error) return [];
+  const { data, error } = await supabase.rpc("courier_list_delivery_transfers");
+  if (error) throw error;
   return (data ?? []) as DeliveryTransfer[];
+}
+
+export async function acceptDeliveryTransfer(transferId: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("courier_accept_delivery_transfer", { p_transfer_id: transferId });
+  if (error) return { success: false, error: error.message };
+  return { success: data === true };
+}
+
+export async function declineDeliveryTransfer(transferId: string, reason: string): Promise<{ success: boolean; error?: string }> {
+  const { data, error } = await supabase.rpc("courier_decline_delivery_transfer", { p_transfer_id: transferId, p_reason: reason.trim() });
+  if (error) return { success: false, error: error.message };
+  return { success: data === true };
 }
 
 export async function confirmTransferHandover(transferId: string, location?: { latitude?: number | null; longitude?: number | null; accuracyM?: number | null }): Promise<{ success: boolean; error?: string }> {

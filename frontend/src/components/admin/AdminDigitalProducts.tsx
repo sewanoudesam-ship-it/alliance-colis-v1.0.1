@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatDateShort, formatFCFA } from "../../utils/format";
 import { getDigitalPreviewUrl } from "../../services/digitalProductService";
-import { listAdminDigitalProducts, transitionAdminDigitalProduct, type AdminDigitalProduct } from "../../services/adminDigitalService";
+import { listAdminDigitalProducts, restoreAdminDigitalProduct, transitionAdminDigitalProduct, type AdminDigitalProduct } from "../../services/adminDigitalService";
 import Toast from "../shared/Toast";
 
 const STATUS_LABELS: Record<AdminDigitalProduct["status"], string> = { draft: "Brouillon", pending_review: "À valider", published: "Publié", hidden: "Masqué", rejected: "Refusé", suspended: "Suspendu", archived: "Archivé" };
@@ -12,6 +12,7 @@ function availableActions(status: AdminDigitalProduct["status"]) {
   if (status === "published") return ["suspended", "archived"] as const;
   if (status === "suspended") return ["published", "archived"] as const;
   if (status === "draft" || status === "rejected") return ["archived"] as const;
+  if (status === "archived") return ["restore"] as const;
   return [] as const;
 }
 
@@ -42,12 +43,14 @@ export default function AdminDigitalProducts() {
     finally { setPreviewLoadingId(null); }
   }
 
-  async function decide(product: AdminDigitalProduct, nextStatus: "published" | "rejected" | "suspended" | "archived") {
+  async function decide(product: AdminDigitalProduct, nextStatus: "published" | "rejected" | "suspended" | "archived" | "restore") {
     const reason = reasons[product.id]?.trim() ?? "";
-    if (["rejected", "suspended", "archived"].includes(nextStatus) && reason.length < 5) { setError("Un motif d’au moins 5 caractères est obligatoire pour ce changement."); return; }
+    if (reason.length < 5) { setError("Un motif d’au moins 5 caractères est obligatoire pour cette décision."); return; }
     setBusyId(product.id); setError(null);
     try {
-      const result = await transitionAdminDigitalProduct({ product_id: product.id, next_status: nextStatus, reason });
+      const result = nextStatus === "restore"
+        ? await restoreAdminDigitalProduct({ product_id: product.id, reason })
+        : await transitionAdminDigitalProduct({ product_id: product.id, next_status: nextStatus, reason });
       setToast({ type: "success", text: `Produit ${STATUS_LABELS[result.status].toLowerCase()}. Notification vendeur : ${result.notification === "sent" ? "envoyée" : "non confirmée"}.` });
       await load();
     } catch (cause) { setError(cause instanceof Error ? cause.message : "La décision n’a pas pu être enregistrée."); }
@@ -68,7 +71,7 @@ export default function AdminDigitalProducts() {
           {product.cover_image_url ? <img src={product.cover_image_url} alt={`Visuel de couverture : ${product.name}`} style={{ width: 180, height: 180, objectFit: "cover", borderRadius: 12, border: "1px solid var(--ac-border, #ddd)" }} /> : <div className="ac-empty" style={{ width: 180, minHeight: 180, display: "grid", placeItems: "center" }}><span className="ac-text-sm">Aucun visuel</span></div>}
           <div style={{ flex: "1 1 280px" }}><p className="ac-text-sm"><strong>Description</strong><br />{product.description?.trim() || "Aucune description fournie."}</p><p className="ac-text-sm"><strong>Type</strong> : {product.file_kind.toUpperCase()} · <strong>Catégorie</strong> : {product.category_id || "Non renseignée"}</p><p className="ac-text-sm"><strong>Fichier source</strong> : {file ? `${file.original_file_name} · ${file.mime_type} · ${fileSize(file.file_size_bytes)}` : "Absent"}<br />{file?.sha256 ? <><strong>Empreinte SHA-256</strong> : <code>{file.sha256}</code></> : "Empreinte non fournie"}</p><p className="ac-text-sm"><strong>Dernière mise à jour</strong> : {formatDateShort(product.updated_at)}</p></div>
         </div></details>
-        {actions.length > 0 && <div className="ac-mt-16"><textarea className="ac-input" rows={2} placeholder={product.status === "pending_review" ? "Motif obligatoire en cas de refus" : "Motif obligatoire pour suspension ou archivage"} value={reasons[product.id] ?? ""} onChange={(event) => setReasons((current) => ({ ...current, [product.id]: event.target.value }))} /><div className="ac-flex ac-gap-8 ac-mt-8" style={{ flexWrap: "wrap" }}>{actions.map((action) => <button key={action} className={`ac-btn ${action === "published" ? "ac-btn--primary" : action === "rejected" || action === "suspended" ? "ac-btn--danger" : "ac-btn--outline"}`} disabled={busyId === product.id} onClick={() => void decide(product, action)}>{action === "published" ? "Publier" : action === "rejected" ? "Refuser" : action === "suspended" ? "Suspendre" : "Archiver"}</button>)}</div></div>}
+        {actions.length > 0 && <div className="ac-mt-16"><textarea className="ac-input" rows={2} placeholder={product.status === "archived" ? "Motif obligatoire pour restaurer le produit" : product.status === "pending_review" ? "Motif obligatoire en cas de refus" : "Motif obligatoire pour suspension ou archivage"} value={reasons[product.id] ?? ""} onChange={(event) => setReasons((current) => ({ ...current, [product.id]: event.target.value }))} /><div className="ac-flex ac-gap-8 ac-mt-8" style={{ flexWrap: "wrap" }}>{actions.map((action) => <button key={action} className={`ac-btn ${action === "published" || action === "restore" ? "ac-btn--primary" : action === "rejected" || action === "suspended" ? "ac-btn--danger" : "ac-btn--outline"}`} disabled={busyId === product.id} onClick={() => void decide(product, action)}>{action === "published" ? "Publier" : action === "rejected" ? "Refuser" : action === "suspended" ? "Suspendre" : action === "restore" ? "Restaurer pour revue" : "Archiver"}</button>)}</div></div>}
         <details id={`digital-audit-${product.id}`} className="ac-mt-16"><summary className="ac-text-sm">Historique des décisions ({product.audit.length})</summary>{product.audit.length === 0 ? <p className="ac-text-sm ac-mt-8">Aucune décision administrateur enregistrée.</p> : <div className="ac-list ac-mt-8">{product.audit.map((entry) => <div className="ac-row" key={entry.id}><div className="ac-row__main"><span className="ac-row__title">{STATUS_LABELS[entry.previous_status]} → {STATUS_LABELS[entry.new_status]}</span><span className="ac-row__meta">{formatDateShort(entry.created_at)} · admin {entry.actor_id.slice(0, 8)}{entry.reason ? ` · ${entry.reason}` : ""}</span></div></div>)}</div>}</details>
       </article>;
     })}</div>}
