@@ -45,7 +45,8 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
     void getCourierTransferQr(transferId).then((result) => {
       if (cancelled) return;
       setPayload(result.payload);
-      if (result.error) setError(result.error);
+      // Avant la confirmation de la remise, le QR n'est volontairement pas
+      // disponible. Ce n'est pas une erreur à afficher au coursier sortant.
     });
     return () => { cancelled = true; };
   }, [mode, transferId]);
