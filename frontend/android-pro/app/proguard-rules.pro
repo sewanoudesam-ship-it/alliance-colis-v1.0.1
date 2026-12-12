@@ -12,6 +12,15 @@
 #   public *;
 #}
 
+# Plugins Capacitor enregistrés par MainActivity et composants du manifeste.
+-keep class com.alliancecolis.pro.NativeUpdatePlugin { *; }
+-keep class com.alliancecolis.pro.NativeAlertsPlugin { *; }
+-keep class com.alliancecolis.pro.AllianceAlertMessagingService { *; }
+-keep class com.alliancecolis.pro.NativeAlertActionReceiver { *; }
+-keep class com.alliancecolis.pro.CourierLocationPlugin { *; }
+-keep class com.alliancecolis.pro.LocationForegroundService { *; }
+-keep class com.alliancecolis.pro.CourierTokenStore { *; }
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable
