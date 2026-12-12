@@ -4,7 +4,7 @@ import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForDeliveryRequest, g
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
-import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
+import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequest } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import { supabase } from "../../lib/supabase";
@@ -44,6 +44,10 @@ function serviceStatusLabel(status: string, serviceType: CustomerServiceHistoryI
     : DELIVERY_STATUS_LABELS[status] ?? "En cours";
 }
 
+function paymentStatusLabel(status?: string | null) {
+  return status ? PAYMENT_STATUS_LABELS[status] ?? "Statut à vérifier" : "Non renseigné";
+}
+
 export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [serviceHistory, setServiceHistory] = useState<CustomerServiceHistoryItem[]>([]);
@@ -62,7 +66,80 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [paymentSuccessVisible, setPaymentSuccessVisible] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [expandedServiceId, setExpandedServiceId] = useState<string | null>(null);
+  const [expandedLoadingId, setExpandedLoadingId] = useState<string | null>(null);
+  const [expandedPaymentLoading, setExpandedPaymentLoading] = useState(false);
+  const [expandedError, setExpandedError] = useState<string | null>(null);
+  const [expandedPaymentError, setExpandedPaymentError] = useState(false);
+  const [expandedOrder, setExpandedOrder] = useState<Order | null>(null);
+  const [expandedRequest, setExpandedRequest] = useState<DeliveryRequest | null>(null);
+  const [expandedPayment, setExpandedPayment] = useState<Payment | null>(null);
   const actionBusyRef = useRef(false);
+  const expandedRequestRef = useRef(0);
+
+  async function toggleService(item: CustomerServiceHistoryItem) {
+    const serviceKey = `${item.service_type}:${item.service_id}`;
+    if (expandedServiceId === serviceKey) {
+      expandedRequestRef.current += 1;
+      setExpandedServiceId(null);
+      setExpandedLoadingId(null);
+      setExpandedPaymentLoading(false);
+      setExpandedError(null);
+      setExpandedPaymentError(false);
+      setExpandedOrder(null);
+      setExpandedRequest(null);
+      setExpandedPayment(null);
+      return;
+    }
+
+    const requestId = ++expandedRequestRef.current;
+    const cachedOrder = item.service_type === "order"
+      ? orders.find((candidate) => candidate.id === item.service_id) ?? null
+      : null;
+    setExpandedServiceId(serviceKey);
+    setExpandedLoadingId(serviceKey);
+    setExpandedPaymentLoading(true);
+    setExpandedError(null);
+    setExpandedPaymentError(false);
+    setExpandedOrder(cachedOrder);
+    setExpandedRequest(null);
+    setExpandedPayment(null);
+
+    const paymentRequest = item.service_type === "order"
+      ? getPaymentForOrder(item.service_id)
+      : getPaymentForDeliveryRequest(item.service_id);
+    void paymentRequest.then((payment) => {
+      if (requestId !== expandedRequestRef.current) return;
+      setExpandedPayment(payment);
+      setExpandedPaymentLoading(false);
+    }).catch(() => {
+      if (requestId !== expandedRequestRef.current) return;
+      setExpandedPayment(null);
+      setExpandedPaymentError(true);
+      setExpandedPaymentLoading(false);
+    });
+
+    try {
+      if (item.service_type === "order") {
+        const order = await getCustomerOrder(userId, item.service_id);
+        if (requestId !== expandedRequestRef.current) return;
+        const resolvedOrder = order ?? cachedOrder;
+        setExpandedOrder(resolvedOrder);
+        if (!resolvedOrder) setExpandedError("Les détails de cette commande ne sont pas accessibles pour le moment.");
+      } else {
+        const request = await getCustomerDeliveryRequest(item.service_id);
+        if (requestId !== expandedRequestRef.current) return;
+        setExpandedRequest(request);
+        if (!request) setExpandedError("Les détails supplémentaires de cette course ne sont pas accessibles pour le moment.");
+      }
+    } catch {
+      if (requestId === expandedRequestRef.current) {
+        setExpandedError("Impossible de charger les détails du service. Réessayez en touchant à nouveau cette fiche.");
+      }
+    } finally {
+      if (requestId === expandedRequestRef.current) setExpandedLoadingId(null);
+    }
+  }
 
   async function openOrder(order: Order) {
     const currentPayment = await getPaymentForOrder(order.id);
@@ -398,7 +475,100 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       <div className="ac-card ac-card--pad ac-mb-8"><form className="ac-input-group" onSubmit={(event) => { event.preventDefault(); void handleSearchOrder(); }}><input className="ac-input" aria-label="Référence de la commande" placeholder="AC-7F2A1 ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} type="submit" disabled={searchingOrder}>{searchingOrder ? "Recherche…" : "Rechercher"}</button></form>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }} role="alert">{searchError}</p>}</div>
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
       {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
-      <div className="ac-list">{serviceHistory.map((item) => item.service_type === "order" ? <button key={`order-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => { const order = orders.find((candidate) => candidate.id === item.service_id); if (order) void openOrder(order); }}><div className="ac-row__main"><span className="ac-row__title">Commande Marketplace {formatOrderReference(orders.find((candidate) => candidate.id === item.service_id)?.public_reference ? orders.find((candidate) => candidate.id === item.service_id)! : item.service_id)}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(item.status, item.service_type)}</span></button> : <button key={`course-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openDeliveryRequest(item)}><div className="ac-row__main"><span className="ac-row__title">{deliveryModeLabel(item.delivery_mode)} #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {item.pickup_address} → {item.delivery_address} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--brand">{serviceStatusLabel(item.status, item.service_type)}</span></button>)}</div>
+      <div className="ac-list ac-tracking-accordion-list">
+        {serviceHistory.map((item) => {
+          const serviceKey = `${item.service_type}:${item.service_id}`;
+          const detailsId = `tracking-details-${item.service_type}-${item.service_id}`;
+          const expanded = expandedServiceId === serviceKey;
+          const orderSummary = item.service_type === "order" ? orders.find((candidate) => candidate.id === item.service_id) : null;
+          const title = item.service_type === "order"
+            ? `Commande Marketplace ${formatOrderReference(orderSummary?.public_reference ? orderSummary : item.service_id)}`
+            : `${deliveryModeLabel(item.delivery_mode)} #${item.service_id.slice(0, 8).toUpperCase()}`;
+
+          return (
+            <article key={serviceKey} className={`ac-card ac-tracking-accordion${expanded ? " is-open" : ""}`}>
+              <button
+                type="button"
+                className="ac-tracking-accordion__trigger"
+                aria-expanded={expanded}
+                aria-controls={detailsId}
+                onClick={() => { void toggleService(item); }}
+              >
+                <span className="ac-tracking-accordion__main">
+                  <strong className="ac-tracking-accordion__title">{title}</strong>
+                  <span className="ac-tracking-accordion__meta">
+                    {formatDateShort(item.created_at)} · {item.service_type === "order" ? formatFCFA(item.amount) : `${item.pickup_address ?? "Départ"} → ${item.delivery_address} · ${formatFCFA(item.amount)}`}
+                  </span>
+                </span>
+                <span className="ac-tracking-accordion__aside">
+                  <span className={`ac-badge ${item.service_type === "order" ? "ac-badge--neutral" : "ac-badge--brand"}`}>
+                    {serviceStatusLabel(item.status, item.service_type)}
+                  </span>
+                  <span className="ac-tracking-accordion__chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
+                </span>
+              </button>
+
+              {expanded && (
+                <div id={detailsId} className="ac-tracking-accordion__details" role="region" aria-label={`Détails : ${title}`}>
+                  {expandedLoadingId === serviceKey && <p className="ac-tracking-accordion__status" role="status">Chargement des détails…</p>}
+                  {expandedError && <p className="ac-alert ac-alert--danger" role="alert">{expandedError}</p>}
+
+                  {item.service_type === "order" && expandedOrder && (
+                    <>
+                      <div className="ac-tracking-accordion__section-title">Articles achetés</div>
+                      {expandedOrder.order_items?.length ? (
+                        <div className="ac-tracking-accordion__items">
+                          {expandedOrder.order_items.map((orderItem) => (
+                            <div className="ac-tracking-accordion__item" key={orderItem.id}>
+                              <span><strong>{orderItem.product_name}</strong><small>{orderItem.quantity} × {formatFCFA(orderItem.unit_price)}</small></span>
+                              <strong>{formatFCFA(orderItem.subtotal)}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : <p className="ac-tracking-accordion__status">Les articles détaillés ne sont pas disponibles pour cette commande.</p>}
+                      <div className="ac-tracking-accordion__rows">
+                        <div><span>Sous-total articles</span><strong>{formatFCFA(expandedOrder.subtotal)}</strong></div>
+                        <div><span>Livraison</span><strong>{formatFCFA(expandedOrder.delivery_fee)}</strong></div>
+                        <div className="is-total"><span>Total</span><strong>{formatFCFA(expandedOrder.total_amount)}</strong></div>
+                        <div><span>Adresse de livraison</span><strong>{expandedOrder.delivery_address}</strong></div>
+                        {expandedOrder.customer_phone && <div><span>Contact</span><strong>{expandedOrder.customer_phone}</strong></div>}
+                        {expandedOrder.notes && <div className="is-stacked"><span>Instructions</span><strong>{expandedOrder.notes}</strong></div>}
+                      </div>
+                    </>
+                  )}
+
+                  {item.service_type === "delivery_request" && (
+                    <>
+                      <div className="ac-tracking-accordion__section-title">Détails de la course</div>
+                      <div className="ac-tracking-accordion__rows">
+                        <div><span>Service</span><strong>{deliveryModeLabel(expandedRequest?.delivery_mode ?? item.delivery_mode)}</strong></div>
+                        <div><span>Départ</span><strong>{expandedRequest?.pickup_address ?? item.pickup_address ?? "Non renseigné"}</strong></div>
+                        <div><span>Destination</span><strong>{expandedRequest?.delivery_address ?? item.delivery_address}</strong></div>
+                        <div><span>Montant de la course</span><strong>{formatFCFA(Number(expandedRequest?.delivery_fee ?? item.amount))}</strong></div>
+                        {expandedRequest?.route_distance_km != null && <div><span>Distance estimée</span><strong>{Number(expandedRequest.route_distance_km).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} km</strong></div>}
+                        {expandedRequest?.route_duration_seconds != null && <div><span>Durée estimée</span><strong>{Math.max(1, Math.round(Number(expandedRequest.route_duration_seconds) / 60))} min</strong></div>}
+                        {expandedRequest?.pickup_contact_phone && <div><span>Contact collecte</span><strong>{expandedRequest.pickup_contact_phone}</strong></div>}
+                        {expandedRequest?.recipient_phone && <div><span>Contact destinataire</span><strong>{expandedRequest.recipient_phone}</strong></div>}
+                        {expandedRequest?.instructions && <div className="is-stacked"><span>Instructions</span><strong>{expandedRequest.instructions}</strong></div>}
+                      </div>
+                    </>
+                  )}
+
+                  <div className="ac-tracking-accordion__section-title">Paiement</div>
+                  <div className="ac-tracking-accordion__rows">
+                    <div><span>Statut</span><strong>{expandedPaymentLoading ? "Vérification…" : paymentStatusLabel(expandedPayment?.status)}</strong></div>
+                    <div><span>Réseau utilisé</span><strong>{paymentNetworkLabel(expandedPayment?.payment_method)}</strong></div>
+                    {expandedPayment && <div><span>Montant payé</span><strong>{formatFCFA(expandedPayment.amount)}</strong></div>}
+                    {expandedPayment?.transaction_reference && <div><span>Référence</span><strong>{expandedPayment.transaction_reference}</strong></div>}
+                    {expandedPayment && <div><span>Date</span><strong>{formatDateShort(expandedPayment.paid_at ?? expandedPayment.created_at)}</strong></div>}
+                  </div>
+                  {expandedPaymentError && <p className="ac-tracking-accordion__status" role="status">Les autres détails sont affichés, mais le paiement n’a pas pu être relu. Réessayez en repliant puis en rouvrant cette fiche.</p>}
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
     </div>
   );
 }

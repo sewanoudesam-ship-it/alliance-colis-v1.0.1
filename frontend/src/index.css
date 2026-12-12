@@ -2545,3 +2545,59 @@ html.ac-surface-pro {
 .ac-autocomplete-option__address, .ac-autocomplete-option__meta { display: block; overflow-wrap: anywhere; color: var(--ink-soft); font-size: 11px; line-height: 1.35; }
 .ac-autocomplete-option__meta { color: var(--ink-faint); }
 @media (max-width: 520px) { .ac-autocomplete-panel { top: calc(100% - 4px); max-height: min(360px, 48vh); padding: 6px; border-radius: 12px; } .ac-autocomplete-option { min-height: 60px; padding: 9px; } }
+
+/* Accordéons compacts du suivi client : grande cible tactile et détails lisibles. */
+.ac-tracking-accordion-list { gap: 12px; }
+.ac-tracking-accordion { padding: 0; overflow: hidden; }
+.ac-tracking-accordion__trigger {
+  display: flex;
+  width: 100%;
+  min-height: 76px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .16s ease;
+}
+.ac-tracking-accordion__trigger:hover,
+.ac-tracking-accordion__trigger:active,
+.ac-tracking-accordion.is-open .ac-tracking-accordion__trigger { background: var(--brand-tint); }
+.ac-tracking-accordion__trigger:focus-visible { outline: 3px solid var(--brand); outline-offset: -3px; }
+.ac-tracking-accordion__main { display: grid; flex: 1 1 auto; gap: 4px; min-width: 0; }
+.ac-tracking-accordion__title { overflow-wrap: anywhere; font-size: 14px; line-height: 1.3; font-weight: 800; }
+.ac-tracking-accordion__meta { overflow-wrap: anywhere; color: var(--ink-soft); font-size: 12px; line-height: 1.4; }
+.ac-tracking-accordion__aside { display: flex; flex: 0 0 auto; align-items: center; gap: 8px; }
+.ac-tracking-accordion__aside .ac-badge { max-width: 112px; white-space: normal; text-align: center; }
+.ac-tracking-accordion__chevron { display: grid; flex: 0 0 30px; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(255,255,255,.82); color: var(--ink-soft); font-size: 20px; line-height: 1; }
+.ac-tracking-accordion__details { display: grid; gap: 12px; padding: 14px 16px 16px; border-top: 1px solid var(--line); background: rgba(255,255,255,.72); }
+.ac-tracking-accordion__section-title { color: var(--ink); font-size: 13px; font-weight: 850; }
+.ac-tracking-accordion__items { display: grid; gap: 8px; }
+.ac-tracking-accordion__item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid rgba(25,24,39,.08); font-size: 12px; }
+.ac-tracking-accordion__item > span { display: grid; gap: 3px; min-width: 0; }
+.ac-tracking-accordion__item small { color: var(--ink-soft); font-size: 11px; }
+.ac-tracking-accordion__item > strong { flex: 0 0 auto; text-align: right; }
+.ac-tracking-accordion__rows { display: grid; }
+.ac-tracking-accordion__rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgba(25,24,39,.07); font-size: 12px; }
+.ac-tracking-accordion__rows > div > span { color: var(--ink-soft); }
+.ac-tracking-accordion__rows > div > strong { max-width: 62%; overflow-wrap: anywhere; text-align: right; }
+.ac-tracking-accordion__rows > div.is-total { color: var(--ink); font-size: 13px; font-weight: 850; }
+.ac-tracking-accordion__rows > div.is-stacked { flex-direction: column; gap: 4px; }
+.ac-tracking-accordion__rows > div.is-stacked > strong { max-width: 100%; text-align: left; }
+.ac-tracking-accordion__status { margin: 0; color: var(--ink-soft); font-size: 12px; line-height: 1.45; }
+.ac-tracking-accordion__details .ac-alert { margin: 0; }
+@media (max-width: 420px) {
+  .ac-tracking-accordion__trigger { align-items: flex-start; gap: 8px; padding: 13px 12px; }
+  .ac-tracking-accordion__aside { gap: 6px; }
+  .ac-tracking-accordion__aside .ac-badge { max-width: 90px; }
+  .ac-tracking-accordion__chevron { flex-basis: 28px; width: 28px; height: 28px; }
+  .ac-tracking-accordion__details { padding: 12px; }
+}
