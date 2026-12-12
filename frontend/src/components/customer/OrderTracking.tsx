@@ -61,6 +61,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [paymentSuccessVisible, setPaymentSuccessVisible] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const actionBusyRef = useRef(false);
 
   async function openOrder(order: Order) {
@@ -74,6 +75,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     }
     setSelected(order);
     setSelectedRequest(null);
+    setDetailsOpen(false);
     setSelectedPayment(null);
     setActionError(null);
     setActionNotice(null);
@@ -95,6 +97,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     }
     setSelected(null);
     setSelectedRequest(null);
+    setDetailsOpen(false);
     setDelivery(undefined);
     setSelectedRequestPayment(null);
     setSelectedPayment(null);
@@ -285,9 +288,11 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Montant course</span><strong>{formatFCFA(Number(selectedRequest.delivery_fee ?? 0))}</strong></div>
           <div className="ac-flex ac-justify-between"><span className="ac-text-sm">Demandée le</span><span>{formatDateShort(selectedRequest.created_at)}</span></div>
         </div>
-        <details className="ac-card ac-card--pad ac-mb-8">
-          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Détails de la course et du paiement</summary>
-          <div className="ac-mt-8" style={{ display: "grid", gap: 8 }}>
+        <section className="ac-card ac-card--pad ac-mb-8">
+          <button type="button" className="ac-btn ac-btn--ghost" style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
+            <span>Détails de la course et du paiement</span><span aria-hidden="true">{detailsOpen ? "⌃" : "⌄"}</span>
+          </button>
+          {detailsOpen && <div className="ac-mt-8" style={{ display: "grid", gap: 8 }}>
             <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Service</span><strong>{deliveryModeLabel(selectedRequest.delivery_mode)}</strong></div>
             {selectedRequest.pickup_contact_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Contact collecte</span><strong>{selectedRequest.pickup_contact_phone}</strong></div>}
             {selectedRequest.recipient_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Contact destinataire</span><strong>{selectedRequest.recipient_phone}</strong></div>}
@@ -301,8 +306,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
               {confirmedRequestPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{confirmedRequestPayment.transaction_reference}</strong></div>}
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(confirmedRequestPayment.paid_at ?? confirmedRequestPayment.created_at)}</span></div>
             </> : null}
-          </div>
-        </details>
+          </div>}
+        </section>
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">La course est enregistrée. La livraison sera créée après confirmation du paiement.</p></div>}
         {delivery && <><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status] ?? "En cours"}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelectedRequest} /><p className="ac-section-title">Suivi live de la course</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
@@ -337,9 +342,11 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
           <div className="ac-flex ac-justify-between ac-mb-8"><span>Total</span><strong>{formatFCFA(selected.total_amount)}</strong></div>
           <div className="ac-flex ac-justify-between"><span className="ac-text-sm">Passée le</span><span>{formatDateShort(selected.created_at)}</span></div>
         </div>
-        <details className="ac-card ac-card--pad ac-mb-8">
-          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Articles, prix et paiement</summary>
-          <div className="ac-mt-8" style={{ display: "grid", gap: 8 }}>
+        <section className="ac-card ac-card--pad ac-mb-8">
+          <button type="button" className="ac-btn ac-btn--ghost" style={{ width: "100%", justifyContent: "space-between", textAlign: "left" }} aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
+            <span>Articles, prix et paiement</span><span aria-hidden="true">{detailsOpen ? "⌃" : "⌄"}</span>
+          </button>
+          {detailsOpen && <div className="ac-mt-8" style={{ display: "grid", gap: 8 }}>
             {selected.order_items?.length ? <div className="ac-list">{selected.order_items.map((item) => <div className="ac-row" key={item.id}>
               <div className="ac-row__main"><strong className="ac-row__title">{item.product_name}</strong><span className="ac-row__meta">{item.quantity} × {formatFCFA(item.unit_price)}</span></div><strong>{formatFCFA(item.subtotal)}</strong>
             </div>)}</div> : <p className="ac-text-sm">Les articles détaillés ne sont pas disponibles pour cette commande.</p>}
@@ -355,8 +362,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             </> : null}
             {selected.customer_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Téléphone de contact</span><strong>{selected.customer_phone}</strong></div>}
             {selected.notes && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selected.notes}</p></div>}
-          </div>
-        </details>
+          </div>}
+        </section>
 
         {actionError && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">{actionError}</div>}
         {actionNotice && <div className="ac-alert ac-alert--success ac-mb-8" role="status">{actionNotice}</div>}
