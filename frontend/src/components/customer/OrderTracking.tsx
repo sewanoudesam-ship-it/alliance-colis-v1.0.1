@@ -279,7 +279,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(selectedRequestPayment.amount)}</strong></div>
               {selectedRequestPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{selectedRequestPayment.transaction_reference}</strong></div>}
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(selectedRequestPayment.paid_at ?? selectedRequestPayment.created_at)}</span></div>
-            </> : <p className="ac-text-sm">Aucun paiement enregistré pour cette course.</p>}
+            </> : <p className="ac-text-sm">{selectedRequest.status === "paid" ? "Paiement confirmé par le service." : "Paiement non confirmé dans le suivi."}</p>}
           </div>
         </details>
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
@@ -325,7 +325,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant de la tentative</span><strong>{formatFCFA(selectedPayment.amount)}</strong></div>
               {selectedPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{selectedPayment.transaction_reference}</strong></div>}
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(selectedPayment.paid_at ?? selectedPayment.created_at)}</span></div>
-            </> : <p className="ac-text-sm">Aucun paiement enregistré pour cette commande.</p>}
+            </> : <p className="ac-text-sm">{selected.status === "paid" ? "Paiement confirmé par le service." : "Paiement non confirmé dans le suivi."}</p>}
             {selected.customer_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Téléphone de contact</span><strong>{selected.customer_phone}</strong></div>}
             {selected.notes && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selected.notes}</p></div>}
           </div>

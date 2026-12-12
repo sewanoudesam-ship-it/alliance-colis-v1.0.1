@@ -63,6 +63,23 @@ const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
 
 const PAYMENT_STATUS_COLUMNS = "id,order_id,delivery_request_id,digital_order_id,user_id,provider,transaction_reference,amount,status,payment_method,paid_at,created_at,updated_at";
 
+const PAYMENT_PRIORITY = ["paid", "processing", "reconciliation_pending", "pending", "failed", "cancelled", "refunded"] as const;
+
+function paymentPriority(status: string): number {
+  const index = PAYMENT_PRIORITY.indexOf(status as typeof PAYMENT_PRIORITY[number]);
+  return index === -1 ? PAYMENT_PRIORITY.length : index;
+}
+
+async function getLatestRelevantPayment(subjectColumn: "order_id" | "delivery_request_id" | "digital_order_id", subjectId: string): Promise<Payment | null> {
+  const { data, error } = await supabase.from("payments")
+    .select(PAYMENT_STATUS_COLUMNS)
+    .eq(subjectColumn, subjectId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) throw error;
+  return ((data ?? []) as Payment[]).sort((a, b) => paymentPriority(a.status) - paymentPriority(b.status) || Date.parse(b.created_at) - Date.parse(a.created_at))[0] ?? null;
+}
+
 function errorMessage(code: unknown, fallback: string): string | undefined {
   if (typeof code !== "string" || !code) return undefined;
   return PAYMENT_ERROR_MESSAGES[code] ?? fallback;
@@ -168,14 +185,8 @@ export async function checkFeexPayPaymentStatus(paymentId: string): Promise<Feex
 }
 
 export async function getPaymentForOrder(orderId: string): Promise<Payment | null> {
-  const { data, error } = await supabase.from("payments")
-    .select(PAYMENT_STATUS_COLUMNS)
-    .eq("order_id", orderId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) { console.error("getPaymentForOrder:", error.message); throw error; }
-  return data as Payment | null;
+  try { return await getLatestRelevantPayment("order_id", orderId); }
+  catch (error) { console.error("getPaymentForOrder:", error); throw error; }
 }
 
 export async function getPaymentById(paymentId: string): Promise<Payment | null> {
@@ -188,14 +199,8 @@ export async function getPaymentById(paymentId: string): Promise<Payment | null>
 }
 
 export async function getPaymentForDeliveryRequest(deliveryRequestId: string): Promise<Payment | null> {
-  const { data, error } = await supabase.from("payments")
-    .select(PAYMENT_STATUS_COLUMNS)
-    .eq("delivery_request_id", deliveryRequestId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) { console.error("getPaymentForDeliveryRequest:", error.message); throw error; }
-  return data as Payment | null;
+  try { return await getLatestRelevantPayment("delivery_request_id", deliveryRequestId); }
+  catch (error) { console.error("getPaymentForDeliveryRequest:", error); throw error; }
 }
 
 export async function getPaymentForDigitalOrder(digitalOrderId: string): Promise<Payment | null> {
