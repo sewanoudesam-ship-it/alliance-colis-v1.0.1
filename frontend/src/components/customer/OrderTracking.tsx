@@ -64,6 +64,14 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const actionBusyRef = useRef(false);
 
   async function openOrder(order: Order) {
+    const currentPayment = await getPaymentForOrder(order.id);
+    if (currentPayment?.status !== "paid") {
+      setSelected(null);
+      setSelectedRequest(null);
+      setDelivery(undefined);
+      setActionError("Cette commande n’est pas disponible dans le suivi tant que le paiement n’est pas confirmé.");
+      return;
+    }
     setSelected(order);
     setSelectedRequest(null);
     setSelectedPayment(null);
@@ -71,21 +79,28 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     setActionNotice(null);
     setPaymentSuccessVisible(false);
     setDelivery(undefined);
-    const [currentPayment, currentDelivery] = await Promise.all([getPaymentForOrder(order.id), getDeliveryByOrder(order.id)]);
+    const currentDelivery = await getDeliveryByOrder(order.id);
     setSelectedPayment(currentPayment);
     setDelivery(currentDelivery);
   }
 
   async function openDeliveryRequest(item: CustomerServiceHistoryItem) {
+    const currentPayment = await getPaymentForDeliveryRequest(item.service_id);
+    if (currentPayment?.status !== "paid") {
+      setSelected(null);
+      setSelectedRequest(null);
+      setDelivery(undefined);
+      setActionError("Cette course n’est pas disponible dans le suivi tant que le paiement n’est pas confirmé.");
+      return;
+    }
     setSelected(null);
     setSelectedRequest(null);
     setDelivery(undefined);
     setSelectedRequestPayment(null);
     setSelectedPayment(null);
-    const [request, currentDelivery, currentPayment] = await Promise.all([
+    const [request, currentDelivery] = await Promise.all([
       getCustomerDeliveryRequest(item.service_id),
       getDeliveryByRequest(item.service_id),
-      getPaymentForDeliveryRequest(item.service_id),
     ]);
     setSelectedRequest(request);
     setDelivery(currentDelivery);
@@ -284,7 +299,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(confirmedRequestPayment.amount)}</strong></div>
               {confirmedRequestPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{confirmedRequestPayment.transaction_reference}</strong></div>}
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(confirmedRequestPayment.paid_at ?? confirmedRequestPayment.created_at)}</span></div>
-            </> : <p className="ac-text-sm">Aucun paiement confirmé à afficher dans l’historique.</p>}
+            </> : null}
           </div>
         </details>
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
@@ -301,11 +316,10 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
   if (selected) {
     const confirmedSelectedPayment = selectedPayment?.status === "paid" ? selectedPayment : null;
-    const paymentInProgress = ["pending", "processing", "reconciliation_pending"].includes(selectedPayment?.status ?? "");
-    const canShowPayment = ["payment_pending", "pending"].includes(selected.status) && selectedPayment?.status !== "paid" && !paymentInProgress;
-    // L’annulation est volontairement masquée dès qu’un enregistrement de paiement
-    // existe. Le RPC reste l’autorité finale en cas d’état obsolète ou ambigu.
-    const canShowCancel = ["payment_pending", "pending"].includes(selected.status) && !selectedPayment;
+    // Le module Suivi ne permet aucune action financière : seuls les services
+    // déjà confirmés par le RPC et par le paiement `paid` peuvent y entrer.
+    const canShowPayment = false;
+    const canShowCancel = false;
 
     return (
       <div>
@@ -336,7 +350,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(confirmedSelectedPayment.amount)}</strong></div>
               {confirmedSelectedPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{confirmedSelectedPayment.transaction_reference}</strong></div>}
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(confirmedSelectedPayment.paid_at ?? confirmedSelectedPayment.created_at)}</span></div>
-            </> : <p className="ac-text-sm">Aucun paiement confirmé à afficher dans l’historique.</p>}
+            </> : null}
             {selected.customer_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Téléphone de contact</span><strong>{selected.customer_phone}</strong></div>}
             {selected.notes && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selected.notes}</p></div>}
           </div>
@@ -344,8 +358,6 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
         {actionError && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">{actionError}</div>}
         {actionNotice && <div className="ac-alert ac-alert--success ac-mb-8" role="status">{actionNotice}</div>}
-        {selectedPayment?.status === "failed" && <div className="ac-alert ac-alert--info ac-mb-8" role="status">Aucun paiement confirmé n’est enregistré pour cette commande.</div>}
-
         {(canShowPayment || canShowCancel) && (
           <div className="ac-card ac-card--pad ac-mb-8">
             <h3 className="ac-mb-8">Actions sur la commande</h3>
@@ -360,8 +372,6 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             {canShowCancel && <button className="ac-btn ac-btn--danger ac-mt-8" disabled={actionBusy} onClick={() => void cancelSelectedOrder()}>Annuler ma commande</button>}
           </div>
         )}
-
-        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement.</div>}
 
         <OrderShareManager orderId={selected.id} isDeliveryCompleted={delivery?.status === "delivered"} />
 

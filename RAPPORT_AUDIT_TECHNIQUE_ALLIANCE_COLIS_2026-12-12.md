@@ -9,11 +9,12 @@
 
 Le défaut montré par la capture est démontré dans le code. Le suivi client utilisait l’état métier `payment_pending` comme s’il s’agissait d’un statut de paiement. Le même risque existait dans le suivi partagé : les projections SQL copiaient le dernier statut de `payments` sans filtrer `paid`.
 
-La correction locale est appliquée sur trois niveaux :
+La correction est appliquée sur quatre niveaux :
 
 1. la liste principale « Suivi » ne traduit plus `payment_pending` par « Paiement en attente » ;
 2. le suivi partagé public n’affiche le paiement que lorsque la valeur est strictement `paid` ;
 3. une migration SQL nettoie les projections existantes et fait en sorte que les prochaines projections ne stockent que `paid` ou `NULL`.
+4. le RPC `list_customer_service_history` exclut désormais les commandes et courses qui ne possèdent pas au moins un paiement strictement `paid` ; une ouverture directe ou une recherche est également refusée par le frontend si le paiement courant n’est pas `paid`.
 
 Les lignes de paiement restent en base. Elles restent donc disponibles pour la réconciliation financière et les espaces internes. Aucun paiement n’est supprimé par cette correction.
 
@@ -57,6 +58,8 @@ La liste principale applique cette fonction avec le type de service dans `fronte
 
 Le détail d’une commande ou d’une course n’affiche le bloc financier que lorsque `selectedPayment?.status === 'paid'`. Cette règle était déjà présente dans le commit `c4fb9a3` et est conservée.
 
+Le détail ne propose plus d’action de paiement ou d’annulation dans le module Suivi et ne présente plus de message indiquant l’absence d’un paiement confirmé. Le paiement et les actions de reprise restent traités dans les parcours métier dédiés, hors de ce module client.
+
 ### Suivi partagé/public
 
 Dans `frontend/src/components/customer/PublicOrderSharePage.tsx:77`, le paiement est rendu uniquement si `tracking.payment_status === 'paid'`. Toute autre valeur est ignorée par l’interface.
@@ -72,6 +75,10 @@ La nouvelle migration `supabase/migrations/20261212123000_customer_tracking_paid
 
 La protection est volontairement redondante : le backend ne projette plus les états non validés et le frontend refuse de les rendre si une ancienne projection les contient encore.
 
+### Historique client filtré côté serveur
+
+La migration `20261212124000_customer_tracking_only_paid_services.sql` remplace le RPC `list_customer_service_history(integer, integer)` sans modifier sa signature de retour. Les deux branches du RPC utilisent `EXISTS` sur `public.payments` avec `p.status = 'paid'`. Les lignes `pending`, `processing`, `failed`, `cancelled`, `refunded` et `reconciliation_pending` restent en base et ne sont pas supprimées.
+
 ## Vérifications exécutées
 
 Les contrôles exécutés dans `/home/ubuntu/alliance-colis-v1.0.1/frontend` sont verts :
@@ -85,13 +92,14 @@ Le build a généré le frontend Vite, les métadonnées de partage boutique et 
 
 ## État Git et publication
 
-Les fichiers suivants sont modifiés localement :
+Les fichiers suivants sont modifiés pour cette correction :
 
 - `frontend/src/components/customer/OrderTracking.tsx` ;
 - `frontend/src/components/customer/PublicOrderSharePage.tsx` ;
-- `supabase/migrations/20261212123000_customer_tracking_paid_payment_only.sql`.
+- `supabase/migrations/20261212123000_customer_tracking_paid_payment_only.sql` ;
+- `supabase/migrations/20261212124000_customer_tracking_only_paid_services.sql`.
 
-La migration a été appliquée au projet Supabase `cyhegnomrlzdbeepfnia`. Elle est enregistrée sous `customer_tracking_paid_payment_only`.
+Les migrations ont été appliquées au projet Supabase `cyhegnomrlzdbeepfnia` sous `customer_tracking_paid_payment_only` puis `customer_tracking_only_paid_services`.
 
 La vérification exécutée sur la base retourne `has_invalid_payment_status: false` pour les projections de suivi existantes.
 
@@ -105,13 +113,13 @@ Le workflow `.github/workflows/mobile-android.yml` sépare les builds Client et 
 
 L’analyse locale ne fournit pas une preuve d’exécution GitHub ni une preuve de déploiement Cloudflare. Aucune anomalie CI supplémentaire n’est donc classée comme démontrée dans ce rapport.
 
-## Plan de correction restant
+## Vérification finale et périmètre restant
 
-### P1 — vérifier la migration sur l’environnement cible
+### P1 — test fonctionnel avec un compte client de test
 
-La migration `20261212123000_customer_tracking_paid_payment_only.sql` est appliquée sur le projet Supabase cible. Une vérification SQL confirme qu’aucune projection existante ne conserve un `payment_status` différent de `paid`.
+Les deux migrations sont appliquées sur le projet Supabase cible. Une vérification SQL confirme qu’aucune projection existante ne conserve un `payment_status` différent de `paid`.
 
-Il reste à exécuter un test fonctionnel avec un compte client de test pour confirmer qu’une commande associée à un paiement `pending`, `processing`, `failed`, `cancelled`, `refunded` ou `reconciliation_pending` ne retourne jamais un `payment_status` non nul dans le suivi partagé.
+Un test fonctionnel authentifié avec un compte client de test reste recommandé pour confirmer directement l’absence d’une commande/course non payée dans la réponse RPC. Le filtre SQL est toutefois désormais présent dans la définition déployée.
 
 ### P1 — tests fonctionnels de non-régression
 
@@ -146,9 +154,10 @@ Poursuivre séparément l’audit des fonctions Edge, RLS, transitions de livrai
 
 La correction sera considérée comme fonctionnellement validée lorsque :
 
-1. le badge « Paiement en attente » n’apparaîtra plus dans la liste Suivi pour une commande non payée ;
-2. un paiement non `paid` ne sera pas rendu dans le détail client ;
-3. un paiement non `paid` ne sera pas rendu dans un lien de suivi partagé ;
-4. les lignes `payments` seront toujours accessibles aux traitements internes autorisés ;
-5. la migration sera appliquée sur l’environnement cible ;
-6. les tests frontend, SQL et CI seront verts sur le commit publié.
+1. une commande/course non payée n’apparaît plus dans la liste Suivi ;
+2. une ouverture directe ou une recherche d’un service non `paid` est refusée ;
+3. un paiement non `paid` ne sera pas rendu dans le détail client ;
+4. un paiement non `paid` ne sera pas rendu dans un lien de suivi partagé ;
+5. les lignes `payments` seront toujours accessibles aux traitements internes autorisés ;
+6. les migrations sont appliquées sur l’environnement cible ;
+7. les tests frontend, SQL et CI sont verts sur le commit publié.
