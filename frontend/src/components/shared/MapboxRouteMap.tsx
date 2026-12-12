@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import mapboxgl from "mapbox-gl";
-import "mapbox-gl/dist/mapbox-gl.css";
+import type mapboxgl from "mapbox-gl";
+import { loadMapboxGL } from "../../lib/mapboxGLLoader";
 
 type Point = { latitude: number; longitude: number; label: string; color: string };
 type Props = { courier: Point; destination?: Point | null; geometry?: GeoJSON.Geometry | null; traveledGeometry?: GeoJSON.Geometry | null; height?: number | string; className?: string };
@@ -36,41 +36,51 @@ export default function MapboxRouteMap({ courier, destination, geometry, travele
   useEffect(() => {
     const token = import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN?.trim();
     if (!containerRef.current || !token) return undefined;
-    mapboxgl.accessToken = token;
-    const map = new mapboxgl.Map({
-      container: containerRef.current,
-      style: "mapbox://styles/mapbox/streets-v12",
-      center: [courier.longitude, courier.latitude],
-      zoom: 14,
-      attributionControl: true,
-    });
-    mapRef.current = map;
-    map.addControl(new mapboxgl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
-    const markAsInteracted = () => { userInteractedRef.current = true; };
-    map.on("dragstart", markAsInteracted);
-    map.on("zoomstart", markAsInteracted);
-    map.on("rotatestart", markAsInteracted);
-    const resizeObserver = new ResizeObserver(() => map.resize());
-    resizeObserver.observe(containerRef.current);
-    const routeId = "alliance-live-route";
-    const traveledRouteId = "alliance-traveled-route";
-    map.on("load", () => {
-      const line = coordinatesFromGeometry(geometry);
-      const traveledLine = coordinatesFromGeometry(traveledGeometry);
-      map.addSource(routeId, { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line.length >= 2 ? line : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } } });
-      map.addLayer({ id: routeId, type: "line", source: routeId, paint: { "line-color": "#1f9d55", "line-width": 5, "line-opacity": 0.92 } });
-      map.addSource(traveledRouteId, { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: traveledLine.length >= 2 ? traveledLine : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } } });
-      map.addLayer({ id: traveledRouteId, type: "line", source: traveledRouteId, paint: { "line-color": "#d92d20", "line-width": 5, "line-opacity": 0.92 } });
-      loadedRef.current = true;
-      setMapReady(true);
+    let disposed = false;
+    let map: mapboxgl.Map | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    void loadMapboxGL().then((mapboxgl) => {
+      if (disposed || !containerRef.current) return;
+      mapboxgl.accessToken = token;
+      map = new mapboxgl.Map({
+        container: containerRef.current,
+        style: "mapbox://styles/mapbox/streets-v12",
+        center: [courier.longitude, courier.latitude],
+        zoom: 14,
+        attributionControl: true,
+      });
+      mapRef.current = map;
+      map.addControl(new mapboxgl.NavigationControl({ showCompass: true, visualizePitch: true }), "top-right");
+      const markAsInteracted = () => { userInteractedRef.current = true; };
+      map.on("dragstart", markAsInteracted);
+      map.on("zoomstart", markAsInteracted);
+      map.on("rotatestart", markAsInteracted);
+      resizeObserver = new ResizeObserver(() => map?.resize());
+      resizeObserver.observe(containerRef.current);
+      const routeId = "alliance-live-route";
+      const traveledRouteId = "alliance-traveled-route";
+      map.on("load", () => {
+        if (disposed || !map) return;
+        const line = coordinatesFromGeometry(geometry);
+        const traveledLine = coordinatesFromGeometry(traveledGeometry);
+        map.addSource(routeId, { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line.length >= 2 ? line : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } } });
+        map.addLayer({ id: routeId, type: "line", source: routeId, paint: { "line-color": "#1f9d55", "line-width": 5, "line-opacity": 0.92 } });
+        map.addSource(traveledRouteId, { type: "geojson", data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: traveledLine.length >= 2 ? traveledLine : [[courier.longitude, courier.latitude], [courier.longitude, courier.latitude]] } } });
+        map.addLayer({ id: traveledRouteId, type: "line", source: traveledRouteId, paint: { "line-color": "#d92d20", "line-width": 5, "line-opacity": 0.92 } });
+        loadedRef.current = true;
+        setMapReady(true);
+      });
+    }).catch((error: unknown) => {
+      if (!disposed) console.error("MapboxRouteMap.load:", error);
     });
     return () => {
-      resizeObserver.disconnect();
+      disposed = true;
+      resizeObserver?.disconnect();
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
       loadedRef.current = false;
       setMapReady(false);
-      map.remove();
+      map?.remove();
       mapRef.current = null;
     };
     // The map is initialized once; the update effect synchronizes its data.
@@ -80,6 +90,8 @@ export default function MapboxRouteMap({ courier, destination, geometry, travele
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    const mapboxgl = window.mapboxgl;
+    if (!mapboxgl) return;
     markersRef.current.forEach((marker) => marker.remove());
     if (!loadedRef.current) return;
     const line = coordinatesFromGeometry(geometry);
@@ -104,7 +116,8 @@ export default function MapboxRouteMap({ courier, destination, geometry, travele
 
   function recenterMap() {
     const map = mapRef.current;
-    if (!map) return;
+    const mapboxgl = window.mapboxgl;
+    if (!map || !mapboxgl) return;
     userInteractedRef.current = false;
     fittedRef.current = false;
     const line = coordinatesFromGeometry(geometry);

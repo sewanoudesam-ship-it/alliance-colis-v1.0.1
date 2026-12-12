@@ -1,20 +1,3 @@
-import { jsPDF } from "jspdf";
-import * as XLSX from "xlsx";
-import {
-  AlignmentType,
-  BorderStyle,
-  Document,
-  HeadingLevel,
-  Header,
-  Packer,
-  Paragraph,
-  ShadingType,
-  Table,
-  TableCell,
-  TableRow,
-  TextRun,
-  WidthType,
-} from "docx";
 import type { AdminConfirmedOrderPayment } from "./adminControlService";
 import type { LogisticsQueueItem, Order } from "../types";
 
@@ -130,7 +113,8 @@ export function exportAdminReportCsv(data: AdminReportData): void {
   downloadBlob(new Blob(["\ufeff", lines.join("\n")], { type: "text/csv;charset=utf-8" }), fileName(data, "csv"));
 }
 
-export function exportAdminReportExcel(data: AdminReportData): void {
+export async function exportAdminReportExcel(data: AdminReportData): Promise<void> {
+  const XLSX = await import("xlsx");
   const summary = [
     ["ALLIANCE COLIS", "Rapport des mouvements de la plateforme"],
     ["Période", `${data.from} au ${data.to}`],
@@ -161,12 +145,13 @@ export function exportAdminReportExcel(data: AdminReportData): void {
   downloadBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), fileName(data, "xlsx"));
 }
 
-function pdfCell(value: string, x: number, y: number, width: number, pdf: jsPDF): void {
+function pdfCell(value: string, x: number, y: number, width: number, pdf: import("jspdf").jsPDF): void {
   const lines = pdf.splitTextToSize(value, width - 4) as string[];
   pdf.text(lines.slice(0, 2), x + 2, y + 4);
 }
 
-export function exportAdminReportPdf(data: AdminReportData): void {
+export async function exportAdminReportPdf(data: AdminReportData): Promise<void> {
+  const { jsPDF } = await import("jspdf");
   const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -241,7 +226,8 @@ export function exportAdminReportPdf(data: AdminReportData): void {
   pdf.save(fileName(data, "pdf"));
 }
 
-function docxCell(text: string, header = false): TableCell {
+function docxCell(text: string, header: boolean, docx: typeof import("docx")): InstanceType<typeof docx.TableCell> {
+  const { TableCell, ShadingType, Paragraph, TextRun } = docx;
   return new TableCell({
     shading: header ? { fill: BRAND_BLUE, type: ShadingType.CLEAR } : undefined,
     margins: { top: 100, bottom: 100, left: 100, right: 100 },
@@ -250,12 +236,14 @@ function docxCell(text: string, header = false): TableCell {
 }
 
 export async function exportAdminReportWord(data: AdminReportData): Promise<void> {
+  const docx = await import("docx");
+  const { AlignmentType, BorderStyle, Document, HeadingLevel, Header, Packer, Paragraph, Table, TableRow, TextRun, WidthType } = docx;
   const headers = ["Date", "Commande", "Statut", "Montant", "Paiement", "Logistique", "Blocage", "Adresse"];
   const rows = data.rows.map((row) => [row.date, row.orderId, row.status, formatMoney(row.amount), row.paymentStatus, row.logisticsStage, row.blocker, row.address]);
   const table = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
     borders: { insideHorizontal: { style: BorderStyle.SINGLE, size: 2, color: "DDE5EE" }, insideVertical: { style: BorderStyle.SINGLE, size: 2, color: "DDE5EE" }, top: { style: BorderStyle.SINGLE, size: 2, color: "DDE5EE" }, bottom: { style: BorderStyle.SINGLE, size: 2, color: "DDE5EE" }, left: { style: BorderStyle.SINGLE, size: 2, color: "DDE5EE" }, right: { style: BorderStyle.SINGLE, size: 2, color: "DDE5EE" } },
-    rows: [new TableRow({ children: headers.map((header) => docxCell(header, true)) }), ...rows.map((row) => new TableRow({ children: row.map((value) => docxCell(value)) }))],
+    rows: [new TableRow({ children: headers.map((header) => docxCell(header, true, docx)) }), ...rows.map((row) => new TableRow({ children: row.map((value) => docxCell(value, false, docx)) }))],
   });
   const document = new Document({
     creator: "Alliance Colis",

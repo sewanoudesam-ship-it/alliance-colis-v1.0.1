@@ -8,6 +8,21 @@ export default defineConfig({
   plugins: [react()],
   build: {
     manifest: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'vendor',
+              test: /node_modules[\\/]/,
+              minSize: 24 * 1024,
+              maxSize: 420 * 1024,
+              entriesAware: true,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     // Pas d’exposition réseau ni de confiance aveugle au Host header par défaut.

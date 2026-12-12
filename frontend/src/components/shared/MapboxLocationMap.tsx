@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import mapboxgl from "mapbox-gl";
-import "mapbox-gl/dist/mapbox-gl.css";
+import type mapboxgl from "mapbox-gl";
+import { loadMapboxGL } from "../../lib/mapboxGLLoader";
 
 const VISUAL_RADIUS_KM = 3;
 const EARTH_RADIUS_KM = 6371;
@@ -116,51 +116,63 @@ export default function MapboxLocationMap({
   useEffect(() => {
     const token = import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN?.trim();
     if (!containerRef.current || !token) return undefined;
-    mapboxgl.accessToken = token;
-    const map = new mapboxgl.Map({
-      container: containerRef.current,
-      style: "mapbox://styles/mapbox/streets-v12",
-      center: [longitude, latitude],
-      zoom: 15,
-      attributionControl: true,
+    let disposed = false;
+    let map: mapboxgl.Map | null = null;
+    let marker: mapboxgl.Marker | null = null;
+    let popup: mapboxgl.Popup | null = null;
+    void loadMapboxGL().then((mapboxgl) => {
+      if (disposed || !containerRef.current) return;
+      mapboxgl.accessToken = token;
+      const mapInstance = new mapboxgl.Map({
+        container: containerRef.current,
+        style: "mapbox://styles/mapbox/streets-v12",
+        center: [longitude, latitude],
+        zoom: 15,
+        attributionControl: true,
+      });
+      map = mapInstance;
+      mapRef.current = mapInstance;
+      const markerInstance = new mapboxgl.Marker({ element: createMarkerElement(), draggable: !disabled })
+        .setLngLat([longitude, latitude])
+        .addTo(mapInstance);
+      marker = markerInstance;
+      markerRef.current = markerInstance;
+      const popupInstance = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 22 })
+        .setLngLat([longitude, latitude])
+        .setText(label.trim() || "Point GPS sélectionné")
+        .addTo(mapInstance);
+      popup = popupInstance;
+      popupRef.current = popupInstance;
+      const circleId = "alliance-delivery-radius";
+      const sourceData = {
+        type: "Feature" as const,
+        geometry: { type: "Polygon" as const, coordinates: [circleCoordinates(referenceRef.current.latitude, referenceRef.current.longitude, VISUAL_RADIUS_KM)] },
+        properties: {},
+      };
+      mapInstance.on("load", () => {
+        if (disposed) return;
+        if (!mapInstance.getSource(circleId)) {
+          mapInstance.addSource(circleId, { type: "geojson", data: sourceData });
+          mapInstance.addLayer({ id: `${circleId}-fill`, type: "fill", source: circleId, paint: { "fill-color": "#f97316", "fill-opacity": 0.08 } });
+          mapInstance.addLayer({ id: `${circleId}-line`, type: "line", source: circleId, paint: { "line-color": "#f97316", "line-width": 2, "line-dasharray": [2, 2] } });
+        }
+        syncGpsAccuracyLayer(mapInstance, latitude, longitude, gpsAccuracyRef.current);
+      });
+      const selectPoint = (next: mapboxgl.LngLat) => {
+        if (!disabledRef.current) onChangeRef.current(next.lat, next.lng, { resolutionId: null, source: "manual_confirmation" });
+      };
+      markerInstance.on("dragend", () => selectPoint(markerInstance.getLngLat()));
+      mapInstance.on("click", (event) => selectPoint(event.lngLat));
+    }).catch((error: unknown) => {
+      if (!disposed) console.error("MapboxLocationMap.load:", error);
     });
-    mapRef.current = map;
-    const marker = new mapboxgl.Marker({ element: createMarkerElement(), draggable: !disabled })
-      .setLngLat([longitude, latitude])
-      .addTo(map);
-    markerRef.current = marker;
-    const popup = new mapboxgl.Popup({ closeButton: false, closeOnClick: false, offset: 22 })
-      .setLngLat([longitude, latitude])
-      .setText(label.trim() || "Point GPS sélectionné")
-      .addTo(map);
-    popupRef.current = popup;
-    const circleId = "alliance-delivery-radius";
-    const sourceData = {
-      type: "Feature" as const,
-      geometry: { type: "Polygon" as const, coordinates: [circleCoordinates(referenceRef.current.latitude, referenceRef.current.longitude, VISUAL_RADIUS_KM)] },
-      properties: {},
-    };
-    map.on("load", () => {
-      if (!map.getSource(circleId)) {
-        map.addSource(circleId, { type: "geojson", data: sourceData });
-        map.addLayer({ id: `${circleId}-fill`, type: "fill", source: circleId, paint: { "fill-color": "#f97316", "fill-opacity": 0.08 } });
-        map.addLayer({ id: `${circleId}-line`, type: "line", source: circleId, paint: { "line-color": "#f97316", "line-width": 2, "line-dasharray": [2, 2] } });
-      }
-      syncGpsAccuracyLayer(map, latitude, longitude, gpsAccuracyRef.current);
-    });
-    const selectPoint = (next: mapboxgl.LngLat) => {
-      if (!disabledRef.current) {
-        onChangeRef.current(next.lat, next.lng, { resolutionId: null, source: "manual_confirmation" });
-      }
-    };
-    marker.on("dragend", () => selectPoint(marker.getLngLat()));
-    map.on("click", (event) => selectPoint(event.lngLat));
     return () => {
-      marker.remove();
+      disposed = true;
+      marker?.remove();
       markerRef.current = null;
-      popup.remove();
+      popup?.remove();
       popupRef.current = null;
-      map.remove();
+      map?.remove();
       mapRef.current = null;
     };
     // The map is intentionally created once per screen; position updates use the effect below.

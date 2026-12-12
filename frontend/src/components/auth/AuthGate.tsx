@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { supabase } from "../../lib/supabase";
 import useReferralProgramStatus from "../../hooks/useReferralProgramStatus";
 import { COUNTRIES } from "../../lib/constants";
 import { TERMS_VERSION, TERMS_SECTIONS, PRIVACY_SECTIONS } from "../../lib/legalContent";
 import { brandVisuals } from "../../lib/brandVisuals";
-import LegalPage from "../legal/LegalPage";
 import Footer from "../layout/Footer";
 import logo from "../../assets/logo.webp";
 import type { AuthError } from "@supabase/supabase-js";
+
+const LegalPage = lazy(() => import("../legal/LegalPage"));
 
 /**
  * Convertit une erreur Supabase Auth en message lisible. Filet de sécurité
@@ -309,10 +310,10 @@ export default function AuthGate({ initialReferralCode = "" }: AuthGateProps) {
   }
 
   if (legalView === "terms") {
-    return <LegalPage title="Conditions d'utilisation" sections={TERMS_SECTIONS} onClose={() => setLegalView(null)} />;
+    return <Suspense fallback={<div className="ac-skeleton" style={{ height: 200 }} role="status" aria-label="Chargement des conditions" />}><LegalPage title="Conditions d'utilisation" sections={TERMS_SECTIONS} onClose={() => setLegalView(null)} /></Suspense>;
   }
   if (legalView === "privacy") {
-    return <LegalPage title="Politique de confidentialité" sections={PRIVACY_SECTIONS} onClose={() => setLegalView(null)} />;
+    return <Suspense fallback={<div className="ac-skeleton" style={{ height: 200 }} role="status" aria-label="Chargement de la politique de confidentialité" />}><LegalPage title="Politique de confidentialité" sections={PRIVACY_SECTIONS} onClose={() => setLegalView(null)} /></Suspense>;
   }
 
   return (

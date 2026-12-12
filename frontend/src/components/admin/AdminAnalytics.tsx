@@ -111,8 +111,8 @@ export default function AdminAnalytics({ orders, logisticsQueue, confirmedPaymen
     if (reportFrom > reportTo) { setReportError("La date de début doit être antérieure ou égale à la date de fin."); return; }
     setExporting(format);
     try {
-      if (format === "pdf") exportAdminReportPdf(reportData);
-      if (format === "excel") exportAdminReportExcel(reportData);
+      if (format === "pdf") await exportAdminReportPdf(reportData);
+      if (format === "excel") await exportAdminReportExcel(reportData);
       if (format === "word") await exportAdminReportWord(reportData);
     } catch (error) {
       setReportError(error instanceof Error ? error.message : "Impossible de générer le rapport.");

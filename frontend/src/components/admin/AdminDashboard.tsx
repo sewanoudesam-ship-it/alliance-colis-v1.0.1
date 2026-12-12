@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { getKycSignedUrl, listKycCases, reviewAdminKyc, reviewKycDocument, reviewKycEmergencyContact, type AdminKycItem } from "../../services/kycService";
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
@@ -9,22 +9,23 @@ import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/i
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
-import WarehouseSettings from "./WarehouseSettings";
-import AdminAnalytics from "./AdminAnalytics";
-import AdminWithdrawals from "./AdminWithdrawals";
-import LiveTracking from "../tracking/LiveTracking";
-import AdminControlCenter from "./AdminControlCenter";
-import AdminSupport from "./AdminSupport";
-import AdminReferrals from "./AdminReferrals";
-import AdminDigitalProducts from "./AdminDigitalProducts";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
 import type { AdminUser, Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident, KycCaseDocument } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
 import { listAdminConfirmedOrderPayments, type AdminConfirmedOrderPayment } from "../../services/adminControlService";
-import AdminDeliveryTransfers from "./AdminDeliveryTransfers";
-import AdminOrderShares from "./AdminOrderShares";
+
+const WarehouseSettings = lazy(() => import("./WarehouseSettings"));
+const AdminAnalytics = lazy(() => import("./AdminAnalytics"));
+const AdminWithdrawals = lazy(() => import("./AdminWithdrawals"));
+const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
+const AdminControlCenter = lazy(() => import("./AdminControlCenter"));
+const AdminSupport = lazy(() => import("./AdminSupport"));
+const AdminReferrals = lazy(() => import("./AdminReferrals"));
+const AdminDigitalProducts = lazy(() => import("./AdminDigitalProducts"));
+const AdminDeliveryTransfers = lazy(() => import("./AdminDeliveryTransfers"));
+const AdminOrderShares = lazy(() => import("./AdminOrderShares"));
 
 export type AdminTab = "overview" | "finance" | "reconciliation" | "courier_presence" | "kyc" | "shops" | "products" | "digital_products" | "users" | "deliveries" | "external_deliveries" | "transfers" | "orders" | "warehouse" | "incidents" | "withdrawals" | "support" | "referrals" | "order_shares";
 type ToastState = { type: "success" | "danger"; text: string } | null;
@@ -380,6 +381,7 @@ export default function AdminDashboard({ tab }: Props) {
   }
 
   return (
+    <Suspense fallback={<div className="ac-skeleton" style={{ height: 200 }} role="status" aria-label="Chargement de la section administrateur" />}>
     <div className="ac-admin-dashboard">
       <h1 className="ac-page-title">Administration</h1>
       <p className="ac-page-subtitle">Gestion V1 des utilisateurs, boutiques, produits, commandes, livraisons et KYC.</p>
@@ -688,6 +690,7 @@ export default function AdminDashboard({ tab }: Props) {
       {!loading && tab === "support" && <AdminSupport />}
       {!loading && tab === "referrals" && <AdminReferrals />}
     </div>
+    </Suspense>
   );
 }
 

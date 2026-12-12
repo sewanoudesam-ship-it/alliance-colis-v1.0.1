@@ -12,17 +12,10 @@ import NotFoundScreen from "./components/shared/NotFoundScreen";
 import NotificationBell from "./components/layout/NotificationBell";
 import RoleRouter from "./components/layout/RoleRouter";
 import InstallBanner from "./components/layout/InstallBanner";
-import PaymentReturn from "./components/customer/PaymentReturn";
-import LegalPage from "./components/legal/LegalPage";
 import Footer from "./components/layout/Footer";
 import CustomerSupport from "./components/customer/CustomerSupport";
 import { NATIVE_NOTIFICATION_REFRESH_EVENT } from "./services/mobileUpdatePushService";
-import PublicLanding, { PublicMarketplaceView } from "./components/public/PublicLanding";
-import PartnersLanding from "./components/public/PartnersLanding";
 import ReferralPanel from "./components/customer/ReferralPanel";
-import PublicShopPage from "./components/customer/PublicShopPage";
-import PublicProductSharePage from "./components/customer/PublicProductSharePage";
-import PublicOrderSharePage from "./components/customer/PublicOrderSharePage";
 import { TERMS_SECTIONS, PRIVACY_SECTIONS } from "./lib/legalContent";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import type { KycTarget, TabType } from "./types";
@@ -31,6 +24,14 @@ import logo from "./assets/logo.webp";
 
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
 const Marketplace = lazy(() => import("./components/customer/Marketplace"));
+const PaymentReturn = lazy(() => import("./components/customer/PaymentReturn"));
+const LegalPage = lazy(() => import("./components/legal/LegalPage"));
+const PublicLanding = lazy(() => import("./components/public/PublicLanding"));
+const PublicMarketplaceView = lazy(() => import("./components/public/PublicLanding").then((module) => ({ default: module.PublicMarketplaceView })));
+const PartnersLanding = lazy(() => import("./components/public/PartnersLanding"));
+const PublicShopPage = lazy(() => import("./components/customer/PublicShopPage"));
+const PublicProductSharePage = lazy(() => import("./components/customer/PublicProductSharePage"));
+const PublicOrderSharePage = lazy(() => import("./components/customer/PublicOrderSharePage"));
 
 function DeferredScreen({ label = "Chargement…" }: { label?: string }) {
   return <div className="ac-card ac-card--pad ac-text-center" role="status" aria-live="polite"><div className="ac-skeleton" style={{ height: 120 }} /><p className="ac-text-sm ac-mt-8">{label}</p></div>;
@@ -295,27 +296,27 @@ export default function PublicApp() {
 
   if (orderShareToken) {
     if (showAuth && !user) return <AuthGate />;
-    return <PublicOrderSharePage
+    return <Suspense fallback={<DeferredScreen />}><PublicOrderSharePage
       key={orderShareToken}
       token={orderShareToken}
       userId={user?.id}
-    />;
+    /></Suspense>;
   }
 
   if (productShareId) {
     if (showAuth && !user) return <AuthGate />;
-    return <PublicProductSharePage
+    return <Suspense fallback={<DeferredScreen />}><PublicProductSharePage
       key={productShareId}
       shareId={productShareId}
       userId={user?.id}
       onRequestAuth={() => setShowAuth(true)}
       onContinueShopping={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined, order_id: undefined })}
-    />;
+    /></Suspense>;
   }
 
   if (publicShopSlug) {
     if (showAuth) return <AuthGate />;
-    return <PublicShopPage slug={publicShopSlug} userId={user?.id} onRequestAuth={() => setShowAuth(true)} />;
+    return <Suspense fallback={<DeferredScreen />}><PublicShopPage slug={publicShopSlug} userId={user?.id} onRequestAuth={() => setShowAuth(true)} /></Suspense>;
   }
 
   // Un lien de parrainage est un parcours d'acquisition : il doit toujours
@@ -323,14 +324,14 @@ export default function PublicApp() {
   if (referralCode.trim() && appSurface !== "pro" && referralProgramActive) return <AuthGate initialReferralCode={referralCode} />;
 
   if (appSurface === "pro" && initializing) return <DeferredScreen label="Vérification de votre session Partners…" />;
-  if (appSurface === "pro" && !user) return showAuth ? <AuthGate /> : <PartnersLanding onLogin={() => setShowAuth(true)} />;
+  if (appSurface === "pro" && !user) return showAuth ? <AuthGate /> : <Suspense fallback={<DeferredScreen />}><PartnersLanding onLogin={() => setShowAuth(true)} /></Suspense>;
 
   // Le catalogue public ne dépend pas de la session. Le rendre pendant la
   // restauration évite de laisser l’écran vide sans exposer de données privées.
   if (initializing || !user) {
     if (showAuth) return <AuthGate />;
-    if (tab === "market") return <PublicMarketplaceView shopId={marketShopId} onRequestAuth={() => setShowAuth(true)} onBack={() => navigateWithParams({ workspace: undefined, tab: undefined, section: undefined, q: undefined, shop_id: undefined }, "replace")} Marketplace={Marketplace} />;
-    return <PublicLanding onRequestAuth={() => setShowAuth(true)} onExploreMarketplace={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined })} />;
+    if (tab === "market") return <Suspense fallback={<DeferredScreen />}><PublicMarketplaceView shopId={marketShopId} onRequestAuth={() => setShowAuth(true)} onBack={() => navigateWithParams({ workspace: undefined, tab: undefined, section: undefined, q: undefined, shop_id: undefined }, "replace")} Marketplace={Marketplace} /></Suspense>;
+    return <Suspense fallback={<DeferredScreen />}><PublicLanding onRequestAuth={() => setShowAuth(true)} onExploreMarketplace={() => navigateWithParams({ workspace: "customer", tab: "market", section: undefined })} /></Suspense>;
   }
 
   if (profile?.roles.includes("admin")) {
@@ -338,10 +339,10 @@ export default function PublicApp() {
   }
 
   if (legalView === "terms") {
-    return <LegalPage title="Conditions d'utilisation" sections={TERMS_SECTIONS} onClose={() => setLegalView(null)} />;
+    return <Suspense fallback={<DeferredScreen />}><LegalPage title="Conditions d'utilisation" sections={TERMS_SECTIONS} onClose={() => setLegalView(null)} /></Suspense>;
   }
   if (legalView === "privacy") {
-    return <LegalPage title="Politique de confidentialité" sections={PRIVACY_SECTIONS} onClose={() => setLegalView(null)} />;
+    return <Suspense fallback={<DeferredScreen />}><LegalPage title="Politique de confidentialité" sections={PRIVACY_SECTIONS} onClose={() => setLegalView(null)} /></Suspense>;
   }
 
   return (
@@ -403,7 +404,7 @@ export default function PublicApp() {
 
       <main className="ac-main">
         {isPaymentReturn || isPaymentCancelled ? (
-          <PaymentReturn
+          <Suspense fallback={<DeferredScreen label="Vérification du paiement…" />}><PaymentReturn
             userId={user.id}
             cancelled={isPaymentCancelled}
             orderId={params.get("order_id") ?? undefined}
@@ -412,7 +413,7 @@ export default function PublicApp() {
               clearPaymentReturnParams();
               navigateWithParams({ workspace: "customer", tab: "tracking", order_id: returnedOrderId });
             }}
-          />
+          /></Suspense>
         ) : appSurface === "pro" && kycTarget ? (
           <Suspense fallback={<DeferredScreen label="Chargement de la vérification…" />}>
             <KycScreen

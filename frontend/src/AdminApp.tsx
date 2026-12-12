@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import useAuth from "./hooks/useAuth";
 import useProfile from "./hooks/useProfile";
 import AdminAuthGate from "./components/admin/AdminAuthGate";
-import AdminDashboard, { type AdminTab } from "./components/admin/AdminDashboard";
+import type { AdminTab } from "./components/admin/AdminDashboard";
 import NotFoundScreen from "./components/shared/NotFoundScreen";
 import logo from "./assets/logo.webp";
 import { navigateWithParams, subscribeToNavigation } from "./lib/navigation";
 import AdminGlobalSearch from "./components/admin/AdminGlobalSearch";
 import NotificationBell from "./components/layout/NotificationBell";
 
+const AdminDashboard = lazy(() => import("./components/admin/AdminDashboard"));
 const ADMIN_TABS: AdminTab[] = ["overview", "finance", "reconciliation", "courier_presence", "kyc", "shops", "products", "digital_products", "users", "deliveries", "external_deliveries", "transfers", "orders", "warehouse", "incidents", "withdrawals", "support", "referrals", "order_shares"];
 function readAdminTab(): AdminTab {
   const value = new URLSearchParams(window.location.search).get("tab") as AdminTab | null;
@@ -161,7 +162,7 @@ export default function AdminApp() {
       )}
 
       <main className="ac-main">
-        {profile ? <AdminDashboard tab={tab} /> : <div className="ac-empty"><div className="ac-empty__icon">⚠️</div><div className="ac-empty__title">Profil administrateur introuvable.</div></div>}
+        {profile ? <Suspense fallback={<div className="ac-skeleton" style={{ height: 200 }} role="status" aria-label="Chargement du tableau de bord" />}><AdminDashboard tab={tab} /></Suspense> : <div className="ac-empty"><div className="ac-empty__icon">⚠️</div><div className="ac-empty__title">Profil administrateur introuvable.</div></div>}
       </main>
     </div>
   );

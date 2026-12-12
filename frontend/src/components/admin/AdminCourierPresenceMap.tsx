@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
-import mapboxgl from "mapbox-gl";
-import "mapbox-gl/dist/mapbox-gl.css";
+import type mapboxgl from "mapbox-gl";
+import { loadMapboxGL } from "../../lib/mapboxGLLoader";
 import type { CourierGpsLocation, CourierPresenceOverview } from "../../services/adminControlService";
 
 type Props = {
@@ -56,18 +56,27 @@ export default function AdminCourierPresenceMap({ couriers, locations }: Props) 
   useEffect(() => {
     const token = import.meta.env.VITE_MAPBOX_PUBLIC_TOKEN?.trim();
     if (!containerRef.current || !token) return undefined;
-    mapboxgl.accessToken = token;
-    const map = new mapboxgl.Map({
-      container: containerRef.current,
-      style: "mapbox://styles/mapbox/streets-v12",
-      center: points.length > 0 ? [points[0].longitude!, points[0].latitude!] : [0, 0],
-      zoom: points.length > 0 ? 12 : 2,
+    let disposed = false;
+    let map: mapboxgl.Map | null = null;
+    void loadMapboxGL().then((mapboxgl) => {
+      if (disposed || !containerRef.current) return;
+      mapboxgl.accessToken = token;
+      const mapInstance = new mapboxgl.Map({
+        container: containerRef.current,
+        style: "mapbox://styles/mapbox/streets-v12",
+        center: points.length > 0 ? [points[0].longitude!, points[0].latitude!] : [0, 0],
+        zoom: points.length > 0 ? 12 : 2,
+      });
+      map = mapInstance;
+      mapRef.current = mapInstance;
+    }).catch((error: unknown) => {
+      if (!disposed) console.error("AdminCourierPresenceMap.load:", error);
     });
-    mapRef.current = map;
     return () => {
+      disposed = true;
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
-      map.remove();
+      map?.remove();
       mapRef.current = null;
     };
     // Initialize the map once; subsequent effects only synchronize its markers.
@@ -76,7 +85,8 @@ export default function AdminCourierPresenceMap({ couriers, locations }: Props) 
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return undefined;
+    const mapboxgl = window.mapboxgl;
+    if (!map || !mapboxgl) return undefined;
     const syncMarkers = () => {
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = points.map((point) => new mapboxgl.Marker({ element: markerElement(point.gps_fresh, point.is_online) })
