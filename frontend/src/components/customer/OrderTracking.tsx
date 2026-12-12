@@ -4,7 +4,7 @@ import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForDeliveryRequest, g
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
-import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
+import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequest } from "../../types";
 import { brandVisuals } from "../../lib/brandVisuals";
 import { supabase } from "../../lib/supabase";
@@ -36,8 +36,12 @@ function deliveryModeLabel(value?: string | null) {
   return "Course";
 }
 
-function serviceStatusLabel(status: string) {
-  return PAYMENT_STATUS_LABELS[status] ?? DELIVERY_STATUS_LABELS[status] ?? ORDER_STATUS_LABELS[status] ?? "En cours";
+function serviceStatusLabel(status: string, serviceType: CustomerServiceHistoryItem["service_type"]) {
+  // payment_pending is an internal workflow state, not a customer payment status.
+  if (status === "payment_pending") return serviceType === "order" ? "Commande enregistrée" : "Course enregistrée";
+  return serviceType === "order"
+    ? ORDER_STATUS_LABELS[status] ?? "En cours"
+    : DELIVERY_STATUS_LABELS[status] ?? "En cours";
 }
 
 export default function OrderTracking({ userId, initialOrderId }: Props) {
@@ -259,7 +263,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         <h1 className="ac-page-title">{deliveryModeLabel(selectedRequest.delivery_mode)} #{selectedRequest.id.slice(0, 8).toUpperCase()}</h1>
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Service</span><span className="ac-badge ac-badge--brand">Course sans achat</span></div>
-          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(selectedRequest.status)}</span></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(selectedRequest.status, "delivery_request")}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Départ</span><span>{selectedRequest.pickup_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Destination</span><span>{selectedRequest.delivery_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Montant course</span><strong>{formatFCFA(Number(selectedRequest.delivery_fee ?? 0))}</strong></div>
@@ -375,7 +379,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       <div className="ac-card ac-card--pad ac-mb-8"><form className="ac-input-group" onSubmit={(event) => { event.preventDefault(); void handleSearchOrder(); }}><input className="ac-input" aria-label="Référence de la commande" placeholder="AC-7F2A1 ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} type="submit" disabled={searchingOrder}>{searchingOrder ? "Recherche…" : "Rechercher"}</button></form>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }} role="alert">{searchError}</p>}</div>
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
       {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
-      <div className="ac-list">{serviceHistory.map((item) => item.service_type === "order" ? <button key={`order-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => { const order = orders.find((candidate) => candidate.id === item.service_id); if (order) void openOrder(order); }}><div className="ac-row__main"><span className="ac-row__title">Commande Marketplace {formatOrderReference(orders.find((candidate) => candidate.id === item.service_id)?.public_reference ? orders.find((candidate) => candidate.id === item.service_id)! : item.service_id)}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(item.status)}</span></button> : <button key={`course-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openDeliveryRequest(item)}><div className="ac-row__main"><span className="ac-row__title">{deliveryModeLabel(item.delivery_mode)} #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {item.pickup_address} → {item.delivery_address} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--brand">{serviceStatusLabel(item.status)}</span></button>)}</div>
+      <div className="ac-list">{serviceHistory.map((item) => item.service_type === "order" ? <button key={`order-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => { const order = orders.find((candidate) => candidate.id === item.service_id); if (order) void openOrder(order); }}><div className="ac-row__main"><span className="ac-row__title">Commande Marketplace {formatOrderReference(orders.find((candidate) => candidate.id === item.service_id)?.public_reference ? orders.find((candidate) => candidate.id === item.service_id)! : item.service_id)}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(item.status, item.service_type)}</span></button> : <button key={`course-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openDeliveryRequest(item)}><div className="ac-row__main"><span className="ac-row__title">{deliveryModeLabel(item.delivery_mode)} #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {item.pickup_address} → {item.delivery_address} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--brand">{serviceStatusLabel(item.status, item.service_type)}</span></button>)}</div>
     </div>
   );
 }
