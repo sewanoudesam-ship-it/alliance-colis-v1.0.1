@@ -286,6 +286,11 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">La course est enregistrée. La livraison sera créée après confirmation du paiement.</p></div>}
         {delivery && <><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status] ?? "En cours"}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelectedRequest} /><p className="ac-section-title">Suivi live de la course</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
+        <OrderShareManager
+          deliveryRequestId={selectedRequest.id}
+          serviceLabel="course"
+          isDeliveryCompleted={delivery?.status === "delivered" || ["delivered", "cancelled", "failed"].includes(selectedRequest.status)}
+        />
       </div>
     );
   }

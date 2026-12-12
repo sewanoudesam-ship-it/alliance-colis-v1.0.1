@@ -45,7 +45,7 @@ function getRecoveryRedirectUrl() {
 }
 
 function getOrderShareRedirectUrl() {
-  return /^\/commande-partagee\/[a-f0-9]{64}\/?$/i.test(window.location.pathname)
+  return /^\/commande-partagee\/((?:[a-z0-9-]+--)?[a-f0-9]{12,64})\/?$/i.test(window.location.pathname)
     ? window.location.href
     : undefined;
 }

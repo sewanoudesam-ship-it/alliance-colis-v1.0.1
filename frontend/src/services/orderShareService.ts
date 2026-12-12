@@ -2,7 +2,8 @@ import { supabase } from "../lib/supabase";
 
 export type OrderShareLink = {
   share_link_id: string;
-  order_id: string;
+  order_id: string | null;
+  delivery_request_id?: string | null;
   recipient_email: string | null;
   recipient_user_id: string | null;
   email_verified: boolean;
@@ -75,6 +76,18 @@ export async function createOrderShare(orderId: string) {
 
 export async function listMyOrderShares(orderId: string) {
   return invoke<{ shares?: OrderShareLink[] }>("list_my_order_share_links", { p_order_id: orderId });
+}
+
+export async function createDeliveryRequestShare(deliveryRequestId: string) {
+  return invoke<{ share_link_id?: string; token?: string; expires_at?: string }>("create_delivery_request_share_link", {
+    p_delivery_request_id: deliveryRequestId,
+  });
+}
+
+export async function listMyDeliveryRequestShares(deliveryRequestId: string) {
+  return invoke<{ shares?: OrderShareLink[] }>("list_my_delivery_request_share_links", {
+    p_delivery_request_id: deliveryRequestId,
+  });
 }
 
 export async function revokeOrderShare(shareLinkId: string, reason?: string) {

@@ -109,7 +109,7 @@ export default function PublicApp() {
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
   const productShareMatch = window.location.pathname.match(/^\/produit\/([a-f0-9]{24})\/?$/i);
   const productShareId = productShareMatch?.[1]?.toLowerCase();
-  const orderShareMatch = window.location.pathname.match(/^\/commande-partagee\/([a-f0-9]{64})\/?$/i);
+  const orderShareMatch = window.location.pathname.match(/^\/commande-partagee\/((?:[a-z0-9-]+--)?[a-f0-9]{12,64})\/?$/i);
   const orderShareToken = orderShareMatch?.[1]?.toLowerCase();
   const publicShopMatch = window.location.pathname.match(/^\/boutique\/([^/]+)\/?$/);
   let publicShopSlug: string | undefined;
