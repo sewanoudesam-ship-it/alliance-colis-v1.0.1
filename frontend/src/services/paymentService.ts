@@ -40,28 +40,28 @@ const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   valid_ivory_coast_phone_required: "Le numéro Mobile Money ivoirien associé à la commande est invalide.",
   valid_payer_phone_required: "Saisissez un numéro Mobile Money ivoirien valide à débiter pour cette course.",
   unsupported_network: "Cet opérateur Mobile Money n'est pas supporté.",
-  feexpay_network_not_configured: "Cet opérateur n'est pas encore activé sur le compte de paiement.",
+  feexpay_network_not_configured: "Cet opérateur n’est pas disponible pour le moment.",
   feexpay_not_configured: "Le paiement Mobile Money est temporairement indisponible.",
   payment_attempt_claim_failed: "La tentative ne peut pas être préparée de façon sûre. Vérifiez le suivi avant toute nouvelle action.",
-  payment_confirmation_failed: "FeexPay n’a pas encore pu être rapproché. Ne lancez pas un autre paiement.",
-  payment_confirmation_unconfirmed: "FeexPay n’a pas encore pu être rapproché. Ne lancez pas un autre paiement.",
-  payment_terminal_status_save_failed: "Le résultat fournisseur n’a pas pu être enregistré. Ne relancez pas le paiement.",
-  payment_reference_persistence_unconfirmed: "La demande FeexPay est en cours de rapprochement. Ne relancez pas le paiement.",
+  payment_confirmation_failed: "Le statut du paiement reste à confirmer. Ne lancez pas un autre paiement.",
+  payment_confirmation_unconfirmed: "Le statut du paiement reste à confirmer. Ne lancez pas un autre paiement.",
+  payment_terminal_status_save_failed: "Le résultat du paiement reste à confirmer. Ne relancez pas le paiement.",
+  payment_reference_persistence_unconfirmed: "La demande de paiement reste à confirmer. Ne relancez pas le paiement.",
   payment_reference_missing: "La référence du paiement n’est pas encore disponible. Aucun nouveau paiement n’a été lancé; contactez le support si le problème persiste.",
-  payment_status_check_unavailable: "La vérification FeexPay est temporairement indisponible. Aucun nouveau paiement n’a été lancé.",
-  provider_status_unavailable: "FeexPay ne permet pas encore de confirmer le statut. Aucun nouveau paiement n’a été lancé.",
-  provider_status_invalid: "La réponse de FeexPay n’a pas pu être vérifiée. Aucun nouveau paiement n’a été lancé.",
-  provider_reference_mismatch: "La référence retournée par FeexPay ne correspond pas. Le paiement reste en rapprochement sécurisé.",
-  provider_amount_mismatch: "Le montant retourné par FeexPay ne correspond pas. Le paiement reste en rapprochement sécurisé.",
-  provider_callback_mismatch: "La commande retournée par FeexPay ne correspond pas. Le paiement reste en rapprochement sécurisé.",
+  payment_status_check_unavailable: "La vérification du paiement est temporairement indisponible. Aucun nouveau paiement n’a été lancé.",
+  provider_status_unavailable: "Le statut du paiement n’a pas pu être confirmé. Aucun nouveau paiement n’a été lancé.",
+  provider_status_invalid: "La réponse au paiement n’a pas pu être vérifiée. Aucun nouveau paiement n’a été lancé.",
+  provider_reference_mismatch: "La référence du paiement ne correspond pas. Le paiement reste en cours de confirmation.",
+  provider_amount_mismatch: "Le montant du paiement ne correspond pas. Le paiement reste en cours de confirmation.",
+  provider_callback_mismatch: "Les informations de la commande ne correspondent pas. Le paiement reste en cours de confirmation.",
   payment_duplicate_conflict: "Un autre paiement de cette commande ou course est déjà confirmé. N’effectuez aucun nouveau paiement et contactez le support.",
   payment_update_unconfirmed: "Le statut de votre paiement reste à vérifier. Ne lancez pas un autre paiement.",
-  feexpay_payment_not_completed: "FeexPay a confirmé que cette tentative n’a pas abouti. Vous pouvez réessayer depuis cette même commande ou course.",
+  feexpay_payment_not_completed: "Cette tentative n’a pas abouti. Vous pouvez réessayer depuis cette même commande ou course.",
   invalid_delivery_amount: "Le montant du devis n’est pas valide. Contactez le support avant de payer.",
-  paid_delivery_fulfillment_pending: "Paiement confirmé, mais la création de la course est en reprise technique. Ne payez pas à nouveau.",
+  paid_delivery_fulfillment_pending: "Paiement confirmé. La course est en cours de préparation; ne payez pas à nouveau.",
 };
 
-const PAYMENT_STATUS_COLUMNS = "id,order_id,delivery_request_id,digital_order_id,user_id,provider,transaction_reference,amount,status,paid_at,created_at,updated_at";
+const PAYMENT_STATUS_COLUMNS = "id,order_id,delivery_request_id,digital_order_id,user_id,provider,transaction_reference,amount,status,payment_method,paid_at,created_at,updated_at";
 
 function errorMessage(code: unknown, fallback: string): string | undefined {
   if (typeof code !== "string" || !code) return undefined;

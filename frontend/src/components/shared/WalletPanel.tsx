@@ -13,19 +13,24 @@ import {
   type WalletWithdrawalHistory,
 } from "../../services/walletService";
 import { formatFCFA, formatDateShort } from "../../utils/format";
-import { supabase } from "../../lib/supabase";
 
 type Props = { wallet: Wallet | null; transactions: WalletTransaction[]; loading: boolean; error: string | null; onRetry: () => void };
 type Network = WithdrawalAccount["network"];
-type DeliverySplit = { courierPercent: number; alliancePercent: number };
-
 const NETWORK_LABELS: Record<Network, string> = { moov: "Moov Money", mtn: "MTN Mobile Money", orange: "Orange Money", wave: "Wave" };
 const NETWORK_HINTS: Record<Network, string> = { moov: "Le numéro doit commencer par 01.", mtn: "Le numéro doit commencer par 05.", orange: "Le numéro doit commencer par 07.", wave: "Wave accepte tout numéro mobile valide de 10 chiffres." };
 
 function transactionLabel(transaction: WalletTransaction) {
   if (transaction.transaction_type === "debit") return "Retrait réservé";
   if (transaction.transaction_type === "credit") return "Gain crédité";
-  return (transaction.reason || "Mouvement financier").replace(/Rémunération coursier\s*-\s*81%/i, "Rémunération coursier - 80%");
+  return "Mouvement financier";
+}
+
+function transactionDescription(transaction: WalletTransaction) {
+  const description = transaction.reason?.toLowerCase() ?? "";
+  if (description.includes("rémunération coursier")) return "Rémunération de course enregistrée";
+  if (description.includes("remboursement administratif") || description.includes("feexpay")) return "Ajustement de portefeuille enregistré";
+  if (description.includes("règlement vendeur") || description.includes("commission")) return "Règlement de vente enregistré";
+  return transaction.reference_type === "delivery" ? "Opération liée à une course" : "Opération enregistrée";
 }
 
 const NETWORK_SHORT_LABELS: Record<string, string> = {
@@ -54,7 +59,7 @@ function friendlyError(error?: string) {
   if (error.includes("wallet_current_pin_required")) return "Saisissez votre ancien PIN pour confirmer le changement.";
   if (error.includes("authentication_required")) return "Votre session a expiré. Déconnectez-vous puis reconnectez-vous avant de configurer le PIN.";
   if (error.includes("wallet_role_required")) return "Ce compte n’a pas encore de portefeuille vendeur ou coursier actif.";
-  if (error.includes("pin_configuration_unconfirmed")) return "Le serveur n’a pas confirmé la configuration. Actualisez le portefeuille puis réessayez.";
+  if (error.includes("pin_configuration_unconfirmed")) return "La configuration du PIN n’a pas pu être confirmée. Actualisez le portefeuille puis réessayez.";
   if (error.includes("wallet_pin_temporarily_locked")) return "PIN temporairement verrouillé après plusieurs erreurs. Réessayez dans 15 minutes.";
   if (error.includes("invalid_wallet_pin")) return "PIN incorrect. Vérifiez votre code à 5 chiffres.";
   if (error.includes("invalid_withdrawal_phone_prefix")) return "Le préfixe ne correspond pas au réseau choisi.";
@@ -62,19 +67,18 @@ function friendlyError(error?: string) {
   if (error.includes("payout_network_not_supported")) return "Les retraits automatiques sont disponibles via MTN, Moov ou Wave.";
   if (error.includes("payout_launch_unconfirmed")) return "La demande est enregistrée et les fonds restent réservés. Le versement n’est pas encore confirmé; ne créez pas une seconde demande. Consultez l’historique avant toute nouvelle action.";
   if (error.includes("invalid_payout_amount")) return "Le retrait doit être d’au moins 100 FCFA et d’un montant entier.";
-  if (error.includes("withdrawal_idempotency_key_conflict")) return "Une demande existe déjà pour cette session avec un autre montant ou compte. Aucun nouveau débit n’a été effectué; vérifiez la demande avant d’en créer une autre.";
-  if (error.includes("withdrawal_idempotency_key_required")) return "Identifiant sécurisé manquant. Fermez puis rouvrez le formulaire avant de réessayer.";
-  if (error.includes("withdrawal_backend_idempotency_contract_missing")) return "Le backend live ne fournit pas l’API idempotente attendue pour créer un retrait. Aucun retrait n’a été envoyé; le parcours reste bloqué pour éviter un doublon. Une correction serveur est nécessaire.";
-  if (error.includes("wallet_client_update_required")) return "Actualisez l’application pour utiliser la version sécurisée du wallet.";
-  if (error.includes("wallet_account_save_unconfirmed")) return "Le serveur n’a pas confirmé l’enregistrement du compte. Actualisez et vérifiez avant de réessayer.";
+  if (error.includes("withdrawal_idempotency_key_conflict")) return "Une demande existe déjà avec ces informations. Aucun nouveau débit n’a été effectué; vérifiez son statut avant toute nouvelle demande.";
+  if (error.includes("withdrawal_idempotency_key_required")) return "La demande n’a pas pu être confirmée. Actualisez le formulaire puis réessayez.";
+  if (error.includes("withdrawal_backend_idempotency_contract_missing")) return "Le service de retrait est momentanément indisponible. Aucun retrait n’a été envoyé; réessayez ultérieurement.";
+  if (error.includes("wallet_client_update_required")) return "Mettez l’application à jour pour continuer.";
+  if (error.includes("wallet_account_save_unconfirmed")) return "Le compte n’a pas pu être enregistré. Actualisez puis vérifiez avant de réessayer.";
   if (error.includes("insufficient_available_balance")) return "Le montant dépasse votre solde disponible.";
   if (error.includes("withdrawal_account_limit")) return "Vous pouvez enregistrer au maximum 4 comptes.";
-  return error;
+  return "Une erreur est survenue. Vérifiez vos informations puis réessayez.";
 }
 
 export default function WalletPanel({ wallet, transactions, loading, error, onRetry }: Props) {
   const [pendingBalance, setPendingBalance] = useState(0);
-  const [deliverySplit, setDeliverySplit] = useState<DeliverySplit | null>(null);
   const [accounts, setAccounts] = useState<WithdrawalAccount[]>([]);
   const [withdrawalHistory, setWithdrawalHistory] = useState<WalletWithdrawalHistory[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState("");
@@ -95,25 +99,16 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const onRetryRef = useRef(onRetry);
 
   const loadFinancialData = useCallback(async () => {
-    const [summary, savedAccounts, pinStatus, commissionSetting, history] = await Promise.all([
+    const [summary, savedAccounts, pinStatus, history] = await Promise.all([
       getWalletSummary(),
       listWithdrawalAccounts(),
       getWalletPinStatus(),
-      supabase.from("system_settings").select("value").eq("key", "courier_commission").maybeSingle(),
       listWalletWithdrawalHistory(),
     ]);
     if (summary) {
       setPendingBalance(summary.pending_balance);
       setPinConfigured(pinStatus ?? summary.pin_configured);
     }
-    const value = commissionSetting.data?.value;
-    const courierPercent = value && typeof value === "object" && "courier_percent" in value ? Number(value.courier_percent) : NaN;
-    const alliancePercent = value && typeof value === "object" && "alliance_percent" in value ? Number(value.alliance_percent) : NaN;
-    setDeliverySplit(
-      Number.isFinite(courierPercent) && Number.isFinite(alliancePercent) && courierPercent >= 0 && alliancePercent >= 0 && courierPercent + alliancePercent === 100
-        ? { courierPercent, alliancePercent }
-        : null,
-    );
     setAccounts(savedAccounts);
     setWithdrawalHistory(history);
   }, []);
@@ -151,18 +146,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   const payoutAccounts = useMemo(() => accounts.filter((account) => account.network === "mtn" || account.network === "moov" || account.network === "wave"), [accounts]);
   const selectedAccount = useMemo(() => payoutAccounts.find((account) => account.id === selectedAccountId) ?? payoutAccounts[0], [payoutAccounts, selectedAccountId]);
   const available = wallet?.balance ?? 0;
-  const availabilityHint = wallet?.wallet_type === "courier"
-    ? "Disponibilité prévue 10 minutes après la fin réussie de la livraison."
-    : wallet?.wallet_type === "seller"
-      ? "Disponibilité prévue 24 heures après la fin réussie de la livraison."
-      : "Disponibilité selon les règles applicables à votre portefeuille.";
-  const financialPolicy = wallet?.wallet_type === "courier"
-    ? deliverySplit
-      ? `Votre part est de ${deliverySplit.courierPercent} % des frais de livraison; Alliance Colis conserve ${deliverySplit.alliancePercent} %. Les gains deviennent disponibles 10 minutes après la fin réussie de la livraison.`
-      : "La répartition des frais de livraison est temporairement indisponible. Les montants sont calculés et contrôlés côté serveur."
-    : wallet?.wallet_type === "seller"
-      ? "La commission prélevée par Alliance Colis est de 5 % pour 0 à 9 commandes livrées, 8 % pour 10 à 24 et 10 % à partir de 25. Les gains deviennent disponibles 24 heures après la fin réussie de la livraison; la base de calcul suit les règles commerciales applicables."
-      : null;
+  const availabilityHint = "Les gains en cours ne sont pas encore disponibles au retrait.";
 
   async function handleSetPin() {
     if (!/^\d{5}$/.test(pin) || pin !== pinConfirm) { setNotice({ type: "danger", text: "Le PIN doit contenir 5 chiffres identiques dans les deux champs." }); return; }
@@ -181,7 +165,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
     if (conflictingRequestId) return;
     if (!selectedAccount) { setNotice({ type: "danger", text: "Sélectionnez un compte de réception." }); return; }
     const value = Number(amount);
-    if (!Number.isSafeInteger(value) || value < 100) { setNotice({ type: "danger", text: "Le retrait FeexPay doit être d’au moins 100 FCFA et d’un montant entier." }); return; }
+    if (!Number.isSafeInteger(value) || value < 100) { setNotice({ type: "danger", text: "Le retrait doit être d’au moins 100 FCFA et d’un montant entier." }); return; }
     if (value > available) { setNotice({ type: "danger", text: `Le montant demandé dépasse votre solde disponible de ${formatFCFA(available)}. Le solde en cours n’est pas retirable.` }); return; }
     const storageKey = `alliance-colis:withdrawal-idempotency:${wallet?.id ?? ""}`;
     let idempotencyKey: string;
@@ -231,19 +215,18 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
   }
 
   if (loading && !wallet) return <div className="ac-card ac-card--pad"><p className="ac-text-sm">Chargement du portefeuille…</p></div>;
-  if (error && !wallet) return <div className="ac-alert ac-alert--danger" role="alert"><strong>Portefeuille indisponible</strong><p className="ac-text-sm ac-mt-8">{error}</p><button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={onRetry}>Réessayer</button></div>;
+  if (error && !wallet) return <div className="ac-alert ac-alert--danger" role="alert"><strong>Portefeuille indisponible</strong><p className="ac-text-sm ac-mt-8">Le portefeuille est momentanément indisponible. Actualisez pour réessayer.</p><button type="button" className="ac-btn ac-btn--outline ac-btn--sm ac-mt-8" onClick={onRetry}>Réessayer</button></div>;
   if (!wallet) return <div className="ac-alert ac-alert--info">Votre portefeuille sera initialisé dès qu’une opération financière vous concernera.</div>;
 
   return <div className="ac-wallet">
     <div className="ac-wallet__hero">
-      <div><span className="ac-wallet__eyebrow">Portefeuille professionnel</span><h2 className="ac-wallet__title">Vos gains, organisés et sécurisés</h2><p className="ac-wallet__sub">Les montants en cours deviennent disponibles selon le délai de règlement prévu.</p></div>
+      <div><span className="ac-wallet__eyebrow">Portefeuille professionnel</span><h2 className="ac-wallet__title">Vos gains, organisés et sécurisés</h2><p className="ac-wallet__sub">Suivez ici l’évolution de votre portefeuille.</p></div>
       <button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => { void refreshWallet(); }} disabled={busy}>Actualiser</button>
     </div>
     <div className="ac-wallet__balances">
       <div className="ac-wallet-balance ac-wallet-balance--pending"><span>Solde en cours</span><strong>{formatFCFA(pendingBalance)}</strong><small>{availabilityHint}</small></div>
       <div className="ac-wallet-balance ac-wallet-balance--available"><span>Solde disponible</span><strong>{formatFCFA(available)}</strong><small>Montant retirable maintenant</small></div>
     </div>
-    {financialPolicy && <div className="ac-alert ac-alert--info ac-mt-8" role="note"><strong>Règles de rémunération</strong><p className="ac-text-sm ac-mt-8">{financialPolicy}</p></div>}
     <div className="ac-wallet__workspace">
       <aside className="ac-wallet__navigation" aria-label="Navigation du portefeuille"><div className="ac-wallet__navigation-label">Espace financier</div><div className="ac-wallet__actions" role="tablist" aria-label="Sections du portefeuille"><button type="button" role="tab" aria-selected={panel === "overview"} className={`ac-btn ${panel === "overview" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("overview")}><span className="ac-wallet__nav-title">Vue d’ensemble</span><span className="ac-wallet__nav-help">Soldes et activité</span></button><button type="button" role="tab" aria-selected={panel === "withdraw"} className={`ac-btn ${panel === "withdraw" ? "ac-btn--primary" : "ac-btn--outline"}`} onClick={() => setPanel("withdraw")}><span className="ac-wallet__nav-title">Retirer mes gains</span><span className="ac-wallet__nav-help">Demander un versement</span></button><button type="button" role="tab" aria-selected={panel === "settings"} className={`ac-btn ac-wallet__settings-button ${panel === "settings" ? "ac-btn--dark" : "ac-btn--outline"}`} onClick={() => setPanel("settings")}><span className="ac-wallet__nav-title">Paramètres</span><span className="ac-wallet__nav-help">PIN et comptes de réception</span></button></div></aside>
       <main className="ac-wallet__workspace-main">
@@ -251,7 +234,7 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
 
     {panel === "withdraw" && <div className="ac-wallet__withdraw ac-card ac-card--pad">
       <div className="ac-section-title">Retirer mes gains</div>
-      <p className="ac-text-sm">Choisissez un compte vérifié MTN, Moov ou Wave. Seul le solde disponible peut être retiré; les gains en cours restent bloqués jusqu’à leur échéance. À la confirmation, les fonds sont réservés et FeexPay est sollicité automatiquement.</p>
+      <p className="ac-text-sm">Choisissez un compte de réception vérifié. Le montant disponible et le statut de votre demande sont affichés dans votre portefeuille.</p>
       {payoutAccounts.length > 0 ? <><label className="ac-field"><span className="ac-field__label">Compte de réception</span><select className="ac-select" value={selectedAccount?.id ?? ""} onChange={(event) => { setSelectedAccountId(event.target.value); if (!conflictingRequestId) setNotice(null); }}><option value="">Sélectionner un compte pris en charge</option>{payoutAccounts.map((account) => <option key={account.id} value={account.id}>{NETWORK_LABELS[account.network]} · {account.phone}</option>)}</select></label><div className="ac-form-grid"><input className="ac-input" inputMode="numeric" placeholder="Montant entier (FCFA)" value={amount} onChange={(event) => setAmount(event.target.value.replace(/\D/g, ""))} /><input className="ac-input" inputMode="numeric" maxLength={5} type="password" placeholder="PIN wallet" value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ""))} /></div><button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" onClick={() => void handleWithdraw()} disabled={busy || available <= 0 || Boolean(conflictingRequestId)}>Confirmer le retrait</button></> : <div className="ac-alert ac-alert--warning">Les retraits automatiques sont disponibles via MTN, Moov ou Wave. Ajoutez un compte pris en charge ci-dessous.</div>}
     </div>}
 
@@ -263,13 +246,13 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
 
     {panel === "overview" && <>
       <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><p className="ac-section-title">Activité récente</p><span className="ac-text-xs">Actualisation auto chaque minute et au retour sur l’écran</span></div>
-      <div className="ac-list">{transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}{transactions.map((transaction) => { const positive = transaction.transaction_type !== "debit"; return <div key={transaction.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{transactionLabel(transaction)}</span><span className="ac-row__meta">{transaction.reason || ""} · {formatDateShort(transaction.created_at)}</span></div><strong style={{ color: positive ? "var(--success)" : "var(--danger)" }}>{positive ? "+" : "−"}{formatFCFA(Math.abs(transaction.amount))}</strong></div>; })}</div>
+      <div className="ac-list">{transactions.length === 0 && <p className="ac-text-sm">Aucun mouvement pour le moment.</p>}{transactions.map((transaction) => { const positive = transaction.transaction_type !== "debit"; return <div key={transaction.id} className="ac-row"><div className="ac-row__main"><span className="ac-row__title">{transactionLabel(transaction)}</span><span className="ac-row__meta">{transactionDescription(transaction)} · {formatDateShort(transaction.created_at)}</span></div><strong style={{ color: positive ? "var(--success)" : "var(--danger)" }}>{positive ? "+" : "−"}{formatFCFA(Math.abs(transaction.amount))}</strong></div>; })}</div>
       <div className="ac-card ac-card--pad ac-mt-8">
         <div className="ac-flex ac-justify-between ac-items-center ac-mb-8"><div><p className="ac-section-title">Historique des retraits</p><p className="ac-text-sm">Traçabilité des demandes et du compte qui a reçu les fonds.</p></div><span className="ac-badge ac-badge--info">{withdrawalHistory.length}</span></div>
         {withdrawalHistory.length === 0 && <p className="ac-text-sm">Aucun retrait enregistré.</p>}
         <div className="ac-list">{withdrawalHistory.map((withdrawal) => <details className="ac-row" key={withdrawal.request_id}>
           <summary className="ac-flex ac-justify-between ac-items-center" style={{ cursor: "pointer", listStyle: "none", gap: 12 }}>
-            <span className="ac-row__main"><span className="ac-row__title">{WITHDRAWAL_STATUS_LABELS[withdrawal.status] ?? withdrawal.status}</span><span className="ac-row__meta">{NETWORK_SHORT_LABELS[withdrawal.network] ?? withdrawal.network} · {withdrawal.phone} · {formatDateTime(withdrawal.created_at)}</span></span>
+            <span className="ac-row__main"><span className="ac-row__title">{WITHDRAWAL_STATUS_LABELS[withdrawal.status] ?? "Statut actualisé"}</span><span className="ac-row__meta">{NETWORK_SHORT_LABELS[withdrawal.network] ?? "Autre opérateur"} · {withdrawal.phone} · {formatDateTime(withdrawal.created_at)}</span></span>
             <strong style={{ color: withdrawal.status === "paid" ? "var(--success)" : withdrawal.status === "rejected" || withdrawal.status === "failed" ? "var(--danger)" : "var(--text)" }}>{formatFCFA(withdrawal.amount)}</strong>
           </summary>
           <div className="ac-text-sm ac-mt-8" style={{ display: "grid", gap: 6 }}>
@@ -277,9 +260,8 @@ export default function WalletPanel({ wallet, transactions, loading, error, onRe
             <span><strong>Demande :</strong> #{withdrawal.request_id.slice(0, 8).toUpperCase()}</span>
             <span><strong>Dernière mise à jour :</strong> {formatDateTime(withdrawal.updated_at)}</span>
             {withdrawal.processed_at && <span><strong>Traitée le :</strong> {formatDateTime(withdrawal.processed_at)}</span>}
-            {withdrawal.provider_reference && <span><strong>Référence FeexPay :</strong> {withdrawal.provider_reference}</span>}
-            {withdrawal.rejection_reason && <span><strong>Motif :</strong> {withdrawal.rejection_reason}</span>}
-            {withdrawal.audit_events.length > 0 && <div><strong>Journal des changements :</strong><ul className="ac-text-sm" style={{ margin: "6px 0 0 18px" }}>{withdrawal.audit_events.map((event, index) => <li key={`${withdrawal.request_id}-${index}`}>{event.from_status ? `${event.from_status} → ` : ""}{event.to_status} · {formatDateTime(event.created_at)}{event.reason ? ` · ${event.reason}` : ""}</li>)}</ul></div>}
+            {withdrawal.rejection_reason && <span><strong>Motif :</strong> La demande n’a pas abouti.</span>}
+            {withdrawal.audit_events.length > 0 && <div><strong>Historique des mises à jour :</strong><ul className="ac-text-sm" style={{ margin: "6px 0 0 18px" }}>{withdrawal.audit_events.map((event, index) => <li key={`${withdrawal.request_id}-${index}`}>{event.to_status === "paid" ? "Versement confirmé" : event.to_status === "failed" ? "Versement non abouti" : event.to_status === "rejected" ? "Demande rejetée" : "Statut mis à jour"} · {formatDateTime(event.created_at)}</li>)}</ul></div>}
           </div>
         </details>)}</div>
       </div>

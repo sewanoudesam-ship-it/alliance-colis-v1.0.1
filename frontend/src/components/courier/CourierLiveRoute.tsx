@@ -271,7 +271,7 @@ export default function CourierLiveRoute({ delivery: initial }: Props) {
     {courierPosition && <Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status" style={{ height: fullscreen ? "100%" : 340 }}>Chargement de la carte…</div>}>
       <MapboxRouteMap
         className={fullscreen ? "ac-courier-route__map" : undefined}
-        courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: positionFresh ? "Position GPS actualisée depuis Supabase" : "Dernière position connue — ancienne", color: positionFresh ? "#1f6feb" : "#d97706" }}
+        courier={{ latitude: courierPosition.latitude, longitude: courierPosition.longitude, label: positionFresh ? "Position GPS actualisée" : "Dernière position connue — ancienne", color: positionFresh ? "#1f6feb" : "#d97706" }}
         destination={destinationPosition ? { ...destinationPosition, label: targetKind === "pickup" ? "Point de collecte enregistré" : "Destination enregistrée", color: "#dc2626" } : null}
         geometry={positionFresh ? delivery.remaining_route_geometry : null}
         height={fullscreen ? "100%" : 340}

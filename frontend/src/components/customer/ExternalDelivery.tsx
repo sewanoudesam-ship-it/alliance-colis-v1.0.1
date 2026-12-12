@@ -488,11 +488,11 @@ export default function ExternalDelivery() {
       if (!result.success) { setError(result.error ?? "Le paiement n’a pas pu être lancé."); return; }
       setPaymentStatus(result.status ?? "pending");
       setNotice(result.status === "paid"
-        ? result.fulfillmentPending
-          ? "Paiement confirmé, mais la création de la course est en reprise technique. Ne payez pas à nouveau; réessayez le suivi ou contactez le support."
+          ? result.fulfillmentPending
+          ? "Paiement confirmé. La course est en cours de préparation; ne payez pas à nouveau et consultez le suivi."
           : "Paiement confirmé. La demande est transmise au traitement opérationnel sécurisé."
         : result.status === "reconciliation_pending"
-          ? result.error ?? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement et consultez le suivi."
+          ? result.error ?? "Le résultat du paiement reste à confirmer. Ne relancez pas le paiement et consultez le suivi."
           : "Paiement initié. Validez la demande sur votre téléphone puis consultez le suivi.");
       if (result.paymentUrl) {
         const opened = await openPaymentCheckout(result.paymentUrl);

@@ -125,7 +125,7 @@ export default function AdminAnalytics({ orders, logisticsQueue, confirmedPaymen
         <div>
           <p className="ac-eyebrow">Centre de pilotage</p>
           <h2 className="ac-section-title">Performance de la plateforme</h2>
-          <p className="ac-text-sm">Données réelles Supabase, filtrées sur la période sélectionnée.</p>
+          <p className="ac-text-sm">Données réelles filtrées sur la période sélectionnée.</p>
         </div>
         <div className="ac-admin-analytics__controls">
           <div className="ac-admin-range" role="group" aria-label="Période des analytics">

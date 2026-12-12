@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder, findCustomerOrderByReference } from "../../services/orderService";
-import { createFeexPayPayment, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForDeliveryRequest, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
@@ -24,12 +24,29 @@ function getDeliveryVisual(status: string) {
   return brandVisuals.orderProcessing;
 }
 
+function paymentNetworkLabel(value?: string | null) {
+  const network = FEEXPAY_NETWORKS.find((item) => item.value === value);
+  return network?.label ?? (value ? "Opérateur non reconnu" : "Non renseigné");
+}
+
+function deliveryModeLabel(value?: string | null) {
+  if (value === "L2") return "Course personnalisée";
+  if (value === "L3") return "Depuis une boutique";
+  if (value === "L1") return "Livraison de commande";
+  return "Course";
+}
+
+function serviceStatusLabel(status: string) {
+  return PAYMENT_STATUS_LABELS[status] ?? DELIVERY_STATUS_LABELS[status] ?? ORDER_STATUS_LABELS[status] ?? "En cours";
+}
+
 export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [serviceHistory, setServiceHistory] = useState<CustomerServiceHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Order | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+  const [selectedRequestPayment, setSelectedRequestPayment] = useState<Payment | null>(null);
   const [delivery, setDelivery] = useState<Delivery | null | undefined>(undefined);
   const [selectedRequest, setSelectedRequest] = useState<DeliveryRequest | null>(null);
   const [orderId, setOrderId] = useState("");
@@ -53,29 +70,34 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     const [currentPayment, currentDelivery] = await Promise.all([getPaymentForOrder(order.id), getDeliveryByOrder(order.id)]);
     setSelectedPayment(currentPayment);
     setDelivery(currentDelivery);
-    if (currentPayment) setPaymentSuccessVisible(true);
   }
 
   async function openDeliveryRequest(item: CustomerServiceHistoryItem) {
     setSelected(null);
     setSelectedRequest(null);
     setDelivery(undefined);
-    const [request, currentDelivery] = await Promise.all([
+    setSelectedRequestPayment(null);
+    setSelectedPayment(null);
+    const [request, currentDelivery, currentPayment] = await Promise.all([
       getCustomerDeliveryRequest(item.service_id),
       getDeliveryByRequest(item.service_id),
+      getPaymentForDeliveryRequest(item.service_id),
     ]);
     setSelectedRequest(request);
     setDelivery(currentDelivery);
+    setSelectedRequestPayment(currentPayment);
   }
 
   async function refreshSelectedRequest() {
     if (!selectedRequest) return;
-    const [request, currentDelivery] = await Promise.all([
+    const [request, currentDelivery, currentPayment] = await Promise.all([
       getCustomerDeliveryRequest(selectedRequest.id),
       getDeliveryByRequest(selectedRequest.id),
+      getPaymentForDeliveryRequest(selectedRequest.id),
     ]);
     setSelectedRequest(request);
     setDelivery(currentDelivery);
+    setSelectedRequestPayment(currentPayment);
   }
 
   useEffect(() => {
@@ -111,7 +133,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       setSelected(refreshed);
       setOrders((current) => current.map((order) => order.id === refreshed.id ? refreshed : order));
     }
-    if (payment && payment.status !== selectedPayment?.status) setPaymentSuccessVisible(true);
+    if (selectedPayment && payment && payment.id === selectedPayment.id && payment.status !== selectedPayment.status) setPaymentSuccessVisible(true);
     setSelectedPayment(payment);
     setDelivery(currentDelivery);
     return refreshed;
@@ -233,18 +255,36 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
     return (
       <div>
         <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={() => { setSelectedRequest(null); setDelivery(undefined); }}>← Retour</button>
-        <h1 className="ac-page-title">Course {selectedRequest.delivery_mode} #{selectedRequest.id.slice(0, 8).toUpperCase()}</h1>
+        <h1 className="ac-page-title">{deliveryModeLabel(selectedRequest.delivery_mode)} #{selectedRequest.id.slice(0, 8).toUpperCase()}</h1>
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Service</span><span className="ac-badge ac-badge--brand">Course sans achat</span></div>
-          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--neutral">{selectedRequest.status}</span></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(selectedRequest.status)}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Départ</span><span>{selectedRequest.pickup_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Destination</span><span>{selectedRequest.delivery_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Montant course</span><strong>{formatFCFA(Number(selectedRequest.delivery_fee ?? 0))}</strong></div>
           <div className="ac-flex ac-justify-between"><span className="ac-text-sm">Demandée le</span><span>{formatDateShort(selectedRequest.created_at)}</span></div>
         </div>
+        <details className="ac-card ac-card--pad ac-mb-8">
+          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Détails de la course et du paiement</summary>
+          <div className="ac-mt-8" style={{ display: "grid", gap: 8 }}>
+            <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Service</span><strong>{deliveryModeLabel(selectedRequest.delivery_mode)}</strong></div>
+            {selectedRequest.pickup_contact_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Contact collecte</span><strong>{selectedRequest.pickup_contact_phone}</strong></div>}
+            {selectedRequest.recipient_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Contact destinataire</span><strong>{selectedRequest.recipient_phone}</strong></div>}
+            {selectedRequest.route_distance_km != null && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Distance estimée</span><strong>{Number(selectedRequest.route_distance_km).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} km</strong></div>}
+            {selectedRequest.route_duration_seconds != null && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Durée estimée</span><strong>{Math.max(1, Math.round(Number(selectedRequest.route_duration_seconds) / 60))} min</strong></div>}
+            {selectedRequest.instructions && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selectedRequest.instructions}</p></div>}
+            {selectedRequestPayment ? <>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Paiement</span><strong>{PAYMENT_STATUS_LABELS[selectedRequestPayment.status] ?? "En cours"}</strong></div>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(selectedRequestPayment.payment_method)}</strong></div>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(selectedRequestPayment.amount)}</strong></div>
+              {selectedRequestPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{selectedRequestPayment.transaction_reference}</strong></div>}
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(selectedRequestPayment.paid_at ?? selectedRequestPayment.created_at)}</span></div>
+            </> : <p className="ac-text-sm">Aucun paiement enregistré pour cette course.</p>}
+          </div>
+        </details>
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">La course est enregistrée. La livraison sera créée après confirmation du paiement.</p></div>}
-        {delivery && <><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelectedRequest} /><p className="ac-section-title">Suivi live de la course</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
+        {delivery && <><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status] ?? "En cours"}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelectedRequest} /><p className="ac-section-title">Suivi live de la course</p><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
       </div>
     );
   }
@@ -270,10 +310,30 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
           <div className="ac-flex ac-justify-between ac-mb-8"><span>Total</span><strong>{formatFCFA(selected.total_amount)}</strong></div>
           <div className="ac-flex ac-justify-between"><span className="ac-text-sm">Passée le</span><span>{formatDateShort(selected.created_at)}</span></div>
         </div>
+        <details className="ac-card ac-card--pad ac-mb-8">
+          <summary style={{ cursor: "pointer", fontWeight: 700 }}>Articles, prix et paiement</summary>
+          <div className="ac-mt-8" style={{ display: "grid", gap: 8 }}>
+            {selected.order_items?.length ? <div className="ac-list">{selected.order_items.map((item) => <div className="ac-row" key={item.id}>
+              <div className="ac-row__main"><strong className="ac-row__title">{item.product_name}</strong><span className="ac-row__meta">{item.quantity} × {formatFCFA(item.unit_price)}</span></div><strong>{formatFCFA(item.subtotal)}</strong>
+            </div>)}</div> : <p className="ac-text-sm">Les articles détaillés ne sont pas disponibles pour cette commande.</p>}
+            <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Sous-total articles</span><strong>{formatFCFA(selected.subtotal)}</strong></div>
+            <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Livraison</span><strong>{formatFCFA(selected.delivery_fee)}</strong></div>
+            <div className="ac-flex ac-justify-between ac-gap-8"><span>Total</span><strong>{formatFCFA(selected.total_amount)}</strong></div>
+            {selectedPayment ? <>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Paiement</span><strong>{PAYMENT_STATUS_LABELS[selectedPayment.status] ?? "En cours"}</strong></div>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(selectedPayment.payment_method)}</strong></div>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant de la tentative</span><strong>{formatFCFA(selectedPayment.amount)}</strong></div>
+              {selectedPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{selectedPayment.transaction_reference}</strong></div>}
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(selectedPayment.paid_at ?? selectedPayment.created_at)}</span></div>
+            </> : <p className="ac-text-sm">Aucun paiement enregistré pour cette commande.</p>}
+            {selected.customer_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Téléphone de contact</span><strong>{selected.customer_phone}</strong></div>}
+            {selected.notes && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selected.notes}</p></div>}
+          </div>
+        </details>
 
         {actionError && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">{actionError}</div>}
         {actionNotice && <div className="ac-alert ac-alert--success ac-mb-8" role="status">{actionNotice}</div>}
-        {selectedPayment?.status === "failed" && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">Cette tentative est marquée en échec. Une nouvelle tentative ne sera proposée qu’après vérification du statut fournisseur.</div>}
+        {selectedPayment?.status === "failed" && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">Cette tentative n’a pas abouti. Une nouvelle tentative sera proposée lorsque son statut sera confirmé.</div>}
 
         {(canShowPayment || canShowCancel) && (
           <div className="ac-card ac-card--pad ac-mb-8">
@@ -290,13 +350,13 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
           </div>
         )}
 
-        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">{selectedPayment?.status === "reconciliation_pending" ? "Le résultat FeexPay n’est pas confirmé. Ne relancez pas le paiement; le suivi reste bloqué jusqu’au rapprochement." : "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
+        {paymentInProgress && <div className="ac-alert ac-alert--info ac-mb-8" role="status">Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement.</div>}
 
         <OrderShareManager orderId={selected.id} isDeliveryCompleted={delivery?.status === "delivered"} />
 
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
         {delivery === null && <div className="ac-card ac-card--pad ac-text-center"><p className="ac-text-sm">Aucune livraison n'est encore créée pour cette commande.</p></div>}
-        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? delivery.status}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status]}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelected} /><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} orderStatus={selected.status} /></Suspense></>}
+        {delivery && <><img className="ac-visual-kit ac-visual-kit--status" src={getDeliveryVisual(delivery.status)} alt={`Illustration du statut de livraison : ${DELIVERY_STATUS_LABELS[delivery.status] ?? "En cours"}`} loading="lazy" decoding="async" /><p className="ac-section-title">Livraison — {DELIVERY_STATUS_LABELS[delivery.status] ?? "En cours"}</p><DeliveryConfirmation delivery={delivery} onConfirmed={refreshSelected} /><Suspense fallback={<div className="ac-card ac-card--pad ac-text-center" role="status">Chargement de la carte…</div>}><LiveTracking delivery={delivery} /></Suspense></>}
       </div>
     );
   }
@@ -308,7 +368,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       <div className="ac-card ac-card--pad ac-mb-8"><form className="ac-input-group" onSubmit={(event) => { event.preventDefault(); void handleSearchOrder(); }}><input className="ac-input" aria-label="Référence de la commande" placeholder="AC-7F2A1 ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} type="submit" disabled={searchingOrder}>{searchingOrder ? "Recherche…" : "Rechercher"}</button></form>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }} role="alert">{searchError}</p>}</div>
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
       {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
-      <div className="ac-list">{serviceHistory.map((item) => item.service_type === "order" ? <button key={`order-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => { const order = orders.find((candidate) => candidate.id === item.service_id); if (order) void openOrder(order); }}><div className="ac-row__main"><span className="ac-row__title">Commande Marketplace {formatOrderReference(orders.find((candidate) => candidate.id === item.service_id)?.public_reference ? orders.find((candidate) => candidate.id === item.service_id)! : item.service_id)}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--neutral">{ORDER_STATUS_LABELS[item.status as keyof typeof ORDER_STATUS_LABELS] ?? item.status}</span></button> : <button key={`course-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openDeliveryRequest(item)}><div className="ac-row__main"><span className="ac-row__title">Course {item.delivery_mode} #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {item.pickup_address} → {item.delivery_address} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--brand">{item.status}</span></button>)}</div>
+      <div className="ac-list">{serviceHistory.map((item) => item.service_type === "order" ? <button key={`order-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => { const order = orders.find((candidate) => candidate.id === item.service_id); if (order) void openOrder(order); }}><div className="ac-row__main"><span className="ac-row__title">Commande Marketplace {formatOrderReference(orders.find((candidate) => candidate.id === item.service_id)?.public_reference ? orders.find((candidate) => candidate.id === item.service_id)! : item.service_id)}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(item.status)}</span></button> : <button key={`course-${item.service_id}`} className="ac-row" style={{ width: "100%", border: "1px solid var(--line)" }} onClick={() => void openDeliveryRequest(item)}><div className="ac-row__main"><span className="ac-row__title">{deliveryModeLabel(item.delivery_mode)} #{item.service_id.slice(0, 8).toUpperCase()}</span><span className="ac-row__meta">{formatDateShort(item.created_at)} · {item.pickup_address} → {item.delivery_address} · {formatFCFA(item.amount)}</span></div><span className="ac-badge ac-badge--brand">{serviceStatusLabel(item.status)}</span></button>)}</div>
     </div>
   );
 }

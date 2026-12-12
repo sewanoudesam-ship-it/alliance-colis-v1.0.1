@@ -297,11 +297,11 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
               ? "La page de paiement sécurisée s’ouvre dans le navigateur système. Revenez dans Alliance Colis après validation."
               : "La page de paiement n’a pas pu être ouverte automatiquement. Utilisez le bouton de reprise dans le suivi.");
           } else {
-            setNotice(payment.error ?? "Le résultat FeexPay est incertain. Ne relancez pas le paiement et consultez le suivi de commande.");
+            setNotice(payment.error ?? "Le statut du paiement reste à confirmer. Ne relancez pas le paiement et consultez le suivi de commande.");
           }
           return;
         }
-        setError(payment.error ?? "Impossible d'initier le paiement FeexPay. Actualisez le suivi avant de réessayer.");
+        setError(payment.error ?? "Impossible de préparer le paiement. Actualisez le suivi avant de réessayer.");
         return;
       }
       setPaymentReference(payment.reference);
@@ -311,7 +311,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
         await clearCart(userId);
         onPaymentConfirmed?.(createdOrder.id);
       } else if (payment.status === "reconciliation_pending") {
-        setNotice(payment.error ?? "FeexPay n’a pas encore confirmé le résultat. Ne relancez pas le paiement et consultez le suivi de commande.");
+        setNotice(payment.error ?? "Le résultat du paiement reste à confirmer. Ne relancez pas le paiement et consultez le suivi de commande.");
       } else {
         setNotice("Votre paiement est en cours. Validez la demande sur votre téléphone, puis consultez le suivi de votre commande.");
       }

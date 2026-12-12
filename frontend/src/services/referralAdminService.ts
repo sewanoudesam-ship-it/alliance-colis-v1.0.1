@@ -1,5 +1,4 @@
 import { listAdminMemberCodes, listAdminPermanentNetwork, type PermanentReferralNetworkRow, type ReferralMember } from "./referralNetworkService";
-import { listReferralRateRules, type ReferralRateRule } from "./referralRateService";
 import { listReferralCalculationLedger, type ReferralCalculationLedgerRow } from "./referralCommissionService";
 import { listReferralWallets, listReferralWalletTransactions, type ReferralWallet, type ReferralWalletTransaction } from "./referralWalletService";
 import { listReferralReleaseQueue, type ReferralReleaseQueueRow } from "./referralReleaseService";
@@ -9,7 +8,6 @@ import { emptyReferralDataset, type ReferralDataset, type ReferralPage } from ".
 export type ReferralAdminSnapshot = {
   members: ReferralDataset<ReferralMember>;
   network: ReferralDataset<PermanentReferralNetworkRow>;
-  rates: ReferralDataset<ReferralRateRule>;
   ledger: ReferralDataset<ReferralCalculationLedgerRow>;
   wallets: ReferralDataset<ReferralWallet>;
   walletTransactions: ReferralDataset<ReferralWalletTransaction>;
@@ -30,10 +28,9 @@ async function safeLoad<T>(loader: Loader<T>, fallback: string): Promise<Referra
 }
 
 export async function loadReferralAdminSnapshot(): Promise<ReferralAdminSnapshot> {
-  const [members, network, rates, ledger, wallets, walletTransactions, releaseQueue, anomalies, receivables, archive] = await Promise.all([
+  const [members, network, ledger, wallets, walletTransactions, releaseQueue, anomalies, receivables, archive] = await Promise.all([
     safeLoad(() => listAdminMemberCodes(), "Lecture des membres indisponible."),
     safeLoad(() => listAdminPermanentNetwork(), "Lecture du réseau indisponible."),
-    safeLoad(() => listReferralRateRules(), "Lecture des taux indisponible."),
     safeLoad(() => listReferralCalculationLedger(), "Lecture du ledger indisponible."),
     safeLoad(() => listReferralWallets(), "Lecture des wallets indisponible."),
     safeLoad(() => listReferralWalletTransactions(), "Lecture des mouvements wallet indisponible."),
@@ -42,5 +39,5 @@ export async function loadReferralAdminSnapshot(): Promise<ReferralAdminSnapshot
     safeLoad(() => listReferralReceivables(), "Lecture des créances indisponible."),
     safeLoad(() => listArchivedReferralCampaigns(), "Lecture de l’archive indisponible."),
   ]);
-  return { members, network, rates, ledger, wallets, walletTransactions, releaseQueue, anomalies, receivables, archive };
+  return { members, network, ledger, wallets, walletTransactions, releaseQueue, anomalies, receivables, archive };
 }

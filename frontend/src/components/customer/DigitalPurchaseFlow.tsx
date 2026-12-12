@@ -63,7 +63,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
     if (!payment.success && ["failed", "cancelled"].includes(payment.status ?? "")) setError(payment.error ?? "Le paiement n’a pas abouti.");
     else if (payment.status === "paid") setNotice("Paiement confirmé. Votre fichier est maintenant disponible.");
     else setNotice(payment.status === "reconciliation_pending"
-      ? "Votre demande de paiement est enregistrée. Alliance Colis vérifie automatiquement la confirmation FeexPay; retrouvez le statut et le téléchargement dans Suivi."
+      ? "Votre demande de paiement est enregistrée. Retrouvez son statut et vos fichiers dans Suivi."
       : payment.status === "pending" || payment.status === "processing"
         ? "Validez la demande Mobile Money sur votre téléphone. Alliance Colis mettra automatiquement à jour votre achat dans Suivi."
         : payment.error ?? "La demande de paiement est en cours de vérification. Consultez Suivi pour connaître son statut.");
@@ -102,7 +102,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
       {notice && <div className="ac-alert ac-alert--info" role="status">{notice}</div>}
       {step === "details" && <>
         {product.cover_image_url && <img className="ac-digital-purchase__cover" src={product.cover_image_url} alt="" />}
-        <p className="ac-text-sm">Vous achetez ce contenu à l’unité. Aucun panier n’est utilisé. Après confirmation FeexPay, vous aurez droit à {product.download_limit} téléchargement{product.download_limit === 1 ? "" : "s"} pour ce fichier.</p>
+        <p className="ac-text-sm">Vous achetez ce contenu à l’unité. Aucun panier n’est utilisé. Après confirmation du paiement, vous aurez droit à {product.download_limit} téléchargement{product.download_limit === 1 ? "" : "s"} pour ce fichier.</p>
         {product.file_kind === "pdf" && <div className="ac-alert ac-alert--info">Pour protéger le contenu, le PDF téléchargé portera sur chaque page un filigrane avec l’adresse e-mail associée à votre compte. Si aucun e-mail n’est associé, votre numéro de téléphone sera utilisé.</div>}
         <div className="ac-digital-purchase__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</div>
         <div className="ac-field"><label className="ac-label" htmlFor="digital-phone">Numéro Mobile Money à débiter</label><input id="digital-phone" className="ac-input" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Ex : 07 00 00 00 00" /><span className="ac-help-text">Le numéro doit correspondre à l’opérateur choisi.</span></div>
@@ -110,7 +110,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
         <PaymentProtectionNotice />
         <button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" disabled={!phone.trim() || busy} onClick={() => void startPayment()}>{busy ? "Préparation sécurisée…" : product.is_free ? "Obtenir gratuitement" : `Acheter maintenant — ${formatFCFA(product.promotional_price ?? product.price)}`}</button>
       </>}
-      {step === "payment" && <div className="ac-text-center"><div className="ac-skeleton" style={{ height: 100 }} /><p className="ac-text-sm">Connexion sécurisée à FeexPay…</p></div>}
+      {step === "payment" && <div className="ac-text-center"><div className="ac-skeleton" style={{ height: 100 }} /><p className="ac-text-sm">Préparation du paiement en cours…</p></div>}
       {step === "result" && <>
         <PaymentStatusAnimation digitalOrderId={order?.id} paymentId={paymentId} amount={order?.total_amount ?? (product.is_free ? 0 : product.promotional_price ?? product.price)} initialStatus={status} initialReference={reference} onContinue={onClose} onRetry={() => { setStep("details"); setStatus(undefined); setOrder(null); setPaymentId(undefined); setReference(undefined); setError(null); setDownloadFiles([]); }} continueLabel="Fermer" />
         {paid && <div className="ac-card ac-card--soft ac-mt-16"><strong>Vos fichiers sont prêts.</strong><p className="ac-text-sm">Chaque téléchargement est servi par Alliance Colis et décompté de votre quota. Limite de cet achat : {downloadQuota?.download_limit ?? product.download_limit} · restant : {downloadQuota?.remaining_downloads ?? product.download_limit}.</p>{downloadFiles.length === 0 ? <button type="button" className="ac-btn ac-btn--primary ac-btn--block" onClick={() => void download()} disabled={downloadBusy}>{downloadBusy ? "Préparation…" : "Afficher mes fichiers"}</button> : <div className="ac-list">{downloadFiles.map((file) => <button className="ac-btn ac-btn--outline ac-btn--block" type="button" key={file.file_id} onClick={() => void downloadFile(file)} disabled={downloadBusyFile !== null || (downloadQuota?.remaining_downloads ?? 0) <= 0}>{downloadBusyFile === file.file_id ? "Téléchargement…" : file.file_name}</button>)}</div>}{downloadQuota?.remaining_downloads === 0 && <p className="ac-text-sm" role="status">La limite de téléchargements de cet achat est atteinte.</p>}{downloadError && <p className="ac-text-sm ac-text-danger" role="alert">{downloadError}</p>}</div>}

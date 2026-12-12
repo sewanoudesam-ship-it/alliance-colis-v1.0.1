@@ -136,18 +136,18 @@ export default function PaymentStatusAnimation({
       if (result.error) {
         setProviderCheckNotice(result.error);
       } else if (!result.verified) {
-        setProviderCheckNotice("FeexPay n’a pas encore fourni de confirmation vérifiable. Ne relancez pas le paiement.");
+        setProviderCheckNotice("Le statut du paiement ne peut pas encore être confirmé. Ne relancez pas le paiement.");
       } else if (result.providerStatus === "PENDING") {
-        setProviderCheckNotice("FeexPay confirme que la transaction est toujours en attente. Ne relancez pas le paiement.");
+        setProviderCheckNotice("Le paiement est toujours en attente. Ne relancez pas le paiement.");
       } else if (result.status === "reconciliation_pending") {
-        setProviderCheckNotice("FeexPay a répondu, mais la confirmation serveur doit encore être rapprochée. Ne relancez pas le paiement.");
+        setProviderCheckNotice("La confirmation du paiement est en cours. Ne relancez pas le paiement.");
       } else {
         setProviderCheckNotice(null);
       }
       await loadLatestPayment(true);
     } catch (error) {
       console.warn("FeexPay status check failed; payment was not retried.", error);
-      setProviderCheckNotice("La vérification FeexPay a échoué temporairement. Aucun nouveau paiement n’a été lancé.");
+      setProviderCheckNotice("La vérification du paiement a échoué temporairement. Aucun nouveau paiement n’a été lancé.");
     } finally {
       providerCheckInFlight.current = false;
       if (manual) setCheckingNow(false);
@@ -263,25 +263,25 @@ export default function PaymentStatusAnimation({
         ? "La transaction a été annulée et n’a pas été validée."
         : payment?.status === "refunded"
           ? "La transaction a été remboursée."
-          : "FeexPay a confirmé l’échec de cette tentative. Vous pouvez choisir de réessayer; aucun nouveau paiement ne sera lancé automatiquement."
-      : "Nous vérifions la confirmation sécurisée auprès de FeexPay. Ne relancez pas le paiement; le suivi continue automatiquement.";
+          : "La transaction n’a pas été validée."
+      : "La confirmation est en cours. Ne relancez pas le paiement; le suivi s’actualisera automatiquement.";
   const statusLabel = !payment
     ? serverReadState === "unavailable"
-      ? "Lecture du serveur indisponible"
+      ? "Statut momentanément indisponible"
       : serverReadState === "not_found"
-        ? "Paiement introuvable côté serveur"
-        : "Lecture du statut serveur"
+        ? "Aucune confirmation trouvée"
+        : "Vérification en cours"
     : status === "reconciliation_pending"
-    ? "Rapprochement sécurisé"
+    ? "Confirmation en cours"
     : status === "pending" || status === "processing"
-      ? "En attente de confirmation FeexPay"
+      ? "Confirmation en attente"
       : status === "paid" && !confirmedFromDatabase
-        ? "Confirmation reçue, synchronisation en cours"
-        : status === "paid"
-          ? "Confirmé par le serveur"
+        ? "Confirmation en cours"
+      : status === "paid"
+          ? "Paiement confirmé"
           : status
-            ? "Refusé par le serveur"
-            : "Statut serveur en cours de lecture";
+            ? "Paiement non abouti"
+            : "Statut en cours de lecture";
   const reference = payment?.transaction_reference ?? initialReference ?? undefined;
   const canRetry = Boolean(
     payment && (payment.status === "failed" || payment.status === "cancelled") && onRetry,
@@ -302,10 +302,10 @@ export default function PaymentStatusAnimation({
 
   const ariaLabel = useMemo(() => `${title}. ${message}`, [message, title]);
   const realtimeMessage = realtimeConnected === true
-    ? "Suivi en temps réel connecté."
+    ? "Suivi actualisé en temps réel."
     : realtimeConnected === false
-      ? "Le suivi en direct est indisponible; les vérifications automatiques restent actives."
-      : "Connexion au suivi en temps réel en cours.";
+      ? "Le suivi sera actualisé dès que possible."
+      : "Actualisation du suivi en cours.";
 
   return (
     <section className={`ac-payment-status ac-payment-status--${phase}`} role="status" aria-live="polite" aria-label={ariaLabel}>
@@ -314,18 +314,18 @@ export default function PaymentStatusAnimation({
         {phase === "failure" && <><span className="ac-payment-status__ring" /><span className="ac-payment-status__icon">×</span></>}
         {phase === "pending" && <span className="ac-payment-status__spinner" />}
       </div>
-      <span className="ac-eyebrow ac-payment-status__eyebrow">{phase === "success" ? "Validation sécurisée" : phase === "failure" ? "Résultat confirmé" : "Confirmation sécurisée"}</span>
+      <span className="ac-eyebrow ac-payment-status__eyebrow">{phase === "success" ? "Paiement confirmé" : phase === "failure" ? "Paiement non abouti" : "Confirmation en cours"}</span>
       <h2>{title}</h2>
       <p className="ac-payment-status__lead">{message}</p>
       {phase === "pending" && <>
         <p className="ac-text-sm ac-text-center" aria-live="polite">{realtimeMessage}</p>
         {providerCheckAt !== null && <p className="ac-text-sm ac-text-center" role="status">
-          {providerCheckNotice ?? "Le statut FeexPay a été vérifié."} Dernière vérification : {new Date(providerCheckAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.
+          {providerCheckNotice ?? "Vérification du statut effectuée."} Dernière vérification : {new Date(providerCheckAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.
         </p>}
       </>}
       <div className="ac-payment-status__summary">
         <div><span>Montant</span><strong>{formatFCFA(payment?.amount ?? amount)}</strong></div>
-        <div><span>Statut serveur</span><strong>{statusLabel}</strong></div>
+        <div><span>Statut</span><strong>{statusLabel}</strong></div>
         {reference && <div><span>Référence</span><strong>{reference.slice(0, 12)}…</strong></div>}
       </div>
       <div className="ac-flex ac-gap-8 ac-justify-center ac-flex-wrap">

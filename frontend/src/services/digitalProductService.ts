@@ -107,15 +107,15 @@ export async function listPublishedDigitalProducts(search = "", shopId?: string)
 export async function createDigitalOrder(productId: string, phone: string): Promise<DigitalOrderResult> {
   const { data, error } = await supabase.functions.invoke("digital-create-order", { body: { product_id: productId, phone } });
   if (error || !data?.success || !data.order?.id) {
-    return { success: false, error: data?.error ?? error?.message ?? "La commande digitale n’a pas pu être créée.", purchaseId: data?.purchase_id };
+    return { success: false, error: "Impossible de préparer cet achat. Vérifiez vos informations puis réessayez.", purchaseId: data?.purchase_id };
   }
   return { success: true, order: data.order as DigitalOrder };
 }
 
 export async function createFeexPayDigitalPayment(orderId: string, network: string): Promise<{ success: boolean; paymentId?: string; reference?: string; status?: string; error?: string }> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-digital-payment", { body: { digital_order_id: orderId, network } });
-  if (error) return { success: false, status: data?.status, paymentId: data?.payment_id, reference: data?.reference, error: data?.error ?? "Le paiement digital n’a pas pu être préparé." };
-  return { success: data?.success === true, paymentId: data?.payment_id, reference: data?.reference, status: data?.status, error: data?.error };
+  if (error) return { success: false, status: data?.status, paymentId: data?.payment_id, reference: data?.reference, error: "Le paiement n’a pas pu être préparé. Consultez le suivi avant de réessayer." };
+  return { success: data?.success === true, paymentId: data?.payment_id, reference: data?.reference, status: data?.status, error: data?.success === true ? undefined : "Le paiement n’a pas abouti." };
 }
 
 export async function getDigitalOrderStatus(orderId: string): Promise<{ order: DigitalOrder | null; payment: { id: string; status: string; transaction_reference?: string | null } | null }> {

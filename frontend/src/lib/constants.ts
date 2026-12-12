@@ -49,13 +49,10 @@ export const DELIVERY_STATUS_LABELS: Record<string, string> = {
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   pending: "En attente",
   processing: "En cours",
-  reconciliation_pending: "Vérification nécessaire — ne pas repayer",
+  reconciliation_pending: "Confirmation en cours — ne relancez pas le paiement",
   paid: "Payé",
   failed: "Échec du paiement",
   cancelled: "Annulé",
   refunded: "Remboursé",
   expired: "Expiré",
 };
-
-/** Le paiement mobile money est initié côté serveur via FeexPay. */
-export const PAYMENT_PROVIDER_LABEL = "FeexPay";
