@@ -1,4 +1,4 @@
-const CACHE_NAME = "alliance-colis-v8-static-precache";
+const CACHE_NAME = "alliance-colis-v9-static-precache";
 const BUILD_ASSETS = [];
 const CORE_ASSETS = ["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", ...BUILD_ASSETS];
 
@@ -74,7 +74,8 @@ self.addEventListener("fetch", (event) => {
     || requestUrl.pathname.endsWith(".webp");
 
   if (event.request.mode === "navigate") {
-    const isAdminRoute = requestUrl.pathname === "/admin" || requestUrl.pathname.startsWith("/admin/");
+    const normalizedPathname = requestUrl.pathname.replace(/\/+$/, "") || "/";
+    const isAdminRoute = normalizedPathname === "/alliancegerant" || normalizedPathname.startsWith("/alliancegerant/");
     if (isAdminRoute) {
       const networkResponse = fetch(event.request, { cache: "no-store" }).then((response) => {
         if (response.ok) {

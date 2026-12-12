@@ -5,6 +5,8 @@ import ErrorBoundary from "./ErrorBoundary";
 import { isSupabaseConfigured } from "./lib/supabase";
 import PublicApp from "./PublicApp";
 import MobileUpdateBanner from "./components/layout/MobileUpdateBanner";
+import NotFoundScreen from "./components/shared/NotFoundScreen";
+import { isAdminRoute, isLegacyAdminRoute } from "./lib/appRoutes";
 import "./index.css";
 import "./styles/admin-v2.css";
 
@@ -49,11 +51,13 @@ function AppLoadingScreen() {
   );
 }
 
-const isAdminRoute = window.location.pathname.startsWith("/admin");
+const currentPathname = window.location.pathname;
+const shouldLoadAdminApp = isAdminRoute(currentPathname);
+const isLegacyAdminPath = isLegacyAdminRoute(currentPathname);
 const appSurface = import.meta.env.VITE_APP_SURFACE === "pro" ? "pro" : "client";
 document.documentElement.dataset.appSurface = appSurface;
 
-if (appSurface === "pro" && !isAdminRoute) {
+if (appSurface === "pro" && !shouldLoadAdminApp) {
   document.documentElement.classList.add("ac-surface-pro");
 }
 
@@ -61,7 +65,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       {isSupabaseConfigured ? (
-        isAdminRoute ? <Suspense fallback={<AppLoadingScreen />}><AdminApp /></Suspense> : <><MobileUpdateBanner /><PublicApp /></>
+        isLegacyAdminPath ? <NotFoundScreen /> : shouldLoadAdminApp ? <Suspense fallback={<AppLoadingScreen />}><AdminApp /></Suspense> : <><MobileUpdateBanner /><PublicApp /></>
       ) : <MissingEnvScreen />}
     </ErrorBoundary>
   </React.StrictMode>

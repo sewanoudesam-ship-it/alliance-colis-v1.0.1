@@ -10,7 +10,7 @@
 /
   Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=30
 
-/admin*
+/alliancegerant*
   Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=30
 
 /reset-password

@@ -1,1 +1,1 @@
-{"routes":[{"path":"/","title":"Marketplace"},{"path":"/reset-password","title":"Réinitialisation du mot de passe"},{"path":"/boutique/:slug","title":"Boutique publique"},{"path":"/admin","title":"Administration"}]}
+{"routes":[{"path":"/","title":"Marketplace"},{"path":"/reset-password","title":"Réinitialisation du mot de passe"},{"path":"/boutique/:slug","title":"Boutique publique"},{"path":"/alliancegerant","title":"Administration"}]}
