@@ -1,6 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { edgeFunctionErrorMessage } from "./edgeFunctionErrors";
-import type { Order, OrderItemFulfillment, OrderItemFulfillmentStatus, OrderStatus, ShopPreparation } from "../types";
+import type { Order, OrderItemFulfillment, OrderItemFulfillmentStatus, OrderStatus, Payment, ShopPreparation } from "../types";
 
 export type CheckoutOrder = Pick<Order, "id" | "status" | "subtotal" | "delivery_fee" | "total_amount">;
 
@@ -598,4 +598,33 @@ export async function listAllOrders(): Promise<Order[]> {
     throw new Error(error.message);
   }
   return (data ?? []) as Order[];
+}
+
+/** Lecture admin ciblée : permet d’ouvrir un lien profond hors de la liste paginée. */
+export async function getAdminOrderById(orderId: string): Promise<Order | null> {
+  const { data, error } = await supabase
+    .from("orders")
+    .select("*, order_items(*), order_item_fulfillment(*), shop_preparations(*), deliveries(*)")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (error) {
+    console.error("getAdminOrderById:", error.message);
+    return null;
+  }
+  return (data as Order | null) ?? null;
+}
+
+/** Paiements liés à une commande, lus par sa FK sans supposer une relation imbriquée PostgREST. */
+export async function getAdminOrderPayments(orderId: string): Promise<Payment[]> {
+  const { data, error } = await supabase
+    .from("payments")
+    .select("id,order_id,user_id,provider,transaction_reference,amount,status,payment_method,paid_at,created_at,updated_at")
+    .eq("order_id", orderId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) {
+    console.error("getAdminOrderPayments:", error.message);
+    return [];
+  }
+  return (data ?? []) as Payment[];
 }

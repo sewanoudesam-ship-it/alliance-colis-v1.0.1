@@ -4,7 +4,7 @@ import { designateDeliveryTransfer, listAdminCourierAssignmentOptions, listAdmin
 import type { AdminCourierAssignmentOption } from "../../services/deliveryService";
 
 const STATUS_LABELS: Record<DeliveryTransfer["status"], string> = {
-  pending_review: "En attente de traitement", refused: "Refusé", approved_searching: "Recherche automatique", awaiting_acceptance: "En attente d’acceptation", designated_waiting_handoff: "En attente de remise QR", confirmed: "Transfert confirmé", cancelled: "Annulé", expired: "Expiré", completed: "Terminé",
+  pending_review: "En attente de traitement", refused: "Refusé", approved_searching: "Recherche automatique", awaiting_acceptance: "En attente d’acceptation", designated_waiting_handoff: "En attente de remise QR", confirmed: "Transfert confirmé", cancelled: "Annulé", expired: "Expiré", completed: "Situation résolue",
 };
 const REASONS: Record<string, string> = { motorcycle_breakdown: "Panne de moto", car_breakdown: "Panne de voiture", accident: "Accident", health_issue: "Problème de santé", flat_tire: "Pneu crevé", mechanical_issue: "Problème mécanique", dead_battery: "Batterie déchargée", out_of_fuel: "Manque de carburant", urgent_unavailability: "Indisponibilité urgente", major_delay: "Retard important", courier_unreachable: "Coursier injoignable", inaccessible_area: "Zone inaccessible", security_issue: "Problème de sécurité", unsuitable_vehicle: "Véhicule inadapté", administrative_intervention: "Intervention administrative", other: "Autre motif" };
 

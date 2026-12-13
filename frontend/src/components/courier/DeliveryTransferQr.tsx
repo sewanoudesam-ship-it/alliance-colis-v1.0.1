@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Camera } from "@capacitor/camera";
+import { Capacitor } from "@capacitor/core";
 import { QRCodeSVG } from "qrcode.react";
 import type { DeliveryTransferQr as TransferQrPayload } from "../../types";
 import { confirmTransferHandover, confirmTransferReceipt, getCourierTransferQr } from "../../services/deliveryService";
@@ -11,9 +13,19 @@ type Props = {
   onChanged?: () => Promise<unknown> | void;
 };
 
+function scannerErrorMessage(cause: unknown) {
+  const errorName = cause && typeof cause === "object" && "name" in cause ? String(cause.name) : "";
+  if (!Capacitor.isNativePlatform() && !window.isSecureContext) return "L’accès caméra nécessite une connexion sécurisée. Ouvrez Alliance Colis depuis l’application ou en HTTPS.";
+  if (errorName === "NotAllowedError" || errorName === "PermissionDeniedError") return "Accès caméra refusé. Autorisez la caméra pour Alliance Colis dans les paramètres Android, puis réessayez.";
+  if (errorName === "NotFoundError" || errorName === "DevicesNotFoundError") return "Aucune caméra disponible sur cet appareil.";
+  if (errorName === "NotReadableError" || errorName === "TrackStartError") return "La caméra est déjà utilisée ou indisponible. Fermez les autres applications qui l’utilisent, puis réessayez.";
+  return "Impossible de démarrer le scanner. Vérifiez l’autorisation caméra et réessayez.";
+}
+
 export default function DeliveryTransferQr({ transferId, mode, onChanged }: Props) {
   const [payload, setPayload] = useState<TransferQrPayload | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [cameraPermissionBusy, setCameraPermissionBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [financeNotice, setFinanceNotice] = useState(false);
@@ -39,6 +51,32 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
     setBusy(false);
     await onChanged?.();
   }, [onChanged, transferId]);
+
+  async function toggleScanner() {
+    if (scanning) {
+      controlsRef.current?.stop();
+      controlsRef.current = null;
+      setScanning(false);
+      return;
+    }
+    setError(null);
+    setCameraPermissionBusy(true);
+    try {
+      if (Capacitor.isNativePlatform()) {
+        let permission = await Camera.checkPermissions();
+        if (permission.camera !== "granted") permission = await Camera.requestPermissions({ permissions: ["camera"] });
+        if (permission.camera !== "granted") {
+          setError("L’autorisation caméra est nécessaire. Activez-la dans les paramètres Android puis relancez le scan.");
+          return;
+        }
+      }
+      setScanning(true);
+    } catch {
+      setError("Impossible de vérifier l’autorisation caméra. Vérifiez l’autorisation de l’application puis réessayez.");
+    } finally {
+      setCameraPermissionBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (mode !== "outgoing") return undefined;
@@ -68,8 +106,8 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
         if (active) controlsRef.current = controls;
         else controls.stop();
       });
-    }).catch(() => {
-      if (active) { setScanning(false); setError("La caméra n’est pas disponible. Réessayez ou contactez l’administration."); }
+    }).catch((cause: unknown) => {
+      if (active) { setScanning(false); setError(scannerErrorMessage(cause)); }
     });
     return () => { active = false; controlsRef.current?.stop(); controlsRef.current = null; };
   }, [scanning, busy, submit]);
@@ -106,6 +144,6 @@ export default function DeliveryTransferQr({ transferId, mode, onChanged }: Prop
     {error && <div className="ac-alert ac-alert--danger ac-mt-8" role="alert">{error}</div>}
     {notice && <div className="ac-alert ac-alert--success ac-mt-8" role="status">{notice}</div>}
     {scanning && <div className="ac-card ac-mt-8" style={{ overflow: "hidden", background: "#10101a" }}><video ref={videoRef} style={{ width: "100%", display: "block", minHeight: 220 }} muted playsInline /><p style={{ color: "#fff", padding: 12, textAlign: "center" }}>Placez le QR dans le cadre.</p></div>}
-    <button type="button" className="ac-btn ac-btn--primary ac-mt-8" disabled={busy} onClick={() => { setError(null); setScanning((value) => !value); }}>{scanning ? "Fermer le scanner" : busy ? "Validation…" : "Scanner le QR de remise"}</button>
+    <button type="button" className="ac-btn ac-btn--primary ac-mt-8" disabled={busy || cameraPermissionBusy} onClick={() => void toggleScanner()}>{scanning ? "Fermer le scanner" : cameraPermissionBusy ? "Autorisation caméra…" : busy ? "Validation…" : "Scanner le QR de remise"}</button>
   </div>;
 }

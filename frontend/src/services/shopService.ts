@@ -35,6 +35,8 @@ export async function createShop(payload: {
   owner_id: string;
   
   name: string;
+  phone: string;
+  address: string;
   
   description?: string;
   
@@ -45,6 +47,8 @@ export async function createShop(payload: {
   shop_lng?: number;
   
 }): Promise<{ success: boolean; error?: string; shop?: Shop }> {
+  if (!payload.phone.trim()) return { success: false, error: "Le téléphone professionnel de la boutique est obligatoire." };
+  if (!payload.address.trim()) return { success: false, error: "L’adresse descriptive de la boutique est obligatoire." };
   
   // Ne pas transmettre les propriétés optionnelles indéfinies.
   
@@ -56,7 +60,9 @@ export async function createShop(payload: {
     
     owner_id: payload.owner_id,
     
-    name: payload.name,
+    name: payload.name.trim(),
+    phone: payload.phone.trim(),
+    address: payload.address.trim(),
     
     
   };
@@ -230,12 +236,14 @@ export async function updateShopLocation(
 }
 
 export async function updateShopProfile(shopId: string, payload: { name: string; description: string; phone: string; address: string }): Promise<{ success: boolean; error?: string; shop?: Shop }> {
+  if (!payload.phone.trim()) return { success: false, error: "Le téléphone professionnel de la boutique est obligatoire." };
+  if (!payload.address.trim()) return { success: false, error: "L’adresse descriptive de la boutique est obligatoire." };
   const { data, error } = await supabase.rpc("seller_update_shop_profile", {
     p_shop_id: shopId,
     p_name: payload.name.trim(),
     p_description: payload.description.trim() || null,
-    p_phone: payload.phone.trim() || null,
-    p_address: payload.address.trim() || null,
+    p_phone: payload.phone.trim(),
+    p_address: payload.address.trim(),
   });
   if (error || !data) {
     const message = error?.message ?? "Profil boutique non confirmé.";

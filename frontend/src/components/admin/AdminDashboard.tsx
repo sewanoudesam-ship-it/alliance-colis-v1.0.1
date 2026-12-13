@@ -3,14 +3,14 @@ import { getKycSignedUrl, listKycCases, reviewAdminKyc, reviewKycDocument, revie
 import { listShops, setShopStatus } from "../../services/shopService";
 import { listPendingProducts, approveProduct, rejectProduct } from "../../services/productService";
 import { listAdminUsers, listProfiles } from "../../services/profileService";
-import { listAllOrders, validateOrderForDelivery } from "../../services/orderService";
+import { getAdminOrderById, getAdminOrderPayments, listAllOrders, validateOrderForDelivery } from "../../services/orderService";
 import { assignDeliveryCourier, autoDispatchDelivery, getAdminDispatchOfferSeconds, listAdminCourierAssignmentOptions, listAdminDispatchProposals, listAllActiveDeliveries, listLogisticsQueue, setAdminDispatchOfferSeconds, type AdminCourierAssignmentOption, type AdminDispatchProposal } from "../../services/deliveryService";
 import { listDeliveryIncidents, resolveDeliveryIncident } from "../../services/incidentService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS } from "../../lib/constants";
 import Toast from "../shared/Toast";
 import { navigateWithParams, subscribeToNavigation } from "../../lib/navigation";
-import type { AdminUser, Shop, Product, Profile, Delivery, Order, LogisticsQueueItem, DeliveryIncident, KycCaseDocument } from "../../types";
+import type { AdminUser, Shop, Product, Profile, Delivery, Order, Payment, LogisticsQueueItem, DeliveryIncident, KycCaseDocument } from "../../types";
 import { supabase } from "../../lib/supabase";
 import { listAdminDeliveryRequests } from "../../services/serviceHistoryService";
 import type { AdminDeliveryRequest } from "../../types";
@@ -46,6 +46,7 @@ export default function AdminDashboard({ tab }: Props) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [selectedOrderPayments, setSelectedOrderPayments] = useState<{ orderId: string; payments: Payment[] } | null>(null);
   const [confirmedOrderPayments, setConfirmedOrderPayments] = useState<AdminConfirmedOrderPayment[] | null>(null);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [couriers, setCouriers] = useState<AdminCourierAssignmentOption[]>([]);
@@ -79,6 +80,15 @@ export default function AdminDashboard({ tab }: Props) {
   useEffect(() => subscribeToNavigation(() => {
     setSelectedOrderId(new URLSearchParams(window.location.search).get("order_id"));
   }), []);
+
+  useEffect(() => {
+    if (tab !== "orders" || !selectedOrderId) return undefined;
+    let active = true;
+    void getAdminOrderPayments(selectedOrderId).then((payments) => {
+      if (active) setSelectedOrderPayments({ orderId: selectedOrderId, payments });
+    });
+    return () => { active = false; };
+  }, [tab, selectedOrderId]);
 
   function flashSuccess(text: string) {
     setToast({ type: "success", text });
@@ -122,7 +132,10 @@ export default function AdminDashboard({ tab }: Props) {
         if (tab === "external_deliveries") setExternalDeliveries(await listAdminDeliveryRequests());
         if (tab === "orders") {
           const [adminOrders, adminShops, adminProfiles] = await Promise.all([listAllOrders(), listShops(), listProfiles()]);
-          setOrders(adminOrders);
+          const requestedOrder = selectedOrderId && !adminOrders.some((order) => order.id === selectedOrderId)
+            ? await getAdminOrderById(selectedOrderId)
+            : null;
+          setOrders(requestedOrder ? [requestedOrder, ...adminOrders] : adminOrders);
           setShops(adminShops);
           setProfiles(adminProfiles);
         }
@@ -148,7 +161,7 @@ export default function AdminDashboard({ tab }: Props) {
     const timer = window.setTimeout(() => { void refresh(); }, 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab]);
+  }, [tab, selectedOrderId]);
 
   useEffect(() => {
     if (tab !== "deliveries") return undefined;
@@ -582,6 +595,7 @@ export default function AdminDashboard({ tab }: Props) {
 
       {!loading && tab === "orders" && (
         <div className="ac-list">
+          {selectedOrderId && !orders.some((order) => order.id === selectedOrderId) && <div className="ac-alert ac-alert--warning">La commande demandée n’a pas été trouvée, y compris par son identifiant direct. Vérifiez la référence et l’accès administrateur ; aucune donnée de commande n’a été créée ou reconstituée.</div>}
           {orders.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">🧾</div><div className="ac-empty__title">Aucune commande</div></div>}
           {orders.map((order) => {
             const expanded = selectedOrderId === order.id;
@@ -590,6 +604,8 @@ export default function AdminDashboard({ tab }: Props) {
             const delivery = order.deliveries?.[0];
             const isClosed = ["delivered", "completed", "cancelled", "refunded"].includes(order.status) || delivery?.status === "delivered";
             const orderItems = order.order_items ?? [];
+            const payments = selectedOrderPayments?.orderId === order.id ? selectedOrderPayments.payments : [];
+            const customerProfile = profiles.find((profile) => profile.id === order.customer_id);
             const allItemsServed = orderItems.length > 0 && orderItems.every((item) => {
               const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);
               return fulfillment?.status === "served" && fulfillment.quantity_served === item.quantity;
@@ -608,6 +624,26 @@ export default function AdminDashboard({ tab }: Props) {
               </button>
               <p className="ac-text-sm">{formatDateShort(order.created_at)} · {formatFCFA(order.total_amount)} · {order.delivery_address}</p>
               {expanded && <div className="ac-list ac-mt-8">
+                <div className="ac-detail-grid">
+                  <div><span className="ac-detail-label">Référence / identifiant</span><strong>{formatOrderReference(order)} · #{order.id.slice(0, 8).toUpperCase()}</strong></div>
+                  <div><span className="ac-detail-label">Client</span><strong>{customerProfile?.full_name || `Compte #${order.customer_id.slice(0, 8).toUpperCase()}`}</strong></div>
+                  <div><span className="ac-detail-label">Téléphone client</span><strong>{order.customer_phone || customerProfile?.phone || "Non renseigné"}</strong></div>
+                  <div><span className="ac-detail-label">Sous-total articles</span><strong>{formatFCFA(order.subtotal)}</strong></div>
+                  <div><span className="ac-detail-label">Frais de livraison</span><strong>{formatFCFA(order.delivery_fee)}</strong></div>
+                  <div><span className="ac-detail-label">Total commande</span><strong>{formatFCFA(order.total_amount)}</strong></div>
+                  <div><span className="ac-detail-label">Adresse de livraison</span><strong>{order.delivery_address || "Non renseignée"}</strong></div>
+                </div>
+                <section className="ac-card ac-card--soft ac-card--pad">
+                  <strong>Paiement</strong>
+                  {payments.length ? payments.map((payment) => <div key={payment.id} className="ac-detail-grid ac-mt-8">
+                    <div><span className="ac-detail-label">Réseau / moyen</span><strong>{payment.payment_method || payment.provider || "Non renseigné"}</strong></div>
+                    <div><span className="ac-detail-label">État</span><strong>{payment.status}</strong></div>
+                    <div><span className="ac-detail-label">Montant</span><strong>{formatFCFA(payment.amount)}</strong></div>
+                    <div><span className="ac-detail-label">Référence transaction</span><strong>{payment.transaction_reference || "Non renseignée"}</strong></div>
+                  </div>) : <p className="ac-help-text ac-mt-8">Aucune ligne de paiement n’est liée à cette commande dans les données disponibles.</p>}
+                </section>
+                {order.notes && <p className="ac-text-sm"><strong>Instructions client :</strong> {order.notes}</p>}
+                {orderItems.length === 0 && <div className="ac-alert ac-alert--warning"><strong>Détails des articles indisponibles :</strong> aucune ligne d’article n’est enregistrée pour cette commande. Les noms, quantités et prix unitaires ne peuvent pas être reconstitués depuis les données existantes ; ils ne sont pas inventés.</div>}
                 {isClosed ? (
                   <div className="ac-alert ac-alert--success">Historique : cette commande est déjà livrée ou clôturée. Aucun regroupement ni relance boutique ne s’applique.</div>
                 ) : (
@@ -636,6 +672,7 @@ export default function AdminDashboard({ tab }: Props) {
                       <div><span className="ac-detail-label">Adresse de la boutique</span><strong>{group.shop?.address || "Non renseignée"}</strong></div>
                       <div><span className="ac-detail-label">État de préparation</span><strong>{group.preparation?.status ?? "Non initialisé"}</strong></div>
                     </div>
+                    {(!group.shop?.phone?.trim() || !group.shop?.address?.trim()) && <div className="ac-alert ac-alert--warning ac-mt-8">Coordonnées boutique incomplètes : le téléphone et l’adresse doivent être renseignés pour permettre la prise en charge et le suivi de cette commande.</div>}
                     <div className="ac-list ac-mt-8">
                       {group.items?.map((item) => {
                         const fulfillment = fulfillments.find((candidate) => candidate.order_item_id === item.id);

@@ -6,6 +6,8 @@ type Props = { ownerId: string; onCreated: () => void };
 
 export default function CreateShop({ ownerId, onCreated }: Props) {
   const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [address, setAddress] = useState("");
   const [description, setDescription] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -30,10 +32,20 @@ export default function CreateShop({ ownerId, onCreated }: Props) {
       setError("Le nom de la boutique est requis.");
       return;
     }
+    if (!phone.trim()) {
+      setError("Le téléphone professionnel de la boutique est obligatoire.");
+      return;
+    }
+    if (!address.trim()) {
+      setError("L’adresse descriptive de la boutique est obligatoire.");
+      return;
+    }
     setSubmitting(true);
     const result = await createShop({
       owner_id: ownerId,
       name,
+      phone,
+      address,
       description,
       logo_url: logoUrl || undefined,
       shop_lat: coords?.lat,
@@ -54,6 +66,14 @@ export default function CreateShop({ ownerId, onCreated }: Props) {
       <div className="ac-field">
         <label className="ac-label">Nom de la boutique</label>
         <input className="ac-input" value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="ac-field">
+        <label className="ac-label">Téléphone professionnel · obligatoire</label>
+        <input className="ac-input" type="tel" maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="07 XX XX XX XX" required />
+      </div>
+      <div className="ac-field">
+        <label className="ac-label">Adresse descriptive · obligatoire</label>
+        <input className="ac-input" maxLength={500} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Commune, quartier, rue ou repère…" required />
       </div>
       <div className="ac-field">
         <label className="ac-label">Description</label>

@@ -18,6 +18,14 @@ export default function ShopProfileSettings({ shop, onSaved }: Props) {
       setNotice({ type: "danger", text: "Le nom de la boutique est obligatoire." });
       return;
     }
+    if (!phone.trim()) {
+      setNotice({ type: "danger", text: "Le téléphone professionnel de la boutique est obligatoire." });
+      return;
+    }
+    if (!address.trim()) {
+      setNotice({ type: "danger", text: "L’adresse descriptive de la boutique est obligatoire." });
+      return;
+    }
     setSaving(true);
     setNotice(null);
     const result = await updateShopProfile(shop.id, { name, description, phone, address });
@@ -39,9 +47,9 @@ export default function ShopProfileSettings({ shop, onSaved }: Props) {
       {notice && <div className={`ac-alert ac-alert--${notice.type} ac-mb-8`} role="status">{notice.text}</div>}
       <div className="ac-grid-2">
         <label className="ac-field"><span className="ac-label">Nom commercial</span><input className="ac-input" value={name} maxLength={160} onChange={(event) => setName(event.target.value)} required /></label>
-        <label className="ac-field"><span className="ac-label">Téléphone professionnel</span><input className="ac-input" type="tel" value={phone} maxLength={40} onChange={(event) => setPhone(event.target.value)} placeholder="07 XX XX XX XX" /></label>
+        <label className="ac-field"><span className="ac-label">Téléphone professionnel · obligatoire</span><input className="ac-input" type="tel" value={phone} maxLength={40} onChange={(event) => setPhone(event.target.value)} placeholder="07 XX XX XX XX" required /></label>
       </div>
-      <label className="ac-field"><span className="ac-label">Adresse descriptive</span><input className="ac-input" value={address} maxLength={500} onChange={(event) => setAddress(event.target.value)} placeholder="Quartier, rue, repère…" /></label>
+      <label className="ac-field"><span className="ac-label">Adresse descriptive · obligatoire</span><input className="ac-input" value={address} maxLength={500} onChange={(event) => setAddress(event.target.value)} placeholder="Quartier, rue, repère…" required /></label>
       <label className="ac-field"><span className="ac-label">Description de la boutique</span><textarea className="ac-input" rows={4} maxLength={5000} value={description} onChange={(event) => setDescription(event.target.value)} placeholder="Activité, spécialités, horaires ou informations utiles…" /></label>
       <button type="button" className="ac-btn ac-btn--primary" onClick={() => void save()} disabled={saving}>{saving ? "Enregistrement…" : "Enregistrer le profil"}</button>
     </section>

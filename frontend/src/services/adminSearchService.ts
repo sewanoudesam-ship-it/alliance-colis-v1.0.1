@@ -33,6 +33,27 @@ function add(results: AdminSearchResult[], row: Record<string, unknown>, kind: A
 export async function searchAdminResources(rawQuery: string): Promise<AdminSearchResult[]> {
   const query = rawQuery.trim();
   if (query.length < 2) return [];
+  const referenceQuery = query.replace(/^#\s*/, "").toUpperCase();
+  if (/^AC-[0-9A-F]{5}$/.test(referenceQuery)) {
+    const { data, error } = await supabase.from("orders")
+      .select("id,public_reference,status,total_amount,customer_phone")
+      .eq("public_reference", referenceQuery)
+      .limit(MAX_PER_KIND);
+    if (error) throw new Error(error.message);
+    return (data ?? []).flatMap((row) => {
+      const orderId = text(row.id);
+      if (!orderId) return [];
+      return [{
+        kind: "order" as const,
+        label: `Commande #${text(row.public_reference) ?? referenceQuery}`,
+        identifier: shortId(orderId),
+        status: text(row.status),
+        secondary: text(row.customer_phone) ?? (row.total_amount == null ? null : `${row.total_amount} FCFA`),
+        tab: "orders",
+        orderId,
+      }];
+    });
+  }
   const isUuid = UUID_RE.test(query);
   const like = `%${query.replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
   const results: AdminSearchResult[] = [];
@@ -47,10 +68,10 @@ export async function searchAdminResources(rawQuery: string): Promise<AdminSearc
     })(),
     (async () => {
       const request = isUuid
-        ? supabase.from("orders").select("id,status,total_amount,customer_phone,created_at").eq("id", query).limit(MAX_PER_KIND)
-        : supabase.from("orders").select("id,status,total_amount,customer_phone,created_at").or(`customer_phone.ilike.${like},delivery_address.ilike.${like}`).order("created_at", { ascending: false }).limit(MAX_PER_KIND);
+        ? supabase.from("orders").select("id,public_reference,status,total_amount,customer_phone,created_at").eq("id", query).limit(MAX_PER_KIND)
+        : supabase.from("orders").select("id,public_reference,status,total_amount,customer_phone,created_at").or(`customer_phone.ilike.${like},delivery_address.ilike.${like}`).order("created_at", { ascending: false }).limit(MAX_PER_KIND);
       const { data } = await request;
-      (data ?? []).forEach((row) => add(results, row as Record<string, unknown>, "order", `Commande #${shortId(row.id)}`, row.status, row.customer_phone || row.total_amount, "orders", row.id));
+      (data ?? []).forEach((row) => add(results, row as Record<string, unknown>, "order", `Commande #${text(row.public_reference) ?? shortId(row.id)}`, row.status, row.customer_phone || row.total_amount, "orders", row.id));
     })(),
     (async () => {
       const request = isUuid

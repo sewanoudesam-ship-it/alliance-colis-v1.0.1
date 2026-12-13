@@ -235,6 +235,9 @@ export default function CourierDashboard({ userId }: Props) {
         void withCourierDataTimeout(listCourierDispatchOffers())
           .then(setOffers)
           .catch((cause) => console.warn("Courier dispatch offers unavailable", cause));
+        void withCourierDataTimeout(listCourierDeliveryTransfers())
+          .then(setTransfers)
+          .catch((cause) => console.warn("Courier transfer history unavailable", cause));
         const nextHistory = await withCourierDataTimeout(listCourierHistory(userId));
         setHistory(nextHistory);
       } else {
@@ -326,6 +329,15 @@ export default function CourierDashboard({ userId }: Props) {
           else console.warn("Courier dispatch offers refresh failed", offersResult.reason);
           if (transfersResult.status === "fulfilled") setTransfers(transfersResult.value);
           else console.warn("Courier transfer refresh failed", transfersResult.reason);
+        } else if (tab === "history") {
+          const [nextOffers, nextTransfers] = await Promise.all([
+            withCourierDataTimeout(listCourierDispatchOffers()),
+            withCourierDataTimeout(listCourierDeliveryTransfers()),
+          ]);
+          if (!disposed) {
+            setOffers(nextOffers);
+            setTransfers(nextTransfers);
+          }
         } else {
           const nextOffers = await withCourierDataTimeout(listCourierDispatchOffers());
           if (!disposed) setOffers(nextOffers);
@@ -756,6 +768,7 @@ export default function CourierDashboard({ userId }: Props) {
           {history.length === 0 && <div className="ac-empty"><div className="ac-empty__icon">📜</div><div className="ac-empty__title">Aucun historique</div></div>}
           {history.map((d) => {
             const expanded = expandedHistoryId === d.id;
+            const resolvedTransfer = transfers.find((transfer) => transfer.delivery_id === d.id && transfer.replacement_courier_id === userId && transfer.status === "completed");
             return (
               <div key={d.id} className={`ac-history-item${expanded ? " is-expanded" : ""}`}>
                 <button
@@ -771,6 +784,7 @@ export default function CourierDashboard({ userId }: Props) {
                   </span>
                   <span className="ac-history-item__summary">
                     <span className="ac-badge ac-badge--neutral">{DELIVERY_STATUS_LABELS[d.status]}</span>
+                    {resolvedTransfer && <span className="ac-badge ac-badge--success">SITUATION RÉSOLUE</span>}
                     <span className="ac-history-item__chevron" aria-hidden="true">{expanded ? "⌃" : "⌄"}</span>
                   </span>
                 </button>
