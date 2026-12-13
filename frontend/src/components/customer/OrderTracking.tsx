@@ -48,6 +48,11 @@ function paymentStatusLabel(status?: string | null) {
   return status ? PAYMENT_STATUS_LABELS[status] ?? "Statut à vérifier" : "Non renseigné";
 }
 
+function paymentStatusDisplay(payment: Payment | null | undefined, readError = false) {
+  if (readError) return "Lecture indisponible";
+  return payment ? paymentStatusLabel(payment.status) : "Aucun paiement enregistré";
+}
+
 function providerResponseText(payment: Payment | null | undefined, key: string) {
   const value = payment?.provider_response?.[key];
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -55,6 +60,11 @@ function providerResponseText(payment: Payment | null | undefined, key: string) 
 
 function paymentNetworkValue(payment: Payment | null | undefined) {
   return payment?.payment_method?.trim() || providerResponseText(payment, "network");
+}
+
+function paymentNetworkDisplay(payment: Payment | null | undefined, readError = false) {
+  if (readError) return "Lecture indisponible";
+  return payment ? paymentNetworkLabel(paymentNetworkValue(payment)) : "Aucun paiement enregistré";
 }
 
 export default function OrderTracking({ userId, initialOrderId }: Props) {
@@ -65,7 +75,9 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Order | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+  const [selectedPaymentReadError, setSelectedPaymentReadError] = useState(false);
   const [selectedRequestPayment, setSelectedRequestPayment] = useState<Payment | null>(null);
+  const [selectedRequestPaymentReadError, setSelectedRequestPaymentReadError] = useState(false);
   const [delivery, setDelivery] = useState<Delivery | null | undefined>(undefined);
   const [selectedRequest, setSelectedRequest] = useState<DeliveryRequest | null>(null);
   const [orderId, setOrderId] = useState("");
@@ -185,18 +197,19 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   }
 
   async function openOrder(order: Order) {
-    const currentPayment = await getPaymentForOrder(order.id);
-    if (currentPayment?.status !== "paid") {
-      setSelected(null);
-      setSelectedRequest(null);
-      setDelivery(undefined);
-      setActionError("Cette commande n’est pas disponible dans le suivi tant que le paiement n’est pas confirmé.");
-      return;
+    let currentPayment: Payment | null = null;
+    let paymentReadError = false;
+    try {
+      currentPayment = await getPaymentForOrder(order.id);
+    } catch (error) {
+      console.error("openOrder payment read:", error);
+      paymentReadError = true;
     }
     setSelected(order);
     setSelectedRequest(null);
     setDetailsOpen(false);
     setSelectedPayment(null);
+    setSelectedPaymentReadError(paymentReadError);
     setActionError(null);
     setActionNotice(null);
     setPaymentSuccessVisible(false);
@@ -207,19 +220,20 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   }
 
   async function openDeliveryRequest(item: CustomerServiceHistoryItem) {
-    const currentPayment = await getPaymentForDeliveryRequest(item.service_id);
-    if (currentPayment?.status !== "paid") {
-      setSelected(null);
-      setSelectedRequest(null);
-      setDelivery(undefined);
-      setActionError("Cette course n’est pas disponible dans le suivi tant que le paiement n’est pas confirmé.");
-      return;
+    let currentPayment: Payment | null = null;
+    let paymentReadError = false;
+    try {
+      currentPayment = await getPaymentForDeliveryRequest(item.service_id);
+    } catch (error) {
+      console.error("openDeliveryRequest payment read:", error);
+      paymentReadError = true;
     }
     setSelected(null);
     setSelectedRequest(null);
     setDetailsOpen(false);
     setDelivery(undefined);
     setSelectedRequestPayment(null);
+    setSelectedRequestPaymentReadError(paymentReadError);
     setSelectedPayment(null);
     const [request, currentDelivery] = await Promise.all([
       getCustomerDeliveryRequest(item.service_id),
@@ -232,14 +246,22 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
   async function refreshSelectedRequest() {
     if (!selectedRequest) return;
-    const [request, currentDelivery, currentPayment] = await Promise.all([
+    const [request, currentDelivery] = await Promise.all([
       getCustomerDeliveryRequest(selectedRequest.id),
       getDeliveryByRequest(selectedRequest.id),
-      getPaymentForDeliveryRequest(selectedRequest.id),
     ]);
+    let currentPayment: Payment | null = null;
+    let paymentReadError = false;
+    try {
+      currentPayment = await getPaymentForDeliveryRequest(selectedRequest.id);
+    } catch (error) {
+      console.error("refreshSelectedRequest payment read:", error);
+      paymentReadError = true;
+    }
     setSelectedRequest(request);
     setDelivery(currentDelivery);
     setSelectedRequestPayment(currentPayment);
+    setSelectedRequestPaymentReadError(paymentReadError);
   }
 
   useEffect(() => {
@@ -415,7 +437,6 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   }
 
   if (selectedRequest) {
-    const confirmedRequestPayment = selectedRequestPayment?.status === "paid" ? selectedRequestPayment : null;
     return (
       <div>
         <button className="ac-btn ac-btn--ghost ac-mb-8" style={{ width: "auto" }} onClick={() => { setSelectedRequest(null); setDelivery(undefined); }}>← Retour</button>
@@ -423,8 +444,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Service</span><span className="ac-badge ac-badge--brand">Course sans achat</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(selectedRequest.status, "delivery_request")}</span></div>
-          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><strong>{paymentStatusLabel(confirmedRequestPayment?.status)}</strong></div>
-          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedRequestPayment))}</strong></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><strong>{paymentStatusDisplay(selectedRequestPayment, selectedRequestPaymentReadError)}</strong></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkDisplay(selectedRequestPayment, selectedRequestPaymentReadError)}</strong></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Départ</span><span>{selectedRequest.pickup_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Destination</span><span>{selectedRequest.delivery_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Montant course</span><strong>{formatFCFA(Number(selectedRequest.delivery_fee ?? 0))}</strong></div>
@@ -441,14 +462,14 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             {selectedRequest.route_distance_km != null && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Distance estimée</span><strong>{Number(selectedRequest.route_distance_km).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} km</strong></div>}
             {selectedRequest.route_duration_seconds != null && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Durée estimée</span><strong>{Math.max(1, Math.round(Number(selectedRequest.route_duration_seconds) / 60))} min</strong></div>}
             {selectedRequest.instructions && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selectedRequest.instructions}</p></div>}
-            {confirmedRequestPayment ? <>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut reçu du serveur</span><strong>{paymentStatusLabel(confirmedRequestPayment.status)}</strong></div>
-              {providerResponseText(confirmedRequestPayment, "status") && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut FeexPay</span><strong>{providerResponseText(confirmedRequestPayment, "status")}</strong></div>}
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedRequestPayment))}</strong></div>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(confirmedRequestPayment.amount)}</strong></div>
-              {confirmedRequestPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{confirmedRequestPayment.transaction_reference}</strong></div>}
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(confirmedRequestPayment.paid_at ?? confirmedRequestPayment.created_at)}</span></div>
-            </> : null}
+            <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut reçu du serveur</span><strong>{paymentStatusDisplay(selectedRequestPayment, selectedRequestPaymentReadError)}</strong></div>
+            {providerResponseText(selectedRequestPayment, "status") && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut FeexPay</span><strong>{providerResponseText(selectedRequestPayment, "status")}</strong></div>}
+            <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkDisplay(selectedRequestPayment, selectedRequestPaymentReadError)}</strong></div>
+            {selectedRequestPayment && <>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(selectedRequestPayment.amount)}</strong></div>
+              {selectedRequestPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{selectedRequestPayment.transaction_reference}</strong></div>}
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(selectedRequestPayment.paid_at ?? selectedRequestPayment.created_at)}</span></div>
+            </>}
           </div>}
         </section>
         {delivery === undefined && <div className="ac-skeleton" style={{ height: 100 }} />}
@@ -464,7 +485,6 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   }
 
   if (selected) {
-    const confirmedSelectedPayment = selectedPayment?.status === "paid" ? selectedPayment : null;
     // Le module Suivi ne permet aucune action financière : seuls les services
     // déjà confirmés par le RPC et par le paiement `paid` peuvent y entrer.
     const canShowPayment = false;
@@ -477,8 +497,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         {paymentSuccessVisible && selectedPayment && <PaymentStatusAnimation orderId={selected.id} amount={selected.total_amount} initialStatus={selectedPayment.status} initialReference={selectedPayment.transaction_reference} onContinue={() => setPaymentSuccessVisible(false)} onRetry={() => { setPaymentSuccessVisible(false); void resumePayment(); }} continueLabel="Continuer vers le suivi" />}
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[selected.status]}</span></div>
-          {confirmedSelectedPayment && <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">{paymentStatusLabel(confirmedSelectedPayment.status)}</span></div>}
-          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedSelectedPayment))}</strong></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">{paymentStatusDisplay(selectedPayment, selectedPaymentReadError)}</span></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkDisplay(selectedPayment, selectedPaymentReadError)}</strong></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Adresse</span><span>{selected.delivery_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Sous-total</span><span>{formatFCFA(selected.subtotal)}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Livraison</span><span>{formatFCFA(selected.delivery_fee)}</span></div>
@@ -496,14 +516,14 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Sous-total articles</span><strong>{formatFCFA(selected.subtotal)}</strong></div>
             <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Livraison</span><strong>{formatFCFA(selected.delivery_fee)}</strong></div>
             <div className="ac-flex ac-justify-between ac-gap-8"><span>Total</span><strong>{formatFCFA(selected.total_amount)}</strong></div>
-            {confirmedSelectedPayment ? <>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut reçu du serveur</span><strong>{paymentStatusLabel(confirmedSelectedPayment.status)}</strong></div>
-              {providerResponseText(confirmedSelectedPayment, "status") && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut FeexPay</span><strong>{providerResponseText(confirmedSelectedPayment, "status")}</strong></div>}
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedSelectedPayment))}</strong></div>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(confirmedSelectedPayment.amount)}</strong></div>
-              {confirmedSelectedPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{confirmedSelectedPayment.transaction_reference}</strong></div>}
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(confirmedSelectedPayment.paid_at ?? confirmedSelectedPayment.created_at)}</span></div>
-            </> : null}
+            <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut reçu du serveur</span><strong>{paymentStatusDisplay(selectedPayment, selectedPaymentReadError)}</strong></div>
+            {providerResponseText(selectedPayment, "status") && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut FeexPay</span><strong>{providerResponseText(selectedPayment, "status")}</strong></div>}
+            <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkDisplay(selectedPayment, selectedPaymentReadError)}</strong></div>
+            {selectedPayment && <>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(selectedPayment.amount)}</strong></div>
+              {selectedPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{selectedPayment.transaction_reference}</strong></div>}
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(selectedPayment.paid_at ?? selectedPayment.created_at)}</span></div>
+            </>}
             {selected.customer_phone && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Téléphone de contact</span><strong>{selected.customer_phone}</strong></div>}
             {selected.notes && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selected.notes}</p></div>}
           </div>}
