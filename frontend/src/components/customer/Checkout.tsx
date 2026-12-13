@@ -2,8 +2,9 @@ import { useRef, useState } from "react";
 import { cancelUnpaidOrder, checkoutCart, confirmLocation, quoteDeliveryRoute, resolveLocation, reverseGeocodeDeliveryLocation, type CheckoutOrder, type GeocodedAddress } from "../../services/orderService";
 import { GeolocationAcquisitionError, GPS_MAX_AUTO_ACCURACY_M, getPreciseCurrentPosition, geolocationAcquisitionMessage, type BrowserLocationFix } from "../../services/geolocationService";
 import { clearCart } from "../../services/cartService";
-import { createFeexPayPayment, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
+import { createFeexPayPayment, FEEXPAY_NETWORKS, openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
 import { formatFCFA } from "../../utils/format";
+import { PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { CartItem } from "../../types";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
 import AddressAutocompleteInput from "../shared/AddressAutocompleteInput";
@@ -20,6 +21,14 @@ type Props = {
 };
 
 type Step = "address" | "order";
+
+function paymentStatusLabel(status?: string | null) {
+  return status ? PAYMENT_STATUS_LABELS[status] ?? "Statut à vérifier" : "En attente de paiement";
+}
+
+function paymentNetworkLabel(network: FeexPayNetwork) {
+  return FEEXPAY_NETWORKS.find((item) => item.value === network)?.label ?? "Non renseigné";
+}
 
 /** Le serveur est l'unique autorité pour la commande, le stock et les montants. */
 export default function Checkout({ userId, cartItems, onBack, onSuccess, onPaymentConfirmed }: Props) {
@@ -455,7 +464,7 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
               <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Total produits</span><strong>{formatFCFA(createdOrder.subtotal)}</strong></div>
               <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Livraison</span><strong>{formatFCFA(createdOrder.delivery_fee)}</strong></div>
               <div className="ac-flex ac-justify-between ac-mb-8"><span>Total</span><strong>{formatFCFA(createdOrder.total_amount)}</strong></div>
-              <p className="ac-text-sm ac-mb-8">Référence : <strong>#{createdOrder.id.slice(0, 8).toUpperCase()}</strong> · État : <strong>{isCancelled ? "Annulée" : "En attente de paiement"}</strong></p>
+              <p className="ac-text-sm ac-mb-8">Référence : <strong>#{createdOrder.id.slice(0, 8).toUpperCase()}</strong> · État : <strong>{isCancelled ? "Annulée" : paymentStatusLabel(paymentStatus)}</strong></p>
 
               {!isCancelled && (
                 <>
@@ -465,7 +474,12 @@ export default function Checkout({ userId, cartItems, onBack, onSuccess, onPayme
                   {!paymentLocked && <button className="ac-btn ac-btn--primary" disabled={processing} onClick={() => void handlePay()}>{processing ? "Préparation du paiement…" : `Payer maintenant — ${formatFCFA(createdOrder.total_amount)}`}</button>}
                   {!paymentLocked && <button className="ac-btn ac-btn--danger" disabled={processing} onClick={() => void handleCancel()}>Annuler ma commande</button>}
                 </div>
-                {paymentLocked && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice ?? "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
+                {paymentLocked && paymentStatus && <div className="ac-alert ac-alert--info ac-mt-8" role="status">
+                  <div className="ac-flex ac-justify-between ac-gap-8"><span>Statut reçu du serveur</span><strong>{paymentStatusLabel(paymentStatus)}</strong></div>
+                  <div className="ac-flex ac-justify-between ac-gap-8"><span>Réseau utilisé</span><strong>{paymentNetworkLabel(paymentNetwork)}</strong></div>
+                  <p className="ac-text-sm ac-mt-8">{notice ?? "Consultez le suivi pour vérifier la confirmation. Ne relancez pas ce paiement."}</p>
+                </div>}
+                {paymentLocked && !paymentStatus && <div className="ac-alert ac-alert--info ac-mt-8" role="status">{notice ?? "Votre paiement est en cours de confirmation. Merci de patienter et de ne pas relancer le paiement."}</div>}
               </>
               )}
               <button className="ac-btn ac-btn--ghost ac-mt-8" disabled={processing} onClick={() => onSuccess(createdOrder.id)}>Voir mes commandes</button>

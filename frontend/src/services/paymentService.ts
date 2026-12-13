@@ -61,7 +61,7 @@ const PAYMENT_ERROR_MESSAGES: Record<string, string> = {
   paid_delivery_fulfillment_pending: "Paiement confirmé. La course est en cours de préparation; ne payez pas à nouveau.",
 };
 
-const PAYMENT_STATUS_COLUMNS = "id,order_id,delivery_request_id,digital_order_id,user_id,provider,transaction_reference,amount,status,payment_method,paid_at,created_at,updated_at";
+const PAYMENT_STATUS_COLUMNS = "id,order_id,delivery_request_id,digital_order_id,user_id,provider,transaction_reference,amount,status,payment_method,provider_response,paid_at,created_at,updated_at";
 
 const PAYMENT_PRIORITY = ["paid", "processing", "reconciliation_pending", "pending", "failed", "cancelled", "refunded"] as const;
 

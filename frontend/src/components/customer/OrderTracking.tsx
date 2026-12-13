@@ -48,6 +48,15 @@ function paymentStatusLabel(status?: string | null) {
   return status ? PAYMENT_STATUS_LABELS[status] ?? "Statut à vérifier" : "Non renseigné";
 }
 
+function providerResponseText(payment: Payment | null | undefined, key: string) {
+  const value = payment?.provider_response?.[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function paymentNetworkValue(payment: Payment | null | undefined) {
+  return payment?.payment_method?.trim() || providerResponseText(payment, "network");
+}
+
 export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [serviceHistory, setServiceHistory] = useState<CustomerServiceHistoryItem[]>([]);
@@ -414,7 +423,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Service</span><span className="ac-badge ac-badge--brand">Course sans achat</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--neutral">{serviceStatusLabel(selectedRequest.status, "delivery_request")}</span></div>
-          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkLabel(confirmedRequestPayment?.payment_method)}</strong></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><strong>{paymentStatusLabel(confirmedRequestPayment?.status)}</strong></div>
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedRequestPayment))}</strong></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Départ</span><span>{selectedRequest.pickup_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Destination</span><span>{selectedRequest.delivery_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Montant course</span><strong>{formatFCFA(Number(selectedRequest.delivery_fee ?? 0))}</strong></div>
@@ -432,8 +442,9 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             {selectedRequest.route_duration_seconds != null && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Durée estimée</span><strong>{Math.max(1, Math.round(Number(selectedRequest.route_duration_seconds) / 60))} min</strong></div>}
             {selectedRequest.instructions && <div><span className="ac-text-sm">Instructions</span><p className="ac-text-sm">{selectedRequest.instructions}</p></div>}
             {confirmedRequestPayment ? <>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Paiement</span><strong>Paiement confirmé</strong></div>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(confirmedRequestPayment.payment_method)}</strong></div>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut reçu du serveur</span><strong>{paymentStatusLabel(confirmedRequestPayment.status)}</strong></div>
+              {providerResponseText(confirmedRequestPayment, "status") && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut FeexPay</span><strong>{providerResponseText(confirmedRequestPayment, "status")}</strong></div>}
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedRequestPayment))}</strong></div>
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(confirmedRequestPayment.amount)}</strong></div>
               {confirmedRequestPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{confirmedRequestPayment.transaction_reference}</strong></div>}
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(confirmedRequestPayment.paid_at ?? confirmedRequestPayment.created_at)}</span></div>
@@ -466,8 +477,8 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
         {paymentSuccessVisible && selectedPayment && <PaymentStatusAnimation orderId={selected.id} amount={selected.total_amount} initialStatus={selectedPayment.status} initialReference={selectedPayment.transaction_reference} onContinue={() => setPaymentSuccessVisible(false)} onRetry={() => { setPaymentSuccessVisible(false); void resumePayment(); }} continueLabel="Continuer vers le suivi" />}
         <div className="ac-card ac-card--pad ac-mb-8">
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Statut</span><span className="ac-badge ac-badge--brand">{ORDER_STATUS_LABELS[selected.status]}</span></div>
-          {confirmedSelectedPayment && <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">Paiement confirmé</span></div>}
-          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkLabel(confirmedSelectedPayment?.payment_method)}</strong></div>
+          {confirmedSelectedPayment && <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Paiement</span><span className="ac-badge ac-badge--neutral">{paymentStatusLabel(confirmedSelectedPayment.status)}</span></div>}
+          <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Réseau de paiement</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedSelectedPayment))}</strong></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Adresse</span><span>{selected.delivery_address}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Sous-total</span><span>{formatFCFA(selected.subtotal)}</span></div>
           <div className="ac-flex ac-justify-between ac-mb-8"><span className="ac-text-sm">Livraison</span><span>{formatFCFA(selected.delivery_fee)}</span></div>
@@ -486,8 +497,9 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
             <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Livraison</span><strong>{formatFCFA(selected.delivery_fee)}</strong></div>
             <div className="ac-flex ac-justify-between ac-gap-8"><span>Total</span><strong>{formatFCFA(selected.total_amount)}</strong></div>
             {confirmedSelectedPayment ? <>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Paiement</span><strong>Paiement confirmé</strong></div>
-              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(confirmedSelectedPayment.payment_method)}</strong></div>
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut reçu du serveur</span><strong>{paymentStatusLabel(confirmedSelectedPayment.status)}</strong></div>
+              {providerResponseText(confirmedSelectedPayment, "status") && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Statut FeexPay</span><strong>{providerResponseText(confirmedSelectedPayment, "status")}</strong></div>}
+              <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Opérateur utilisé</span><strong>{paymentNetworkLabel(paymentNetworkValue(confirmedSelectedPayment))}</strong></div>
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Montant payé</span><strong>{formatFCFA(confirmedSelectedPayment.amount)}</strong></div>
               {confirmedSelectedPayment.transaction_reference && <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Référence</span><strong>{confirmedSelectedPayment.transaction_reference}</strong></div>}
               <div className="ac-flex ac-justify-between ac-gap-8"><span className="ac-text-sm">Date</span><span>{formatDateShort(confirmedSelectedPayment.paid_at ?? confirmedSelectedPayment.created_at)}</span></div>
@@ -617,8 +629,9 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
                   <div className="ac-tracking-accordion__section-title">Paiement</div>
                   <div className="ac-tracking-accordion__rows">
-                    <div><span>Statut</span><strong>{expandedPaymentLoading ? "Vérification…" : paymentStatusLabel(expandedPayment?.status)}</strong></div>
-                    <div><span>Réseau utilisé</span><strong>{paymentNetworkLabel(expandedPayment?.payment_method)}</strong></div>
+                    <div><span>Statut reçu du serveur</span><strong>{expandedPaymentLoading ? "Vérification…" : paymentStatusLabel(expandedPayment?.status)}</strong></div>
+                    {providerResponseText(expandedPayment, "status") && <div><span>Statut FeexPay</span><strong>{providerResponseText(expandedPayment, "status")}</strong></div>}
+                    <div><span>Réseau utilisé</span><strong>{paymentNetworkLabel(paymentNetworkValue(expandedPayment))}</strong></div>
                     {expandedPayment && <div><span>Montant payé</span><strong>{formatFCFA(expandedPayment.amount)}</strong></div>}
                     {expandedPayment?.transaction_reference && <div><span>Référence</span><strong>{expandedPayment.transaction_reference}</strong></div>}
                     {expandedPayment && <div><span>Date</span><strong>{formatDateShort(expandedPayment.paid_at ?? expandedPayment.created_at)}</strong></div>}
