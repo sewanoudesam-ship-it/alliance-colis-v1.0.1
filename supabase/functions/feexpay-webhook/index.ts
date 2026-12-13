@@ -11,6 +11,10 @@ import {
 } from "../_shared/feexpay.ts";
 import { ensurePaidDeliveryFulfillment } from "../_shared/paidDeliveryFulfillment.ts";
 import { paymentReferenceDecision } from "../_shared/paymentReferenceGuard.ts";
+import {
+  type FeexPaySignatureCheck,
+  verifyFeexPayHmac as verifyFeexPaySignature,
+} from "../_shared/feexpayWebhookSignature.ts";
 
 type VerifiedProviderStatus = Extract<ProviderStatusCheck, { valid: true }>;
 
@@ -19,49 +23,23 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   headers: { "Content-Type": "application/json" },
 });
 
-const constantTimeEqual = (expected: Uint8Array, actual: Uint8Array): boolean => {
-  if (expected.length !== actual.length) return false;
-  let difference = 0;
-  for (let index = 0; index < expected.length; index += 1) {
-    difference |= expected[index] ^ actual[index];
+async function verifyFeexPayHmac(
+  request: Request,
+  rawBody: string,
+): Promise<FeexPaySignatureCheck> {
+  const configuredSecret =
+    Deno.env.get("FEEXPAY_PAYIN_WEBHOOK_SECRET")?.trim() ?? "";
+  const documentedAlias = Deno.env.get("FEEXPAY_WEBHOOK_SECRET")?.trim() ?? "";
+  if (
+    configuredSecret && documentedAlias && configuredSecret !== documentedAlias
+  ) {
+    return { valid: false, reason: "secret_configuration_conflict" };
   }
-  return difference === 0;
-};
-
-const hexToBytes = (value: string): Uint8Array | null => {
-  if (!/^[0-9a-f]{64}$/i.test(value)) return null;
-  const bytes = new Uint8Array(32);
-  for (let index = 0; index < bytes.length; index += 1) {
-    bytes[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16);
-  }
-  return bytes;
-};
-
-async function verifyFeexPayHmac(request: Request, rawBody: string): Promise<boolean> {
-  const timestamp = request.headers.get("x-feexpay-timestamp")?.trim() ?? "";
-  const deliveryId = request.headers.get("x-feexpay-delivery-id")?.trim() ?? "";
-  const signatureHeader = request.headers.get("x-feexpay-signature")?.trim() ?? "";
-  const secret = Deno.env.get("FEEXPAY_PAYIN_WEBHOOK_SECRET")?.trim() ?? "";
-  if (!/^\d+$/.test(timestamp) || !deliveryId || !signatureHeader || !secret) return false;
-  const age = Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp));
-  if (!Number.isSafeInteger(age) || age > 300) return false;
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"],
+  return await verifyFeexPaySignature(
+    request.headers,
+    rawBody,
+    configuredSecret || documentedAlias,
   );
-  const digest = new Uint8Array(await crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`${timestamp}.${deliveryId}.${rawBody}`),
-  ));
-  return signatureHeader.split(",").some((part) => {
-    const [version, value] = part.trim().split("=", 2);
-    const candidate = value ? hexToBytes(value) : null;
-    return version === "v1" && candidate !== null && constantTimeEqual(digest, candidate);
-  });
 }
 
 type Payment = {
@@ -168,7 +146,19 @@ async function linkVerifiedProviderReference(
 Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const rawBody = await request.text();
-  if (!await verifyFeexPayHmac(request, rawBody)) return json({ error: "unauthorized" }, 401);
+  const signatureCheck = await verifyFeexPayHmac(request, rawBody);
+  if (!signatureCheck.valid) {
+    // The reason code contains no signature, body, or secret; keep provider-facing
+    // responses generic while distinguishing configuration failures from bad callbacks.
+    console.warn("feexpay-webhook signature verification rejected", {
+      reason: signatureCheck.reason,
+    });
+    const configurationError = signatureCheck.reason === "secret_missing" ||
+      signatureCheck.reason === "secret_configuration_conflict";
+    return json({
+      error: configurationError ? "webhook_not_configured" : "unauthorized",
+    }, configurationError ? 503 : 401);
+  }
   let payload: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(rawBody);

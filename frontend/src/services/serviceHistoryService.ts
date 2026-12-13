@@ -1,14 +1,14 @@
 import { supabase } from "../lib/supabase";
 import type { AdminDeliveryRequest, CustomerServiceHistoryItem, DeliveryRequest } from "../types";
 
-export async function listCustomerServiceHistory(): Promise<CustomerServiceHistoryItem[]> {
+export async function listCustomerServiceHistory(): Promise<CustomerServiceHistoryItem[] | null> {
   const { data, error } = await supabase.rpc("list_customer_service_history", {
     p_limit: 200,
     p_offset: 0,
   });
   if (error) {
     console.error("listCustomerServiceHistory:", error.message);
-    return [];
+    return null;
   }
   return (data ?? []).map((item: CustomerServiceHistoryItem) => ({
     ...item,

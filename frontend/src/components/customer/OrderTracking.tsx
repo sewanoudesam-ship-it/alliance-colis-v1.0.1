@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder, findCustomerOrderByReference } from "../../services/orderService";
 import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForDeliveryRequest, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
@@ -51,6 +51,8 @@ function paymentStatusLabel(status?: string | null) {
 export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [serviceHistory, setServiceHistory] = useState<CustomerServiceHistoryItem[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyRefreshing, setHistoryRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Order | null>(null);
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
@@ -76,6 +78,38 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [expandedPayment, setExpandedPayment] = useState<Payment | null>(null);
   const actionBusyRef = useRef(false);
   const expandedRequestRef = useRef(0);
+  const historyRequestRef = useRef(0);
+
+  const refreshCustomerHistory = useCallback(async () => {
+    const requestId = ++historyRequestRef.current;
+    try {
+      const [data, history] = await Promise.all([listCustomerOrders(userId), listCustomerServiceHistory()]);
+      if (requestId !== historyRequestRef.current) return null;
+      setOrders(data);
+      if (history === null) {
+        setHistoryError("Impossible de charger l’historique pour le moment. Vos services déjà affichés sont conservés.");
+      } else {
+        setServiceHistory(history);
+        setHistoryError(null);
+      }
+      return { orders: data, history };
+    } catch (error) {
+      if (requestId === historyRequestRef.current) {
+        console.error("refreshCustomerHistory:", error);
+        setHistoryError("Impossible de charger l’historique pour le moment. Vos services déjà affichés sont conservés.");
+      }
+      return null;
+    }
+  }, [userId]);
+
+  async function handleHistoryRefresh() {
+    setHistoryRefreshing(true);
+    try {
+      await refreshCustomerHistory();
+    } finally {
+      setHistoryRefreshing(false);
+    }
+  }
 
   async function toggleService(item: CustomerServiceHistoryItem) {
     const serviceKey = `${item.service_type}:${item.service_id}`;
@@ -202,24 +236,45 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
   useEffect(() => {
     let mounted = true;
     async function loadOrders() {
-      const [data, history] = await Promise.all([listCustomerOrders(userId), listCustomerServiceHistory()]);
+      const result = await refreshCustomerHistory();
       if (!mounted) return;
-      setOrders(data);
-      setServiceHistory(history);
       setLoading(false);
       if (!initialOrderId) return;
-      const initialOrder = data.find((order) => order.id === initialOrderId)
+      const initialOrder = result?.orders.find((order) => order.id === initialOrderId)
         ?? await getCustomerOrder(userId, initialOrderId);
       if (mounted && initialOrder) {
         await openOrder(initialOrder);
         return;
       }
-      const initialService = history.find((item) => item.service_id === initialOrderId);
+      const initialService = result?.history?.find((item) => item.service_id === initialOrderId);
       if (mounted && initialService) await openDeliveryRequest(initialService);
     }
     void loadOrders();
-    return () => { mounted = false; };
-  }, [userId, initialOrderId]);
+    return () => {
+      mounted = false;
+      historyRequestRef.current += 1;
+    };
+  }, [userId, initialOrderId, refreshCustomerHistory]);
+
+  useEffect(() => {
+    const refresh = () => { void refreshCustomerHistory(); };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const channel = supabase.channel(`customer-service-history-${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `customer_id=eq.${userId}` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "payments", filter: `user_id=eq.${userId}` }, refresh)
+      .subscribe();
+
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+      historyRequestRef.current += 1;
+      void supabase.removeChannel(channel);
+    };
+  }, [userId, refreshCustomerHistory]);
 
   async function refreshSelected() {
     if (!selected) return;
@@ -470,11 +525,17 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
 
   return (
     <div>
-      <h1 className="ac-page-title">Suivi de vos services</h1>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <h1 className="ac-page-title">Suivi de vos services</h1>
+        <button className="ac-btn ac-btn--ghost" style={{ width: "auto" }} type="button" onClick={() => void handleHistoryRefresh()} disabled={loading || historyRefreshing} aria-label="Actualiser l’historique">
+          {historyRefreshing ? "Actualisation…" : "Actualiser"}
+        </button>
+      </div>
       <p className="ac-page-subtitle">Retrouvez vos commandes Marketplace et toutes vos courses externes, avec leur statut et leur suivi.</p>
       <div className="ac-card ac-card--pad ac-mb-8"><form className="ac-input-group" onSubmit={(event) => { event.preventDefault(); void handleSearchOrder(); }}><input className="ac-input" aria-label="Référence de la commande" placeholder="AC-7F2A1 ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} type="submit" disabled={searchingOrder}>{searchingOrder ? "Recherche…" : "Rechercher"}</button></form>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }} role="alert">{searchError}</p>}</div>
+      {historyError && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">{historyError} <button className="ac-btn ac-btn--ghost" style={{ width: "auto", marginLeft: 8 }} type="button" onClick={() => void handleHistoryRefresh()} disabled={historyRefreshing}>Réessayer</button></div>}
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
-      {!loading && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
+      {!loading && !historyError && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
       <div className="ac-list ac-tracking-accordion-list">
         {serviceHistory.map((item) => {
           const serviceKey = `${item.service_type}:${item.service_id}`;

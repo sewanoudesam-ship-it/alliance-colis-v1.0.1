@@ -90,7 +90,7 @@ Cette fonction doit :
 6. conserver `reconciliation_pending` et bloquer la relance lorsque le résultat est ambigu ;
 7. retourner uniquement l’état, la référence et l’identifiant interne nécessaires au frontend.
 
-La confirmation du paiement est traitée par `feexpay-webhook`, endpoint serveur idempotent. L’URL à déclarer dans le tableau de bord FeexPay est `https://cyhegnomrlzdbeepfnia.supabase.co/functions/v1/feexpay-webhook`. FeexPay envoie un POST JSON contenant notamment `reference`, `amount`, `status`, `callback_info` et `env`. Le webhook relit le statut réel auprès de FeexPay avant toute confirmation ; le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
+La confirmation du paiement est traitée par `feexpay-webhook`, endpoint serveur idempotent. L’URL à déclarer dans le tableau de bord FeexPay est `https://cyhegnomrlzdbeepfnia.supabase.co/functions/v1/feexpay-webhook`. FeexPay envoie un POST JSON contenant notamment `reference`, `amount`, `status`, `callback_info` et `env`. Conformément à [la documentation FeexPay v2 sur les webhooks](https://docs.feexpay.me/?section=webhook&version=v2), le handler valide les headers `x-feexpay-timestamp`, `x-feexpay-delivery-id` et `x-feexpay-signature` (HMAC-SHA256 de `timestamp.deliveryId.rawBody`, tolérance de 300 secondes). Le secret est utilisé avec son préfixe `fxp_whsec_` intact. Le handler accepte `FEEXPAY_PAYIN_WEBHOOK_SECRET` et, comme alias de nom uniquement, `FEEXPAY_WEBHOOK_SECRET`; si les deux sont définis avec des valeurs différentes, il rejette la configuration et signale uniquement un code de diagnostic redacted. Aucun secret ou réglage FeexPay n’est modifié par ce changement. Le webhook relit le statut réel auprès de FeexPay avant toute confirmation ; le retour navigateur ne doit jamais être considéré comme une preuve de paiement.
 
 Chaque callback est dédupliqué par `event_key = feexpay:<reference>:<status>`. Un retry identique réutilise la ligne existante. Le webhook ne fait pas confiance au seul payload entrant: il relit l’état auprès de l’API FeexPay et la confirmation finale passe par le RPC serveur. Un statut fournisseur inconnu, un timeout ou une incohérence restent en rapprochement; ils n’autorisent pas un retry de paiement.
 
@@ -112,9 +112,9 @@ Avant tout déploiement d’une fonction FeexPay :
 1. vérifier le schéma réel de `orders`, `payments` et `payment_status_history` ;
 2. vérifier le backup production ;
 3. tester l’idempotence et la validation du montant ;
-4. confirmer dans la documentation FeexPay le format POST et les champs du webhook ; FeexPay documente une validation serveur par référence, montant et relecture du statut fournisseur, sans header secret obligatoire ;
+4. confirmer dans la documentation FeexPay le format POST, les champs du webhook et la vérification HMAC ;
 5. déployer la fonction avec les secrets déjà configurés ;
 6. vérifier les logs sans afficher de secret ;
 7. réaliser un test sandbox contrôlé avant le live.
 
-Pour Sandbox, utiliser `FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me` et la clé privée commençant par `test_key_`. Le worker sélectionne automatiquement cette URL si `FEEXPAY_BASE_URL` est absent et que la clé commence par `test_key_`; sinon il utilise l’API live `https://api-v2.feexpay.me`. `FEEXPAY_SHOP_ID` doit être le shop public ID du même tableau de bord sandbox que la clé. Aucun ancien fournisseur de paiement n’est requis par le chemin V1.
+Pour Sandbox, utiliser `FEEXPAY_BASE_URL=https://sandbox-api.feexpay.me`, la clé privée commençant par `test_key_` et le secret webhook émis pour la configuration Sandbox correspondante. Le worker sélectionne automatiquement cette URL si `FEEXPAY_BASE_URL` est absent et que la clé commence par `test_key_`; sinon il utilise l’API Live `https://api-v2.feexpay.me`. En Live, utiliser uniquement la clé et le secret webhook émis pour la configuration Live correspondante; ne jamais réutiliser le secret Sandbox. `FEEXPAY_SHOP_ID` doit être le shop public ID du même tableau de bord Sandbox que la clé. Aucun ancien fournisseur de paiement n’est requis par le chemin V1.
