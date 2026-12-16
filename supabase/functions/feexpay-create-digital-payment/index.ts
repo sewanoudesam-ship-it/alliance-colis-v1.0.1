@@ -72,7 +72,7 @@ Deno.serve(async (request) => {
     if (!check.valid) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference: claim.transaction_reference });
     if (isProviderSuccess(check.status)) {
       const result = await confirm(service, claim.payment_id, check.reference, check.amount, check.callbackInfo, check.status);
-      if (["confirmed", "already_confirmed"].includes(result.outcome)) return json({ success: true, status: "paid", payment_id: claim.payment_id, reference: check.reference });
+      if (["confirmed", "already_confirmed"].includes(result.outcome)) return json({ success: true, status: "paid", payment_id: claim.payment_id, reference: check.reference, payment_url: check.paymentUrl });
       return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference: claim.transaction_reference });
     }
     if (isProviderFailure(check.status) || isProviderCancellation(check.status)) {
@@ -88,20 +88,21 @@ Deno.serve(async (request) => {
   if (!response) { await updatePayment(service, claim.payment_id, { status: "reconciliation_pending", provider_response: { provider: "feexpay", state: "reconciliation_pending", reason: "provider_response_unknown" } }); return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id }); }
   let provider: Record<string, unknown> = {}; try { const parsed = await response.json(); if (parsed && typeof parsed === "object") provider = parsed as Record<string, unknown>; } catch { /* keep empty */ }
   const reference = typeof provider.reference === "string" ? provider.reference.trim() : "";
+  const paymentUrl = typeof provider.payment_url === "string" && /^https:\/\//i.test(provider.payment_url) ? provider.payment_url : undefined;
   const status = normalizeProviderStatus(provider.status);
-  if (!reference) { await updatePayment(service, claim.payment_id, { status: "reconciliation_pending", provider_response: { provider: "feexpay", callback_info: order.id, status, http_status: response.status, state: "reconciliation_pending", reason: "provider_reference_missing" } }); return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id }); }
-  const saved = await updatePayment(service, claim.payment_id, { transaction_reference: reference, status: "reconciliation_pending", provider_response: { provider: "feexpay", reference, callback_info: order.id, status, http_status: response.status } });
-  if (saved.error) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference });
+  if (!reference) { await updatePayment(service, claim.payment_id, { status: "reconciliation_pending", provider_response: { provider: "feexpay", callback_info: order.id, status, payment_url: paymentUrl, http_status: response.status, state: "reconciliation_pending", reason: "provider_reference_missing" } }); return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, payment_url: paymentUrl }); }
+  const saved = await updatePayment(service, claim.payment_id, { transaction_reference: reference, status: "reconciliation_pending", provider_response: { provider: "feexpay", reference, callback_info: order.id, status, payment_url: paymentUrl, http_status: response.status } });
+  if (saved.error) return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id, reference, payment_url: paymentUrl });
 
   const check = await fetchVerifiedProviderStatus(apiKey, baseUrl, reference, amount, order.id);
   if (check.valid && isProviderSuccess(check.status)) {
     const result = await confirm(service, claim.payment_id, check.reference, check.amount, check.callbackInfo, check.status);
-    if (["confirmed", "already_confirmed"].includes(result.outcome)) return json({ success: true, status: "paid", payment_id: claim.payment_id, reference });
+    if (["confirmed", "already_confirmed"].includes(result.outcome)) return json({ success: true, status: "paid", payment_id: claim.payment_id, reference, payment_url: check.paymentUrl ?? paymentUrl });
   }
   if (check.valid && (isProviderFailure(check.status) || isProviderCancellation(check.status))) {
     await updatePayment(service, claim.payment_id, { status: isProviderCancellation(check.status) ? "cancelled" : "failed", provider_response: { provider: "feexpay", reference: check.reference, status: check.status, provider_status_verified: true, reconciled_by: "feexpay_status_api" } });
-    return json({ success: false, status: isProviderCancellation(check.status) ? "cancelled" : "failed", payment_id: claim.payment_id, reference });
+    return json({ success: false, status: isProviderCancellation(check.status) ? "cancelled" : "failed", payment_id: claim.payment_id, reference, payment_url: check.paymentUrl ?? paymentUrl });
   }
-  await updatePayment(service, claim.payment_id, { status: status === "PENDING" ? "pending" : "reconciliation_pending", provider_response: { provider: "feexpay", reference, callback_info: order.id, status } });
-  return json({ success: true, status: status === "PENDING" ? "pending" : "reconciliation_pending", payment_id: claim.payment_id, reference });
+  await updatePayment(service, claim.payment_id, { status: status === "PENDING" ? "pending" : "reconciliation_pending", provider_response: { provider: "feexpay", reference, callback_info: order.id, status, payment_url: paymentUrl } });
+  return json({ success: true, status: status === "PENDING" ? "pending" : "reconciliation_pending", payment_id: claim.payment_id, reference, payment_url: paymentUrl });
 });

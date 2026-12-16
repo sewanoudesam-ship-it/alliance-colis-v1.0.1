@@ -2107,6 +2107,8 @@ button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .ac-digital-purchase__cover { display: block; width: 100%; max-height: 360px; margin: 16px auto; border-radius: 16px; background: var(--surface-alt); object-fit: contain; object-position: center; }
 .ac-digital-purchase__price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; margin: 16px 0; color: var(--brand-dark); font-family: var(--font-display); font-size: clamp(22px, 4vw, 30px); font-weight: 800; }
 .ac-digital-purchase__price del { color: var(--ink-soft); font-family: var(--font-body); font-weight: 600; }
+.ac-digital-purchase__actions { margin-top: 16px; }
+.ac-digital-purchase__actions .ac-alert { margin-bottom: 8px; }
 @media (max-width: 520px) {
   .ac-digital-purchase { max-height: calc(100dvh - 18px); padding: 14px; border-radius: 16px; }
   .ac-digital-purchase > .ac-flex:first-child { gap: 8px; margin-bottom: 12px; }
@@ -2117,6 +2119,8 @@ button, input, select, textarea { -webkit-tap-highlight-color: transparent; }
   .ac-digital-purchase .ac-input, .ac-digital-purchase .ac-btn { min-height: 48px; }
   .ac-digital-purchase .ac-btn--sm { min-height: 40px; padding-right: 10px; padding-left: 10px; font-size: 11px; }
   .ac-digital-purchase .ac-alert { padding: 11px 12px; font-size: 12px; line-height: 1.45; }
+  .ac-digital-purchase__actions { position: sticky; z-index: 3; bottom: -14px; margin: 16px -14px -14px; padding: 12px 14px max(12px, env(safe-area-inset-bottom)); border-top: 1px solid rgba(25, 24, 39, .1); background: color-mix(in srgb, var(--surface) 94%, transparent); box-shadow: 0 -10px 22px rgba(25, 24, 39, .08); backdrop-filter: blur(10px); }
+  .ac-digital-purchase__actions .ac-btn { scroll-margin-bottom: 96px; }
 }
 
 /* Mise à jour mobile : rendu uniquement lorsqu'une APK native signale une release. */

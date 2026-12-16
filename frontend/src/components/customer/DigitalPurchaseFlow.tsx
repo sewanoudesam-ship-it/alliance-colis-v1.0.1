@@ -17,6 +17,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
   const [order, setOrder] = useState<DigitalOrder | null>(null);
   const [paymentId, setPaymentId] = useState<string>();
   const [reference, setReference] = useState<string>();
+  const [paymentUrl, setPaymentUrl] = useState<string>();
   const [status, setStatus] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,6 +80,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
     const payment = await createFeexPayDigitalPayment(currentOrder.id, network);
     setPaymentId(payment.paymentId);
     setReference(payment.reference);
+    setPaymentUrl(payment.paymentUrl);
     setStatus(payment.status ?? "reconciliation_pending");
     setBusy(false);
     if (!payment.success && ["failed", "cancelled"].includes(payment.status ?? "")) setError(payment.error ?? "Le paiement n’a pas abouti.");
@@ -129,12 +131,14 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
         <div className="ac-digital-purchase__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</div>
         <div className="ac-field"><label className="ac-label" htmlFor="digital-phone">Numéro Mobile Money à débiter</label><input id="digital-phone" className="ac-input" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Ex : 07 00 00 00 00" /><span className="ac-help-text">Le numéro doit correspondre à l’opérateur choisi.</span></div>
         <div className="ac-field"><PaymentMethodPicker id="digital-network" value={network} onChange={setNetwork} /></div>
-        <PaymentProtectionNotice />
-        <button type="button" className="ac-btn ac-btn--primary ac-btn--block ac-mt-8" disabled={!phone.trim() || busy} onClick={() => void startPayment()}>{busy ? "Préparation sécurisée…" : product.is_free ? "Obtenir gratuitement" : `Acheter maintenant — ${formatFCFA(product.promotional_price ?? product.price)}`}</button>
+        <div className="ac-digital-purchase__actions">
+          <PaymentProtectionNotice />
+          <button type="button" className="ac-btn ac-btn--primary ac-btn--block" disabled={!phone.trim() || busy} onClick={() => void startPayment()}>{busy ? "Préparation sécurisée…" : product.is_free ? "Obtenir gratuitement" : `Acheter maintenant — ${formatFCFA(product.promotional_price ?? product.price)}`}</button>
+        </div>
       </>}
       {step === "payment" && <div className="ac-text-center"><div className="ac-skeleton" style={{ height: 100 }} /><p className="ac-text-sm">Préparation du paiement en cours…</p></div>}
       {step === "result" && <>
-        <PaymentStatusAnimation digitalOrderId={order?.id} paymentId={paymentId} amount={order?.total_amount ?? (product.is_free ? 0 : product.promotional_price ?? product.price)} initialStatus={status} initialReference={reference} onContinue={onClose} onRetry={() => { setStep("details"); setStatus(undefined); setPaymentId(undefined); setReference(undefined); setError(null); setDownloadFiles([]); }} continueLabel="Fermer" />
+        <PaymentStatusAnimation digitalOrderId={order?.id} paymentId={paymentId} paymentUrl={paymentUrl} amount={order?.total_amount ?? (product.is_free ? 0 : product.promotional_price ?? product.price)} initialStatus={status} initialReference={reference} onContinue={onClose} onRetry={() => { setStep("details"); setStatus(undefined); setPaymentId(undefined); setPaymentUrl(undefined); setReference(undefined); setError(null); setDownloadFiles([]); }} continueLabel="Fermer" />
         {paid && <div className="ac-card ac-card--soft ac-mt-16"><strong>Vos fichiers sont prêts.</strong><p className="ac-text-sm">Chaque téléchargement est servi par Alliance Colis et décompté de votre quota. Limite de cet achat : {downloadQuota?.download_limit ?? product.download_limit} · restant : {downloadQuota?.remaining_downloads ?? product.download_limit}.</p>{downloadFiles.length === 0 ? <button type="button" className="ac-btn ac-btn--primary ac-btn--block" onClick={() => void download()} disabled={downloadBusy}>{downloadBusy ? "Préparation…" : "Afficher mes fichiers"}</button> : <div className="ac-list">{downloadFiles.map((file) => <button className="ac-btn ac-btn--outline ac-btn--block" type="button" key={file.file_id} onClick={() => void downloadFile(file)} disabled={downloadBusyFile !== null || (downloadQuota?.remaining_downloads ?? 0) <= 0}>{downloadBusyFile === file.file_id ? "Téléchargement…" : file.file_name}</button>)}</div>}{downloadQuota?.remaining_downloads === 0 && <p className="ac-text-sm" role="status">La limite de téléchargements de cet achat est atteinte.</p>}{downloadError && <p className="ac-text-sm ac-text-danger" role="alert">{downloadError}</p>}</div>}
         {!paid && status && !["failed", "cancelled"].includes(status) && <p className="ac-text-sm ac-text-center">Le statut est vérifié automatiquement. Ne relancez pas un second paiement.</p>}
       </>}

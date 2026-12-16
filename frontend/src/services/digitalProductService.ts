@@ -112,10 +112,11 @@ export async function createDigitalOrder(productId: string, phone: string): Prom
   return { success: true, order: data.order as DigitalOrder };
 }
 
-export async function createFeexPayDigitalPayment(orderId: string, network: string): Promise<{ success: boolean; paymentId?: string; reference?: string; status?: string; error?: string }> {
+export async function createFeexPayDigitalPayment(orderId: string, network: string): Promise<{ success: boolean; paymentId?: string; reference?: string; status?: string; paymentUrl?: string; error?: string }> {
   const { data, error } = await supabase.functions.invoke("feexpay-create-digital-payment", { body: { digital_order_id: orderId, network } });
-  if (error) return { success: false, status: data?.status, paymentId: data?.payment_id, reference: data?.reference, error: "Le paiement n’a pas pu être préparé. Consultez le suivi avant de réessayer." };
-  return { success: data?.success === true, paymentId: data?.payment_id, reference: data?.reference, status: data?.status, error: data?.success === true ? undefined : "Le paiement n’a pas abouti." };
+  const paymentUrl = typeof data?.payment_url === "string" && /^https:\/\//i.test(data.payment_url) ? data.payment_url : undefined;
+  if (error) return { success: false, status: data?.status, paymentId: data?.payment_id, reference: data?.reference, paymentUrl, error: "Le paiement n’a pas pu être préparé. Consultez le suivi avant de réessayer." };
+  return { success: data?.success === true, paymentId: data?.payment_id, reference: data?.reference, status: data?.status, paymentUrl, error: data?.success === true ? undefined : "Le paiement n’a pas abouti." };
 }
 
 export async function getDigitalOrderStatus(orderId: string): Promise<{ order: DigitalOrder | null; payment: { id: string; status: string; transaction_reference?: string | null } | null }> {
