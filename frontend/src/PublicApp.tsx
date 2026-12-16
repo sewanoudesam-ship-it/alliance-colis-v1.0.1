@@ -25,6 +25,7 @@ import logo from "./assets/logo.webp";
 const KycScreen = lazy(() => import("./components/kyc/KycScreen"));
 const Marketplace = lazy(() => import("./components/customer/Marketplace"));
 const PaymentReturn = lazy(() => import("./components/customer/PaymentReturn"));
+const DigitalPaymentReturn = lazy(() => import("./components/customer/DigitalPaymentReturn"));
 const LegalPage = lazy(() => import("./components/legal/LegalPage"));
 const PublicLanding = lazy(() => import("./components/public/PublicLanding"));
 const PublicMarketplaceView = lazy(() => import("./components/public/PublicLanding").then((module) => ({ default: module.PublicMarketplaceView })));
@@ -106,6 +107,8 @@ export default function PublicApp() {
   const params = new URLSearchParams(window.location.search);
   const isPaymentReturn = params.has("payment_return");
   const isPaymentCancelled = params.has("payment_cancelled");
+  const isDigitalPaymentReturn = params.has("digital_payment_return");
+  const isDigitalPaymentCancelled = params.has("digital_payment_cancelled");
   const isPasswordResetRoute = window.location.pathname.replace(/\/$/, "") === "/reset-password";
   const productShareMatch = window.location.pathname.match(/^\/produit\/([a-f0-9]{24})\/?$/i);
   const productShareId = productShareMatch?.[1]?.toLowerCase();
@@ -403,7 +406,13 @@ export default function PublicApp() {
       )}
 
       <main className="ac-main">
-        {isPaymentReturn || isPaymentCancelled ? (
+        {isDigitalPaymentReturn || isDigitalPaymentCancelled ? (
+          <Suspense fallback={<DeferredScreen label="Vérification du paiement Digital…" />}><DigitalPaymentReturn
+            digitalOrderId={params.get("digital_order_id") ?? undefined}
+            cancelled={isDigitalPaymentCancelled}
+            onDone={() => navigateWithParams({ digital_payment_return: undefined, digital_payment_cancelled: undefined, digital_order_id: undefined, workspace: "customer", tab: "digital_market", order_id: undefined }, "replace")}
+          /></Suspense>
+        ) : isPaymentReturn || isPaymentCancelled ? (
           <Suspense fallback={<DeferredScreen label="Vérification du paiement…" />}><PaymentReturn
             userId={user.id}
             cancelled={isPaymentCancelled}

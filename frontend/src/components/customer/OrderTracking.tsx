@@ -3,6 +3,7 @@ import { cancelUnpaidOrder, listCustomerOrders, getCustomerOrder, findCustomerOr
 import { createFeexPayPayment, FEEXPAY_NETWORKS, getPaymentForDeliveryRequest, getPaymentForOrder, type FeexPayNetwork } from "../../services/paymentService";
 import { getDeliveryByOrder } from "../../services/deliveryService";
 import { getCustomerDeliveryRequest, getDeliveryByRequest, listCustomerServiceHistory } from "../../services/serviceHistoryService";
+import { listDigitalPurchaseHistory, type DigitalPurchaseHistoryItem } from "../../services/digitalProductService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS, DELIVERY_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "../../lib/constants";
 import type { Order, Delivery, Payment, CustomerServiceHistoryItem, DeliveryRequest } from "../../types";
@@ -13,6 +14,7 @@ import DeliveryConfirmation from "./DeliveryConfirmation";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
 import PaymentMethodPicker from "../shared/PaymentMethodPicker";
 import OrderShareManager from "./OrderShareManager";
+import { navigateWithParams } from "../../lib/navigation";
 
 const LiveTracking = lazy(() => import("../tracking/LiveTracking"));
 
@@ -70,6 +72,7 @@ function paymentNetworkDisplay(payment: Payment | null | undefined, readError = 
 export default function OrderTracking({ userId, initialOrderId }: Props) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [serviceHistory, setServiceHistory] = useState<CustomerServiceHistoryItem[]>([]);
+  const [digitalHistory, setDigitalHistory] = useState<DigitalPurchaseHistoryItem[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyRefreshing, setHistoryRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -306,6 +309,19 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       void supabase.removeChannel(channel);
     };
   }, [userId, refreshCustomerHistory]);
+
+  useEffect(() => {
+    let active = true;
+    const refreshDigitalHistory = async () => {
+      const history = await listDigitalPurchaseHistory();
+      if (active) setDigitalHistory(history);
+    };
+    void refreshDigitalHistory();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void refreshDigitalHistory();
+    }, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [userId]);
 
   async function refreshSelected() {
     if (!selected) return;
@@ -567,7 +583,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
       <div className="ac-card ac-card--pad ac-mb-8"><form className="ac-input-group" onSubmit={(event) => { event.preventDefault(); void handleSearchOrder(); }}><input className="ac-input" aria-label="Référence de la commande" placeholder="AC-7F2A1 ou UUID complet" value={orderId} onChange={(e) => setOrderId(e.target.value)} /><button className="ac-btn ac-btn--dark" style={{ width: "auto" }} type="submit" disabled={searchingOrder}>{searchingOrder ? "Recherche…" : "Rechercher"}</button></form>{searchError && <p className="ac-text-sm" style={{ color: "var(--danger)" }} role="alert">{searchError}</p>}</div>
       {historyError && <div className="ac-alert ac-alert--danger ac-mb-8" role="alert">{historyError} <button className="ac-btn ac-btn--ghost" style={{ width: "auto", marginLeft: 8 }} type="button" onClick={() => void handleHistoryRefresh()} disabled={historyRefreshing}>Réessayer</button></div>}
       {loading && <div className="ac-skeleton" style={{ height: 120 }} />}
-      {!loading && !historyError && serviceHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
+      {!loading && !historyError && serviceHistory.length === 0 && digitalHistory.length === 0 && <div className="ac-empty"><img className="ac-visual-kit ac-visual-kit--empty" src={brandVisuals.noOrders} alt="Illustration d’absence de service" loading="lazy" decoding="async" /><div className="ac-empty__title">Aucun service pour le moment</div></div>}
       <div className="ac-list ac-tracking-accordion-list">
         {serviceHistory.map((item) => {
           const serviceKey = `${item.service_type}:${item.service_id}`;
@@ -663,6 +679,7 @@ export default function OrderTracking({ userId, initialOrderId }: Props) {
           );
         })}
       </div>
+      {digitalHistory.length > 0 && <section className="ac-card ac-card--pad ac-mt-16" aria-labelledby="digital-history-tracking-title"><div className="ac-flex ac-justify-between ac-items-center" style={{ gap: 12 }}><div><span className="ac-eyebrow">Parcours séparé</span><h2 id="digital-history-tracking-title" className="ac-section-title">Achats Digital</h2></div><button type="button" className="ac-btn ac-btn--outline ac-btn--sm" onClick={() => navigateWithParams({ workspace: "customer", tab: "digital_market", order_id: undefined })}>Ouvrir Digital</button></div><div className="ac-list ac-mt-8">{digitalHistory.map((item) => <div className="ac-row" key={`digital-${item.order_id}`}><div className="ac-row__main"><span className="ac-row__title">{item.product_name}</span><span className="ac-row__meta">Achat #{item.order_id.slice(0, 8).toUpperCase()} · {formatDateShort(item.order_created_at)} · {formatFCFA(item.order_amount)}</span></div><span className="ac-badge ac-badge--neutral">{item.purchase_status === "active" || item.order_status === "completed" ? "Disponible" : item.payment_status ?? item.order_status}</span></div>)}</div></section>}
     </div>
   );
 }

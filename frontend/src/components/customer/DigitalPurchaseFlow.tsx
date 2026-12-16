@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type FeexPayNetwork } from "../../services/paymentService";
-import { createDigitalOrder, createFeexPayDigitalPayment, downloadDigitalPurchaseFile, getDigitalOrderStatus, listDigitalPurchaseFiles, type DigitalDownloadListing, type DigitalOrder, type DigitalPurchaseFile, type PublishedDigitalProduct } from "../../services/digitalProductService";
+import { createDigitalOrder, createFeexPayDigitalPayment, downloadDigitalPurchaseFile, getDigitalOrderStatus, getDigitalPreviewUrl, listDigitalPurchaseFiles, type DigitalDownloadListing, type DigitalOrder, type DigitalPurchaseFile, type PublishedDigitalProduct } from "../../services/digitalProductService";
 import { formatFCFA } from "../../utils/format";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
 import PaymentStatusAnimation from "../shared/PaymentStatusAnimation";
@@ -26,7 +26,24 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
   const [downloadFiles, setDownloadFiles] = useState<DigitalPurchaseFile[]>([]);
   const [downloadQuota, setDownloadQuota] = useState<Pick<DigitalDownloadListing, "downloads_used" | "download_limit" | "remaining_downloads"> | null>(null);
   const [downloadBusyFile, setDownloadBusyFile] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const pollCount = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      setPreviewUrl(null);
+      setPreviewLoading(true);
+      void getDigitalPreviewUrl(product.id).then((url) => {
+        if (active) setPreviewUrl(url);
+      }).finally(() => {
+        if (active) setPreviewLoading(false);
+      });
+    }, 0);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [product.id]);
 
   useEffect(() => {
     if (!order || !status || ["paid", "failed", "cancelled", "refunded"].includes(status) || pollCount.current >= 10) return;
@@ -45,17 +62,21 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
   async function startPayment() {
     if (busy) return;
     setBusy(true); setError(null); setNotice(null); setStep("payment");
-    const created = await createDigitalOrder(product.id, phone);
-    if (!created.success) { setError(created.error); setStep("details"); setBusy(false); return; }
-    setOrder(created.order);
-    if (created.order.status === "completed") {
+    let currentOrder = order;
+    if (!currentOrder) {
+      const created = await createDigitalOrder(product.id, phone);
+      if (!created.success) { setError(created.error); setStep("details"); setBusy(false); return; }
+      currentOrder = created.order;
+      setOrder(currentOrder);
+    }
+    if (currentOrder.status === "completed") {
       setStatus("paid");
       setNotice("Produit gratuit activé. Vos fichiers sont disponibles immédiatement.");
       setBusy(false);
       setStep("result");
       return;
     }
-    const payment = await createFeexPayDigitalPayment(created.order.id, network);
+    const payment = await createFeexPayDigitalPayment(currentOrder.id, network);
     setPaymentId(payment.paymentId);
     setReference(payment.reference);
     setStatus(payment.status ?? "reconciliation_pending");
@@ -102,6 +123,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
       {notice && <div className="ac-alert ac-alert--info" role="status">{notice}</div>}
       {step === "details" && <>
         {product.cover_image_url && <img className="ac-digital-purchase__cover" src={product.cover_image_url} alt="" />}
+        <div className="ac-card ac-card--soft ac-mb-8"><strong>Prévisualisation</strong>{previewLoading && <p className="ac-text-sm">Chargement de l’aperçu sécurisé…</p>}{!previewLoading && previewUrl && product.file_kind === "pdf" && <iframe title={`Aperçu de ${product.name}`} src={previewUrl} style={{ width: "100%", minHeight: 360, border: 0 }} />}{!previewLoading && previewUrl && product.file_kind === "image" && <img src={previewUrl} alt={`Aperçu de ${product.name}`} style={{ maxWidth: "100%", maxHeight: 360, objectFit: "contain" }} />}{!previewLoading && previewUrl && !["pdf", "image"].includes(product.file_kind) && <a className="ac-btn ac-btn--outline ac-btn--block" href={previewUrl} target="_blank" rel="noreferrer">Ouvrir l’aperçu</a>}{!previewLoading && !previewUrl && <p className="ac-text-sm">Aucun aperçu n’est disponible pour ce produit. Le fichier original reste protégé jusqu’à la confirmation du paiement.</p>}<p className="ac-text-xs">Aperçu temporaire. Le fichier original n’est jamais exposé avant confirmation.</p></div>
         <p className="ac-text-sm">Vous achetez ce contenu à l’unité. Aucun panier n’est utilisé. Après confirmation du paiement, vous aurez droit à {product.download_limit} téléchargement{product.download_limit === 1 ? "" : "s"} pour ce fichier.</p>
         {product.file_kind === "pdf" && <div className="ac-alert ac-alert--info">Pour protéger le contenu, le PDF téléchargé portera sur chaque page un filigrane avec l’adresse e-mail associée à votre compte. Si aucun e-mail n’est associé, votre numéro de téléphone sera utilisé.</div>}
         <div className="ac-digital-purchase__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</div>
@@ -112,7 +134,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
       </>}
       {step === "payment" && <div className="ac-text-center"><div className="ac-skeleton" style={{ height: 100 }} /><p className="ac-text-sm">Préparation du paiement en cours…</p></div>}
       {step === "result" && <>
-        <PaymentStatusAnimation digitalOrderId={order?.id} paymentId={paymentId} amount={order?.total_amount ?? (product.is_free ? 0 : product.promotional_price ?? product.price)} initialStatus={status} initialReference={reference} onContinue={onClose} onRetry={() => { setStep("details"); setStatus(undefined); setOrder(null); setPaymentId(undefined); setReference(undefined); setError(null); setDownloadFiles([]); }} continueLabel="Fermer" />
+        <PaymentStatusAnimation digitalOrderId={order?.id} paymentId={paymentId} amount={order?.total_amount ?? (product.is_free ? 0 : product.promotional_price ?? product.price)} initialStatus={status} initialReference={reference} onContinue={onClose} onRetry={() => { setStep("details"); setStatus(undefined); setPaymentId(undefined); setReference(undefined); setError(null); setDownloadFiles([]); }} continueLabel="Fermer" />
         {paid && <div className="ac-card ac-card--soft ac-mt-16"><strong>Vos fichiers sont prêts.</strong><p className="ac-text-sm">Chaque téléchargement est servi par Alliance Colis et décompté de votre quota. Limite de cet achat : {downloadQuota?.download_limit ?? product.download_limit} · restant : {downloadQuota?.remaining_downloads ?? product.download_limit}.</p>{downloadFiles.length === 0 ? <button type="button" className="ac-btn ac-btn--primary ac-btn--block" onClick={() => void download()} disabled={downloadBusy}>{downloadBusy ? "Préparation…" : "Afficher mes fichiers"}</button> : <div className="ac-list">{downloadFiles.map((file) => <button className="ac-btn ac-btn--outline ac-btn--block" type="button" key={file.file_id} onClick={() => void downloadFile(file)} disabled={downloadBusyFile !== null || (downloadQuota?.remaining_downloads ?? 0) <= 0}>{downloadBusyFile === file.file_id ? "Téléchargement…" : file.file_name}</button>)}</div>}{downloadQuota?.remaining_downloads === 0 && <p className="ac-text-sm" role="status">La limite de téléchargements de cet achat est atteinte.</p>}{downloadError && <p className="ac-text-sm ac-text-danger" role="alert">{downloadError}</p>}</div>}
         {!paid && status && !["failed", "cancelled"].includes(status) && <p className="ac-text-sm ac-text-center">Le statut est vérifié automatiquement. Ne relancez pas un second paiement.</p>}
       </>}
