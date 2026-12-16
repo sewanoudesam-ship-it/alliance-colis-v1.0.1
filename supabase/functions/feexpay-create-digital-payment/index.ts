@@ -3,6 +3,15 @@ import { configuredFeexPayNetworks, fetchVerifiedProviderStatus, isProviderCance
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" } });
 const isUuid = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const PUBLIC_APP_ORIGIN = "https://alliancecolis.com";
+
+function digitalReturnUrl(orderId: string, cancelled = false) {
+  const params = new URLSearchParams({
+    [cancelled ? "digital_payment_cancelled" : "digital_payment_return"]: "1",
+    digital_order_id: orderId,
+  });
+  return `${PUBLIC_APP_ORIGIN}/?${params.toString()}`;
+}
 
 type Claim = { payment_id: string; payment_status: string; transaction_reference: string | null; amount: number; should_create: boolean };
 
@@ -75,7 +84,7 @@ Deno.serve(async (request) => {
     }
   }
 
-  const response = await fetch(`${baseUrl}/api/transactions/public/requesttopay/${body.network}`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ shop: shopId, amount, phoneNumber: order.customer_phone, callback_info: order.id }), signal: AbortSignal.timeout(20000) }).catch(() => null);
+  const response = await fetch(`${baseUrl}/api/transactions/public/requesttopay/${body.network}`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ shop: shopId, amount, phoneNumber: order.customer_phone, callback_info: order.id, return_url: digitalReturnUrl(order.id), cancel_url: digitalReturnUrl(order.id, true) }), signal: AbortSignal.timeout(20000) }).catch(() => null);
   if (!response) { await updatePayment(service, claim.payment_id, { status: "reconciliation_pending", provider_response: { provider: "feexpay", state: "reconciliation_pending", reason: "provider_response_unknown" } }); return json({ success: true, status: "reconciliation_pending", payment_id: claim.payment_id }); }
   let provider: Record<string, unknown> = {}; try { const parsed = await response.json(); if (parsed && typeof parsed === "object") provider = parsed as Record<string, unknown>; } catch { /* keep empty */ }
   const reference = typeof provider.reference === "string" ? provider.reference.trim() : "";

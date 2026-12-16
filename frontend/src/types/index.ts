@@ -361,6 +361,7 @@ export type CustomerServiceHistoryItem = {
   delivery_address: string;
   created_at: string;
   updated_at: string;
+  payment_status?: string | null;
 };
 
 export type AdminDeliveryRequest = {
