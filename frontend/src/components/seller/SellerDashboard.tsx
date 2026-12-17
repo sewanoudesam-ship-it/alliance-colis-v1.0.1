@@ -369,7 +369,7 @@ export default function SellerDashboard({ userId }: Props) {
               <div className="ac-list">
                 {orderItems.map((orderItem) => {
                   const item = itemRows.find((candidate) => candidate.order_item_id === orderItem.id);
-                  if (!item) return <div key={orderItem.id} className="ac-alert ac-alert--warning">Article non initialisé côté fulfillment : {orderItem.product_name}</div>;
+                  if (!item) return <div key={orderItem.id} className="ac-alert ac-alert--warning">Le statut de préparation de cet article n’est pas disponible. Actualisez la page avant toute action : {orderItem.product_name}</div>;
                   const itemLocked = item.status === "served" || ["in_delivery", "delivered", "completed", "refunded", "cancelled"].includes(o.status);
                   return <div key={item.id} className="ac-row ac-seller-order-item">
                     <div className="ac-row__main"><span className="ac-row__title">{orderItem.product_name} × {item.quantity_ordered}</span><span className="ac-row__meta">{item.status === "served" ? "Servi — état final vendeur" : item.status === "unavailable" ? `Indisponible : ${item.unavailable_reason}` : item.status === "cancelled" ? "Annulé" : itemLocked ? "Commande verrouillée après départ" : "En préparation"}</span></div>

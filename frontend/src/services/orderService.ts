@@ -546,14 +546,27 @@ export async function markPreparationReady(preparationId: string): Promise<boole
 }
 
 export async function listShopItemFulfillments(shopId: string): Promise<OrderItemFulfillment[]> {
-  const { data, error } = await supabase.rpc("seller_list_shop_item_fulfillments", {
+  // La RLS `order_item_fulfillment_select_paid_related` limite déjà cette
+  // lecture aux articles payés de la boutique du vendeur. La lecture directe
+  // évite de perdre les lignes lorsque la RPC et le bundle frontend ne sont
+  // pas déployés exactement au même moment. La RPC reste un repli sécurisé.
+  const { data, error } = await supabase
+    .from("order_item_fulfillment")
+    .select("*")
+    .eq("shop_id", shopId)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (!error) return (data ?? []) as OrderItemFulfillment[];
+
+  console.warn("listShopItemFulfillments direct read failed; falling back to RPC:", error.message);
+  const { data: rpcData, error: rpcError } = await supabase.rpc("seller_list_shop_item_fulfillments", {
     p_shop_id: shopId,
   });
-  if (error) {
-    console.error("listShopItemFulfillments:", error.message);
+  if (rpcError) {
+    console.error("listShopItemFulfillments:", rpcError.message);
     return [];
   }
-  return (data ?? []) as OrderItemFulfillment[];
+  return (rpcData ?? []) as OrderItemFulfillment[];
 }
 
 export async function updateOrderItemFulfillment(
