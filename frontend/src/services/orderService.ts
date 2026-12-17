@@ -569,6 +569,27 @@ export async function listShopItemFulfillments(shopId: string): Promise<OrderIte
   return (rpcData ?? []) as OrderItemFulfillment[];
 }
 
+/**
+ * Relecture ciblée utilisée lorsqu’une commande apparaît avant sa ligne dans
+ * la réponse globale (cas possible avec une commande historique ou après une
+ * propagation PostgREST). La RLS vérifie toujours boutique + paiement.
+ */
+export async function getShopItemFulfillment(shopId: string, orderItemId: string): Promise<OrderItemFulfillment | null> {
+  const { data, error } = await supabase
+    .from("order_item_fulfillment")
+    .select("*")
+    .eq("order_item_id", orderItemId)
+    .maybeSingle();
+  if (!error) return (data as OrderItemFulfillment | null) ?? null;
+
+  const { data: rpcData, error: rpcError } = await supabase.rpc("seller_list_shop_item_fulfillments", { p_shop_id: shopId });
+  if (rpcError) {
+    console.error("getShopItemFulfillment:", error.message);
+    return null;
+  }
+  return ((rpcData ?? []) as OrderItemFulfillment[]).find((item) => item.order_item_id === orderItemId) ?? null;
+}
+
 export async function updateOrderItemFulfillment(
   fulfillmentId: string,
   status: OrderItemFulfillmentStatus,

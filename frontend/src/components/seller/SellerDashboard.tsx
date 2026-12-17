@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getShopByOwner } from "../../services/shopService";
 import { listShopProducts, updateProductStatus, submitProductForReview, deleteProduct } from "../../services/productService";
-import { listShopOrders, listShopPreparations, listShopItemFulfillments, updateOrderItemFulfillment } from "../../services/orderService";
+import { listShopOrders, listShopPreparations, listShopItemFulfillments, getShopItemFulfillment, updateOrderItemFulfillment } from "../../services/orderService";
 import { getWallet, listWalletTransactions } from "../../services/walletService";
 import { formatFCFA, formatDateShort, formatOrderReference } from "../../utils/format";
 import { ORDER_STATUS_LABELS } from "../../lib/constants";
@@ -94,6 +94,24 @@ export default function SellerDashboard({ userId }: Props) {
     setWalletLoading(false);
   }
 
+  async function loadSellerOrders(shopId: string) {
+    const [shopOrders, shopPreparations, shopItems] = await Promise.all([
+      listShopOrders(shopId),
+      listShopPreparations(shopId),
+      listShopItemFulfillments(shopId),
+    ]);
+    const knownItemIds = new Set(shopItems.map((item) => item.order_item_id));
+    const missingItemIds = [...new Set(
+      shopOrders.flatMap((order) => (order.order_items ?? []).map((item) => item.id))
+        .filter((itemId) => !knownItemIds.has(itemId)),
+    )];
+    const repairedItems = (await Promise.all(missingItemIds.map((itemId) => getShopItemFulfillment(shopId, itemId))))
+      .filter((item): item is OrderItemFulfillment => item !== null);
+    setOrders(shopOrders);
+    setPreparations(shopPreparations);
+    setItemFulfillments([...shopItems, ...repairedItems]);
+  }
+
   useEffect(() => {
     const timer = window.setTimeout(() => { void loadShop(); }, 0);
     return () => window.clearTimeout(timer);
@@ -120,11 +138,7 @@ export default function SellerDashboard({ userId }: Props) {
     if (!shop) return;
     if (tab === "products") listShopProducts(shop.id).then(setProducts);
     if (tab === "orders") {
-      Promise.all([listShopOrders(shop.id), listShopPreparations(shop.id), listShopItemFulfillments(shop.id)]).then(([shopOrders, shopPreparations, shopItems]) => {
-        setOrders(shopOrders);
-        setPreparations(shopPreparations);
-        setItemFulfillments(shopItems);
-      });
+      window.setTimeout(() => void loadSellerOrders(shop.id), 0);
     }
     if (tab === "wallet") {
       window.setTimeout(() => void loadWallet(), 0);
@@ -195,11 +209,7 @@ export default function SellerDashboard({ userId }: Props) {
       return;
     }
     flashSuccess(status === "served" ? "Article marqué comme servi." : "Statut de l'article mis à jour.");
-    Promise.all([listShopOrders(shop.id), listShopPreparations(shop.id), listShopItemFulfillments(shop.id)]).then(([shopOrders, shopPreparations, shopItems]) => {
-      setOrders(shopOrders);
-      setPreparations(shopPreparations);
-      setItemFulfillments(shopItems);
-    });
+    void loadSellerOrders(shop.id);
   }
 
   if (shop === undefined) return <div className="ac-skeleton" style={{ height: 200 }} />;
