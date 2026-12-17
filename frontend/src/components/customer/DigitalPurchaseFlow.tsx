@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type FeexPayNetwork } from "../../services/paymentService";
+import { openPaymentCheckout, type FeexPayNetwork } from "../../services/paymentService";
 import { createDigitalOrder, createFeexPayDigitalPayment, downloadDigitalPurchaseFile, getDigitalOrderStatus, getDigitalPreviewUrl, listDigitalPurchaseFiles, type DigitalDownloadListing, type DigitalOrder, type DigitalPurchaseFile, type PublishedDigitalProduct } from "../../services/digitalProductService";
 import { formatFCFA } from "../../utils/format";
 import PaymentProtectionNotice from "../shared/PaymentProtectionNotice";
@@ -29,6 +29,7 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
   const [downloadBusyFile, setDownloadBusyFile] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
   const pollCount = useRef(0);
 
   useEffect(() => {
@@ -62,35 +63,51 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
 
   async function startPayment() {
     if (busy) return;
-    setBusy(true); setError(null); setNotice(null); setStep("payment");
-    let currentOrder = order;
-    if (!currentOrder) {
-      const created = await createDigitalOrder(product.id, phone);
-      if (!created.success) { setError(created.error); setStep("details"); setBusy(false); return; }
-      currentOrder = created.order;
-      setOrder(currentOrder);
-    }
-    if (currentOrder.status === "completed") {
-      setStatus("paid");
-      setNotice("Produit gratuit activé. Vos fichiers sont disponibles immédiatement.");
-      setBusy(false);
-      setStep("result");
+    const digits = phone.replace(/\D/g, "");
+    if (![9, 10, 13].includes(digits.length)) {
+      setError("Saisissez un numéro Mobile Money ivoirien valide avant de continuer.");
+      phoneInputRef.current?.focus();
       return;
     }
-    const payment = await createFeexPayDigitalPayment(currentOrder.id, network);
-    setPaymentId(payment.paymentId);
-    setReference(payment.reference);
-    setPaymentUrl(payment.paymentUrl);
-    setStatus(payment.status ?? "reconciliation_pending");
-    setBusy(false);
-    if (!payment.success && ["failed", "cancelled"].includes(payment.status ?? "")) setError(payment.error ?? "Le paiement n’a pas abouti.");
-    else if (payment.status === "paid") setNotice("Paiement confirmé. Votre fichier est maintenant disponible.");
-    else setNotice(payment.status === "reconciliation_pending"
-      ? "Votre demande de paiement est enregistrée. Retrouvez son statut et vos fichiers dans Suivi."
-      : payment.status === "pending" || payment.status === "processing"
-        ? "Validez la demande Mobile Money sur votre téléphone. Alliance Colis mettra automatiquement à jour votre achat dans Suivi."
-        : payment.error ?? "La demande de paiement est en cours de vérification. Consultez Suivi pour connaître son statut.");
-    setStep("result");
+    setBusy(true); setError(null); setNotice(null); setStep("payment");
+    try {
+      let currentOrder = order;
+      if (!currentOrder) {
+        const created = await createDigitalOrder(product.id, phone);
+        if (!created.success) { setError(created.error); setStep("details"); return; }
+        currentOrder = created.order;
+        setOrder(currentOrder);
+      }
+      if (currentOrder.status === "completed") {
+        setStatus("paid");
+        setNotice("Produit gratuit activé. Vos fichiers sont disponibles immédiatement.");
+        setStep("result");
+        return;
+      }
+      const payment = await createFeexPayDigitalPayment(currentOrder.id, network);
+      setPaymentId(payment.paymentId);
+      setReference(payment.reference);
+      setPaymentUrl(payment.paymentUrl);
+      setStatus(payment.status ?? "reconciliation_pending");
+      if (!payment.success && ["failed", "cancelled"].includes(payment.status ?? "")) setError(payment.error ?? "Le paiement n’a pas abouti.");
+      else if (payment.status === "paid") setNotice("Paiement confirmé. Votre fichier est maintenant disponible.");
+      else setNotice(payment.status === "reconciliation_pending"
+        ? "Votre demande de paiement est enregistrée. Retrouvez son statut et vos fichiers dans Suivi."
+        : payment.status === "pending" || payment.status === "processing"
+          ? "Validez la demande Mobile Money sur votre téléphone. Alliance Colis mettra automatiquement à jour votre achat dans Suivi."
+          : payment.error ?? "La demande de paiement est en cours de vérification. Consultez Suivi pour connaître son statut.");
+      setStep("result");
+      if (payment.paymentUrl) {
+        const opened = await openPaymentCheckout(payment.paymentUrl);
+        if (!opened) setNotice("La page de paiement n’a pas pu être ouverte automatiquement. Utilisez le bouton de reprise affiché dans le suivi.");
+      }
+    } catch (cause) {
+      console.error("Digital payment flow:", cause);
+      setError("Le paiement n’a pas pu être préparé. Vérifiez votre connexion puis réessayez depuis cet achat.");
+      setStep("details");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function download() {
@@ -129,11 +146,11 @@ export default function DigitalPurchaseFlow({ product, onClose }: Props) {
         <p className="ac-text-sm">Vous achetez ce contenu à l’unité. Aucun panier n’est utilisé. Après confirmation du paiement, vous aurez droit à {product.download_limit} téléchargement{product.download_limit === 1 ? "" : "s"} pour ce fichier.</p>
         {product.file_kind === "pdf" && <div className="ac-alert ac-alert--info">Pour protéger le contenu, le PDF téléchargé portera sur chaque page un filigrane avec l’adresse e-mail associée à votre compte. Si aucun e-mail n’est associé, votre numéro de téléphone sera utilisé.</div>}
         <div className="ac-digital-purchase__price">{product.is_free ? "Gratuit" : formatFCFA(product.promotional_price ?? product.price)} {product.promotional_price != null && <del className="ac-text-xs">{formatFCFA(product.price)}</del>}</div>
-        <div className="ac-field"><label className="ac-label" htmlFor="digital-phone">Numéro Mobile Money à débiter</label><input id="digital-phone" className="ac-input" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Ex : 07 00 00 00 00" /><span className="ac-help-text">Le numéro doit correspondre à l’opérateur choisi.</span></div>
+        <div className="ac-field"><label className="ac-label" htmlFor="digital-phone">Numéro Mobile Money à débiter</label><input ref={phoneInputRef} id="digital-phone" className="ac-input" type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="Ex : 07 00 00 00 00" required /><span className="ac-help-text">Saisissez le numéro ivoirien correspondant à l’opérateur choisi avant de payer.</span></div>
         <div className="ac-field"><PaymentMethodPicker id="digital-network" value={network} onChange={setNetwork} /></div>
         <div className="ac-digital-purchase__actions">
           <PaymentProtectionNotice />
-          <button type="button" className="ac-btn ac-btn--primary ac-btn--block" disabled={!phone.trim() || busy} onClick={() => void startPayment()}>{busy ? "Préparation sécurisée…" : product.is_free ? "Obtenir gratuitement" : `Acheter maintenant — ${formatFCFA(product.promotional_price ?? product.price)}`}</button>
+          <button type="button" className="ac-btn ac-btn--primary ac-btn--block" disabled={busy || ![9, 10, 13].includes(phone.replace(/\D/g, "").length)} onClick={() => void startPayment()}>{busy ? "Préparation sécurisée…" : product.is_free ? "Obtenir gratuitement" : `Acheter maintenant — ${formatFCFA(product.promotional_price ?? product.price)}`}</button>
         </div>
       </>}
       {step === "payment" && <div className="ac-text-center"><div className="ac-skeleton" style={{ height: 100 }} /><p className="ac-text-sm">Préparation du paiement en cours…</p></div>}
