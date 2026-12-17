@@ -546,11 +546,9 @@ export async function markPreparationReady(preparationId: string): Promise<boole
 }
 
 export async function listShopItemFulfillments(shopId: string): Promise<OrderItemFulfillment[]> {
-  const { data, error } = await supabase
-    .from("order_item_fulfillment")
-    .select("*")
-    .eq("shop_id", shopId)
-    .order("created_at", { ascending: false });
+  const { data, error } = await supabase.rpc("seller_list_shop_item_fulfillments", {
+    p_shop_id: shopId,
+  });
   if (error) {
     console.error("listShopItemFulfillments:", error.message);
     return [];
