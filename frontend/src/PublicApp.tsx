@@ -45,6 +45,7 @@ const TABS: { id: TabType; label: string; icon: string }[] = [
   { id: "tracking", label: "Suivi", icon: "📦" },
   { id: "delivery", label: "Course", icon: "↗" },
 ];
+const TABBAR_TABS = TABS.filter((tab) => tab.id !== "cart");
 const CUSTOMER_TABS = new Set<TabType>(["home", "market", "digital_market", "cart", "tracking", "delivery"]);
 function readPublicNavigation() {
   const params = new URLSearchParams(window.location.search);
@@ -509,7 +510,7 @@ export default function PublicApp() {
 
       {profile && appSurface !== "pro" && workspace === "customer" && !profile.roles.includes("admin") && !isPaymentReturn && !isPaymentCancelled && (
         <nav className="ac-tabbar">
-          {TABS.map((t) => (
+          {TABBAR_TABS.map((t) => (
             <button
               key={t.id}
               className={`ac-tabbar__item ${tab === t.id ? "active" : ""}`}
