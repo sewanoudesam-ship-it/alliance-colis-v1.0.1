@@ -1005,6 +1005,19 @@ a { color: inherit; }
 .ac-header--public .ac-icon-btn:hover { background: var(--brand-tint); }
 .ac-header--public .ac-diamond-strip { height: 7px; }
 
+/* En-tête client : zones fixes et centrées, inspirées de la référence mobile. */
+.ac-customer-app .ac-header--public .ac-header__bar { align-items: center; min-height: 72px; padding: 10px 16px; }
+.ac-header__leading, .ac-header__actions { display: flex; align-items: center; }
+.ac-header__leading { min-width: 0; gap: 10px; }
+.ac-header__actions { flex: 0 0 auto; gap: 4px; margin-left: auto; }
+.ac-customer-app .ac-header__brand { min-width: 0; }
+.ac-customer-app .ac-header__brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-menu-trigger { display: grid; place-items: center; align-self: center; }
+.ac-menu-trigger > span { display: grid; gap: 4px; width: 20px; }
+.ac-menu-trigger i { display: block; width: 20px; height: 2px; border-radius: 4px; background: currentColor; }
+.ac-cart-trigger { position: relative; display: grid; place-items: center; font-size: 19px !important; }
+.ac-cart-trigger b { position: absolute; top: 1px; right: 1px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 999px; background: var(--brand); color: #fff; font-size: 10px; line-height: 1; }
+
 .ac-home { margin: -18px -16px -100px; padding-bottom: 110px; background: #fbfaf7; }
 .ac-home__hero { padding: 28px 24px 30px; color: #fff; background: linear-gradient(135deg, #f36b09 0%, #ff9d00 100%); }
 .ac-home__location { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 500; opacity: .94; margin-bottom: 24px; }
@@ -1063,6 +1076,7 @@ a { color: inherit; }
 /* Notifications : bouton réel du header et panneau accessible, sans nouveau métier. */
 .ac-notification { position: relative; }
 .ac-notification__button { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 14px; background: transparent; color: var(--ink); font-size: 26px; line-height: 1; }
+.ac-notification__button svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .ac-notification__button:hover { background: var(--brand-tint); }
 .ac-notification__button b { position: absolute; top: 1px; right: 1px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border: 2px solid #fff; border-radius: 999px; background: var(--brand); color: #fff; font-size: 10px; line-height: 1; }
 .ac-notification__backdrop { position: fixed; inset: 0; z-index: 44; border: 0; background: transparent; }

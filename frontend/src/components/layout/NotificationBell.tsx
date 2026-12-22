@@ -118,7 +118,7 @@ export default function NotificationBell({ userId, surface, adminMode = false }:
   return (
     <div className="ac-notification">
       <button className="ac-notification__button" onClick={() => setOpen((value) => !value)} aria-label={`Notifications${unreadCount ? `, ${unreadCount} non lue${unreadCount > 1 ? "s" : ""}` : ""}`} aria-expanded={open}>
-        <span aria-hidden="true">🔔</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" focusable="false"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
         {unreadCount > 0 && <b>{unreadCount > 9 ? "9+" : unreadCount}</b>}
       </button>
       {open && <>

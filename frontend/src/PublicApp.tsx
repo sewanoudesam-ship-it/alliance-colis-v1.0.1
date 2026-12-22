@@ -352,30 +352,45 @@ export default function PublicApp() {
     <div className={`ac-app ${workspace === "professional" ? "ac-professional-app" : "ac-customer-app"}`}>
       <header className="ac-header ac-header--public">
         <div className="ac-header__bar">
-          <button
-            className="ac-icon-btn"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Ouvrir le menu"
-            aria-expanded={menuOpen}
-            aria-controls="alliance-colis-menu"
-          >
-            ☰
-          </button>
-          <div className="ac-header__brand">
-            <img src={logo} alt="Alliance Colis" width={28} height={28} />
-            <span>Alliance Colis</span>
+          <div className="ac-header__leading">
+            <button
+              className="ac-icon-btn ac-menu-trigger"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Ouvrir le menu"
+              aria-expanded={menuOpen}
+              aria-controls="alliance-colis-menu"
+            >
+              <span aria-hidden="true"><i /><i /><i /></span>
+            </button>
+            <div className="ac-header__brand">
+              <img src={logo} alt="Alliance Colis" width={28} height={28} />
+              <span>Alliance Colis</span>
+            </div>
           </div>
-          <button
-            className="ac-icon-btn"
-            type="button"
-            aria-label="Actualiser les données"
-            title="Actualiser"
-            disabled={refreshing}
-            onClick={() => { void refreshCurrentView(); }}
-          >
-            {refreshing ? "…" : "↻"}
-          </button>
-          <NotificationBell userId={user.id} surface={workspace === "professional" ? "professional" : "customer"} />
+          <div className="ac-header__actions">
+            <button
+              className="ac-icon-btn ac-refresh-trigger"
+              type="button"
+              aria-label="Actualiser les données"
+              title="Actualiser"
+              disabled={refreshing}
+              onClick={() => { void refreshCurrentView(); }}
+            >
+              {refreshing ? "…" : "↻"}
+            </button>
+            {workspace === "customer" && (
+              <button
+                className="ac-icon-btn ac-cart-trigger"
+                type="button"
+                aria-label={`Ouvrir le panier${cartCount ? `, ${cartCount} article${cartCount > 1 ? "s" : ""}` : ""}`}
+                onClick={() => { navigateWithParams({ workspace: "customer", tab: "cart", section: undefined, order_id: undefined }); setWorkspace("customer"); setTab("cart"); }}
+              >
+                <span aria-hidden="true">🛒</span>
+                {cartCount > 0 && <b>{cartCount > 9 ? "9+" : cartCount}</b>}
+              </button>
+            )}
+            <NotificationBell userId={user.id} surface={workspace === "professional" ? "professional" : "customer"} />
+          </div>
         </div>
         <div className="ac-diamond-strip" />
       </header>
