@@ -287,22 +287,39 @@ export async function confirmCustomerDelivery(
   token: string | null,
   method: "qr" | "manual" | "manual_code",
 ): Promise<{ success: boolean; error?: string }> {
-  const { data, error } = await supabase.rpc("customer_confirm_delivery", {
-    p_delivery_id: deliveryId,
-    p_token: token,
-    p_method: method,
-  });
-  if (error) {
-    console.error("confirmCustomerDelivery:", error.message);
-    return { success: false, error: error.message };
+  try {
+    const { data, error } = await supabase.rpc("customer_confirm_delivery", {
+      p_delivery_id: deliveryId,
+      p_token: token,
+      p_method: method,
+    });
+    if (error) {
+      console.error("confirmCustomerDelivery:", {
+        code: error.code,
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+      });
+      const message = `${error.message} ${error.details ?? ""}`.toLowerCase();
+      if (message.includes("authentication_required") || error.code === "401") return { success: false, error: "authentication_required" };
+      if (message.includes("delivery_not_accessible")) return { success: false, error: "delivery_not_accessible" };
+      if (message.includes("delivery_not_confirmable")) return { success: false, error: "delivery_not_confirmable" };
+      if (message.includes("confirmation_token_required")) return { success: false, error: "confirmation_token_required" };
+      if (message.includes("invalid_confirmation_token")) return { success: false, error: "invalid_confirmation_token" };
+      if (error.code === "PGRST202" || error.code === "42883") return { success: false, error: "confirmation_service_unavailable" };
+      return { success: false, error: "confirmation_request_failed" };
+    }
+    // Le RPC est contractuellement booléen. Ne jamais transformer une réponse
+    // vide ou fausse en simple erreur générique côté interface.
+    if (data !== true) {
+      console.error("confirmCustomerDelivery: unexpected RPC result", data);
+      return { success: false, error: "confirmation_not_recorded" };
+    }
+    return { success: true };
+  } catch (cause) {
+    console.error("confirmCustomerDelivery network failure:", cause);
+    return { success: false, error: "network_error" };
   }
-  // Le RPC est contractuellement booléen. Ne jamais transformer une réponse
-  // vide ou fausse en simple erreur générique côté interface.
-  if (data !== true) {
-    console.error("confirmCustomerDelivery: unexpected RPC result", data);
-    return { success: false, error: "confirmation_not_recorded" };
-  }
-  return { success: true };
 }
 
 export async function requestDeliveryTransfer(input: {

@@ -155,7 +155,7 @@ export default function LiveTracking({ delivery: initial, orderStatus }: Props) 
 
     if (initial.courier_id) {
       channel.on("postgres_changes", {
-        event: "UPDATE",
+        event: "*",
         schema: "public",
         table: "courier_presence",
         filter: `courier_id=eq.${initial.courier_id}`,
