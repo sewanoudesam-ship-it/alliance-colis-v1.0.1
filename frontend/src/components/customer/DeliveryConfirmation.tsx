@@ -109,6 +109,10 @@ export default function DeliveryConfirmation({ delivery, onConfirmed }: Props) {
     return <div className="ac-alert ac-alert--success" role="status"><strong>Réception confirmée.</strong><p className="ac-text-sm ac-mt-8">Le colis a été marqué comme reçu par le client.</p></div>;
   }
 
+  if (delivery.status === "assigned") {
+    return <div className="ac-alert ac-alert--info" role="status"><strong>Livraison attribuée au coursier.</strong><p className="ac-text-sm ac-mt-8">La confirmation sera disponible après l’acceptation de la course par le coursier.</p></div>;
+  }
+
   if (!["accepted", "picked_up", "in_progress"].includes(delivery.status)) return null;
 
   async function confirmManually() {
