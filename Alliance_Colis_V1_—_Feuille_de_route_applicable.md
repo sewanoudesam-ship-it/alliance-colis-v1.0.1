@@ -577,3 +577,20 @@ La boucle ingénieur → superviseur → auditeur a été arrêtée à la demand
 4. **P0 financier :** le verdict Live reste NO-GO tant que le payout FeexPay Sandbox historique, l’allowlist IP sortante et les recettes webhook/payout contrôlées ne sont pas rapprochés et prouvés.
 
 **Verdict de cette mise à jour :** code GPS phase 9 publié sur `master` et contrôlé localement ; publication publique et recette terrain non certifiées ; **NO-GO commercial maintenu**.
+
+---
+## Mise à jour opérationnelle — 1er janvier 2027 — corrections ciblées phases 0 à 4
+
+### Corrections appliquées
+
+La migration locale `20261226070000_enable_delivery_tracking_realtime.sql` a été supprimée. La production contient déjà l’activation historique suivie du rollback `20270101001555_rollback_accidental_delivery_tracking_realtime_change`; conserver une migration locale de réactivation aurait permis une divergence lors d’un futur `db push`. Aucune donnée métier, aucun payout et aucune tentative historique n’ont été modifiés.
+
+Le worker `supabase/functions/send-web-push/index.ts` ne lit plus `kyc_documents`. Les notifications dont l’ancien `reference_type` vaut `kyc` sont désormais résolues exclusivement contre `kyc_cases`, avec contrôle de l’utilisateur et sans fallback legacy.
+
+Pour les phases 3 et 4, aucun dual-write ni nouvel appel financier n’a été introduit. Les contrats existants `payments`, `payment_webhooks`, `payment_event_history`, `wallet_withdrawal_*`, `feexpay_payout_attempts` et `wallet_transactions` sont conservés. Le payout historique reste bloqué en rapprochement fournisseur.
+
+### Vérifications
+
+`git diff --check`, `npm run lint` et `npm run build` dans `frontend` sont PASS. La vérification Deno (`fmt`, `lint`, `check` et tests Edge) n’a pas pu démarrer dans le Sandbox courant : le binaire `deno` n’est pas installé (`command not found`). Elle devra être rejouée par la CI GitHub, qui installe Deno.
+
+**Décision :** corrections ciblées prêtes à publier ; **NO-GO Live financier maintenu** tant que le payout historique, l’allowlist sortante FeexPay et la recette E2E ne sont pas prouvés.

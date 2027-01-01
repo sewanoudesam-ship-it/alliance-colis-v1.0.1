@@ -365,17 +365,20 @@ Deno.serve(async (request) => {
         kycCase?.requested_role === "courier"
       ) kycTarget = kycCase.requested_role;
     } else if (notification.reference_type === "kyc") {
-      const { data: legacyCase, error: legacyCaseError } = await supabase
-        .from("kyc_documents")
+      // Older notification rows used `kyc` as reference_type, but the
+      // document table is no longer a source of truth. Resolve the legacy
+      // notification identifier against the canonical case table only.
+      const { data: kycCase, error: kycCaseError } = await supabase
+        .from("kyc_cases")
         .select("requested_role")
         .eq("id", notification.reference_id)
         .eq("user_id", notification.user_id)
         .maybeSingle();
-      if (legacyCaseError) console.error("legacy_kyc_target_lookup_failed");
+      if (kycCaseError) console.error("kyc_case_legacy_reference_lookup_failed");
       if (
-        legacyCase?.requested_role === "seller" ||
-        legacyCase?.requested_role === "courier"
-      ) kycTarget = legacyCase.requested_role;
+        kycCase?.requested_role === "seller" ||
+        kycCase?.requested_role === "courier"
+      ) kycTarget = kycCase.requested_role;
     }
   }
   const safeTitle = isKycNotification
