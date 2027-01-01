@@ -603,3 +603,14 @@ La migration `20270101003814_harden_order_delivery_validation.sql` durcit le RPC
 Le test `supabase/tests/security_privileges.sql` vérifie désormais que ce RPC n’est pas exposé à `anon` et reste accessible au rôle authentifié, en complément des contrôles paiement, KYC et wallet déjà présents. Aucun flux financier, aucune donnée métier et aucun payout n’ont été modifiés.
 
 Les protections existantes de phase 5 ont été conservées : une demande payée ne crée qu’une livraison, `deliveries(order_id)` reste unique, `create_delivery_for_package` verrouille le package et retourne la livraison existante en cas de répétition compatible, tandis qu’un package incompatible est refusé.
+
+---
+## Mise à jour opérationnelle — 1er janvier 2027 — synchronisation Supabase des phases 5 et 6
+
+La production Supabase `cyhegnomrlzdbeepfnia` a été vérifiée `ACTIVE_HEALTHY`. L’historique live contenait déjà toutes les migrations antérieures de la branche, y compris le rollback Realtime `20270101001555`. Aucune migration historique n’a été rejouée et aucune Edge Function existante n’a été redéployée.
+
+La seule migration manquante a été appliquée en production sous la version réellement enregistrée `20270101003814`, puis le fichier Git a été renommé pour correspondre exactement au journal Supabase : `supabase/migrations/20270101003814_harden_order_delivery_validation.sql`.
+
+La vérification post-déploiement confirme que `admin_validate_order_for_delivery(uuid)` existe, utilise `search_path = pg_catalog, public`, refuse l’exécution par `anon` et reste exécutable par `authenticated`. Aucun paiement, payout, wallet, retrait ou donnée métier n’a été modifié pendant cette opération.
+
+La branche `stabilisation-2027` est propre et contient la synchronisation Git/Supabase dans le commit `970ebd3`. Le statut **NO-GO Live financier** reste inchangé tant que le rapprochement du payout historique, l’allowlist FeexPay et la recette E2E ne sont pas prouvés.
