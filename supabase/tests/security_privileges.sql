@@ -41,6 +41,11 @@ BEGIN
     RAISE EXCEPTION 'security test failed: trusted Edge Functions require the payment RPCs';
   END IF;
 
+  IF has_function_privilege('anon', 'public.admin_validate_order_for_delivery(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.admin_validate_order_for_delivery(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'security test failed: order delivery validation grants are invalid';
+  END IF;
+
   IF has_function_privilege('anon', 'private.kyc_required_documents_present(uuid,public.user_role)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'private.kyc_required_documents_present(uuid,public.user_role)', 'EXECUTE') THEN
     RAISE EXCEPTION 'security test failed: private KYC validation helper must not be exposed';
