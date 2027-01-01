@@ -598,7 +598,7 @@ Pour les phases 3 et 4, aucun dual-write ni nouvel appel financier n’a été i
 ---
 ## Mise à jour opérationnelle — 1er janvier 2027 — phases 5 et 6
 
-La migration `20270101013500_harden_order_delivery_validation.sql` durcit le RPC `admin_validate_order_for_delivery(uuid)` sans modifier le parcours métier : le contrôle administrateur est conservé, le chaînage commande → package → livraison reste idempotent grâce à `create_delivery_for_package`, et le `search_path` de la fonction `SECURITY DEFINER` est fixé à `pg_catalog, public`. Les grants sont explicitement révoqués pour `PUBLIC` et `anon`, puis accordés uniquement à `authenticated`, comme le contrat de l’interface d’administration l’exige.
+La migration `20270101003814_harden_order_delivery_validation.sql` durcit le RPC `admin_validate_order_for_delivery(uuid)` sans modifier le parcours métier : le contrôle administrateur est conservé, le chaînage commande → package → livraison reste idempotent grâce à `create_delivery_for_package`, et le `search_path` de la fonction `SECURITY DEFINER` est fixé à `pg_catalog, public`. Les grants sont explicitement révoqués pour `PUBLIC` et `anon`, puis accordés uniquement à `authenticated`, comme le contrat de l’interface d’administration l’exige.
 
 Le test `supabase/tests/security_privileges.sql` vérifie désormais que ce RPC n’est pas exposé à `anon` et reste accessible au rôle authentifié, en complément des contrôles paiement, KYC et wallet déjà présents. Aucun flux financier, aucune donnée métier et aucun payout n’ont été modifiés.
 
